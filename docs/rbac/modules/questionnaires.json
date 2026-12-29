@@ -542,25 +542,26 @@
     {
       "action": "Assign / reassign",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI",
-        "billing": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "No assignee field; anyone with questionnaire work can advance any questionnaire."
+        "admin": "Gives the questionnaire to members who work on questionnaires, while it is not sent. A Member works only on the questionnaires they wrote, edited or were assigned.",
+        "owner": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "find": "\"POST ws/questionnaires/:id/assign\": assign",
+          "what": "assign route"
         }
       ]
     },
@@ -698,7 +699,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -850,7 +851,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -873,7 +874,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -896,7 +897,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         },
         {
           "file": "supabase/migrations/0008_workspace_records.sql",
@@ -924,7 +925,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         },
         {
           "file": "supabase/migrations/0008_workspace_records.sql",
@@ -952,7 +953,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -975,7 +976,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -998,7 +999,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
