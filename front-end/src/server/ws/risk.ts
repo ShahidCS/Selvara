@@ -19,7 +19,7 @@ import {
   RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
-  archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
+  ACCEPTANCE_AUTHORITY, archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
 } from "@/lib/rulesWs";
 import { RISK_REVIEW_NOTE_MAX, RISK_REVIEW_OWNER_ONLY, riskReviewBlock, riskReviewNoteBlock, riskReviewedLine, acceptanceEndedText, acceptancesEndedText } from "@/lib/riskReview";
 import { RISK_NO_REGISTER_ADMIN, requestDecidedText } from "@/lib/requestPath";
@@ -699,7 +699,7 @@ export function riskRoutes(h: WsHelpers) {
     }
     if (needsSecond(sc, settingOf<string>(gov, "risk.fourEyesFrom"))) { // phase 4d: four-eyes; High goes to the Risk Committee
       const w = riskBand(sc) === "High" ? "committee" : "second"; const kind = ASKS[w].kind;
-      const authority = settingOf<string>(gov, kind === COMMITTEE_KIND ? "risk.authority.high" : "risk.authority.medium"); // gap G4
+      const authority = settingOf<string>(gov, ACCEPTANCE_AUTHORITY[kind]); // gap G4
       const who = isDuty(authority) ? ` by a ${DUTY_LABEL[authority]}` : ""; const deciders = decidersOf(me, rows, w, forbid, authority);
       const ap = await t.request({ ...ASKS[w], title: `${kind === COMMITTEE_KIND ? "Risk Committee: approve" : "Approve"} the acceptance of risk ${r.id} (residual ${sc})`, subject: r.id, needs: 1, forbid, ttlMs: RISK_BOARD_TTL_H * 3600_000, payload: { riskId: r.id, residual: sc, until: acc.until, ...(who ? { authority } : {}) } });
       r.pendingAcceptance = { ...acc, approvalId: ap.id, second: w, ...(who ? { authority } : {}) };

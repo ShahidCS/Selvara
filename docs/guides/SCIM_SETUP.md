@@ -80,7 +80,7 @@ A mapping can also give up to 5 **duties** (Team & Rules › Duties explains eac
 
 - On the Regulated plan, a mapping that holds a toxic combination (for example Process Owner with Control Tester) is refused. A duty that would make one for a particular person is not given to them, and the audit log says why.
 - Leaving every group that gives a duty takes it away. A duty an admin gave in Team & Rules is never taken away by groups.
-- Duty changes do not count toward the burst limit: adding one that decides nothing is low risk, and the deciding ones always wait for a person.
+- Duty changes do not count toward the burst limit: one that applies at once is low risk, and Compliance Lead, Risk Committee member and Internal Auditor always wait for a person. The mapping dialog marks a duty that opens and decides nothing yet as "recorded only".
 
 ## 6. Limits and safeguards
 

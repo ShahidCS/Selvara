@@ -17,18 +17,19 @@ export const DUTY_LABEL: Record<Duty, string> = {
   policy_owner: "Policy Owner", risk_owner: "Risk Owner", risk_manager: "Risk Manager", risk_committee: "Risk Committee member",
   access_approver: "Access Approver", internal_auditor: "Internal Auditor", privacy_officer: "Privacy Officer",
 };
+/** What each duty is for in the company. Whether it opens or decides something for a member today is worked out from the rules (dutyEffect.ts). */
 export const DUTY_HELP: Record<Duty, string> = {
   workspace_admin: "Users, sign-in, integrations, settings and API keys. Comes with the Company Admin role.",
   compliance_lead: "Framework scope, programme approvals, the board pack and policy approval. A Risk Analyst who holds it does not approve vendors.",
-  control_owner: "Owns controls, attests and remediates issues. Never records the test of their own control.",
-  control_tester: "Records control tests with a workpaper and sample, and accepts evidence.",
-  policy_owner: "Drafts and submits policies and runs attestation campaigns. Never approves their own policy.",
-  risk_owner: "Owns risks and proposes treatment and acceptance within their authority.",
-  risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews. The second approval of a Low or Medium acceptance also needs the Company Admin or Process Owner role.",
+  control_owner: "Responsible for controls: attests to them and remediates their issues. Not the person who tests those controls.",
+  control_tester: "Responsible for testing controls, with a workpaper and a sample. Not the person who owns those controls.",
+  policy_owner: "Responsible for writing policies and for their attestation campaigns. Not the person who approves those policies.",
+  risk_owner: "Responsible for risks, their treatment and proposals to accept them.",
+  risk_manager: "Responsible for the risk method, appetite and indicators. When the company's settings name a Risk Manager for the second approval of a Low or Medium acceptance, a Company Admin or Process Owner needs this duty to give it.",
   risk_committee: "Accepts risks above the owner's authority and verifies Board acceptances.",
-  access_approver: "Approves access to the systems they own and recertifies it.",
+  access_approver: "Responsible for the access to the systems they own and for its review.",
   internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing. Decides no Risk Committee acceptance, whatever else they hold.",
-  privacy_officer: "The register of processing, data subject requests and impact assessments.",
+  privacy_officer: "Responsible for the register of processing, data subject requests and impact assessments.",
 };
 
 /** The duties a stored role gives on each tier. Roles not listed give none. */
@@ -148,3 +149,5 @@ export const NO_VENDOR_LEAD = `${NO_COMPLIANCE_LEAD} A Risk Analyst who holds th
 
 /** Internal Auditor (third line): the programme modules they may read, whatever their role, and nothing they may change there. */
 export const AUDITOR_READ_MODS = ["overview", "frameworks", "controls", "evidence", "policies", "risk", "issues", "audits", "vendors", "people", "access", "auditlog", "reports", "commitments", "ai", "appsec", "trust", "questionnaires"];
+/** Whether a duty in force lets this person read a module their role does not open (`opens`): the one place that says so. */
+export const dutyReads = (opens: (mod: string) => boolean, effective: readonly Duty[], mod: string): boolean => !opens(mod) && effective.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);

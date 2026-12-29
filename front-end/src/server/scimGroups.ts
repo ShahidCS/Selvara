@@ -18,9 +18,10 @@
    - More than `scim.bulkHold` changes in ten minutes (deactivations and role changes from the identity provider together) are held for a
      company admin. A mapping a second admin approved applies at once, and counts toward the window. Every change is audited. */
 import { randomUUID } from "node:crypto";
-import { settingsEditor, SETTINGS_WHO } from "@/lib/governance";
+import { effectiveAll, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { ROLE_LABEL } from "@/lib/rules";
 import { canHoldDuties, DUTY_HELP, DUTY_LABEL, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, type Duty } from "@/lib/duties";
+import { recordedForAll } from "@/lib/dutyEffect";
 import {
   applyGroupPatch, dutyPlan, groupInput, listResponse, mappingBlock, mappingDutiesBlock, parseGroupFilter, rolesFromGroups, SCIM_GROUP, SCIM_GROUPS_MAX, SCIM_MAP_DIRECT,
   SCIM_MAP_REVIEWED, SCIM_PAGE_MAX, SCIM_WINDOW_MS, type GroupInput, type ScimUser,
@@ -30,7 +31,7 @@ import type { Res } from "./core";
 import type { Deps } from "./types";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
-import { invalid, missing, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
+import { invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
@@ -188,13 +189,14 @@ export function scimGroupAdminRoutes(h: WsHelpers) {
   };
   const data = route(async (d, _r, c) => {
     const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id })); const canEdit = entitled && (await editor(d, c.actor));
-    const tier = (await d.dir.governanceOf(c.actor.tenantId, c.actor.id)).platform.tier;
+    const g = await d.dir.governanceOf(c.actor.tenantId, c.actor.id); const tier = g.platform.tier;
+    const idle = recordedForAll({ tier, settings: effectiveAll(g.platform, g.company), opens: modAllowed });
     return ok(await d.ws.tx(c.actor, d.now(), async (t) => {
       await sweepApprovals(t, [SCIM_MAPPING_KIND]);
       const pend = await pendingOf(t, [SCIM_MAPPING_KIND]); const maps = await mapsOf(t);
       return {
         entitled, canEdit, tier, roles: [...SCIM_MAP_DIRECT, ...SCIM_MAP_REVIEWED].map((r) => ({ id: r, label: label(r), reviewed: (SCIM_MAP_REVIEWED as readonly string[]).includes(r) })),
-        duties: EXTRA_DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], reviewed: dutyNeedsSecondAdmin(x) })),
+        duties: EXTRA_DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], reviewed: dutyNeedsSecondAdmin(x), ...(idle.includes(x) ? { recordedOnly: true } : {}) })),
         groups: (entitled ? await groupsOf(t) : []).sort((x, y) => x.displayName.localeCompare(y.displayName)).map((g) => {
           const p = pend.find((x) => x.subject === g.id);
           const mp = maps.get(g.id);

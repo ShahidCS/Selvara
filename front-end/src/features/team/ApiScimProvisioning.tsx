@@ -225,7 +225,7 @@ function MapGroup({ g, data, close }: { g: svc.ScimGroupView; data: svc.ScimGrou
         {data.duties.map((x) => (
           <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }} title={x.help}>
             <input type="checkbox" checked={duties.includes(x.id)} onChange={(e) => { setErr(""); setDuties(e.target.checked ? [...duties, x.id] : duties.filter((y) => y !== x.id)); }} />
-            <span>{x.label}{x.reviewed ? <span className="field help" style={{ margin: 0 }}> (a second admin approves it for each person)</span> : null}</span>
+            <span>{x.label}{x.reviewed ? <span className="field help" style={{ margin: 0 }}> (a second admin approves it for each person)</span> : null}{x.recordedOnly ? <span className="field help" style={{ margin: 0 }}> (recorded only: it opens and decides nothing yet)</span> : null}</span>
           </label>
         ))}
       </fieldset>

@@ -510,6 +510,8 @@ A membership keeps one stored role, which is now a **preset** of duties (`lib/du
 | The last person with a duty that decides alone (Regulated tier: Compliance Lead, Risk Committee member) | Any change that takes it away: a role or duty change, a suspension, an offboarding, the identity provider | - | Applies at once. The person who made it is warned in the answer, and the other active company admins are told that no such request can be decided until somebody holds the duty. Audited `member.duty.none_left` |
 | Role change to one that holds no duties, or leaving | The database | — | The added duties are cleared in the same change (0037 trigger), so a later change back does not bring them back |
 
+**Recorded only (owner decision of 2026-12-29).** A duty that opens no module and decides nothing for a member is labelled "Recorded only" on the Duties screen, in the dialog that adds it, in the mapping of an identity provider's group and in the notice to the person. The label is worked out from the rules themselves for that member: their role, the plan tier and the company's acceptance authority settings (`lib/dutyEffect.ts`), so it changes with the rules and the settings. A duty that is recorded only still counts in the toxic combinations.
+
 **Rules that read duties (slice 2b).** Every workspace request reads the person's duties and the plan tier once, before its unit of work (`ws/common.ts` `wsRoute`, `server/directory.ts` `dutyFacts`), and every workspace decision asks the shared helper who the person counts as (`lib/duties.ts` `deciderBase`, `ws/common.ts` `baseOf`); the approval rule itself (`lib/rules.ts` `approvalBlock`) is unchanged.
 
 | Decision or access | Standard tier | Regulated tier |
@@ -690,7 +692,7 @@ The token never acts for the admin who asked for it: provisioning is the system'
 | Approve a mapping request | Yes, not their own request | Yes, not their own request | No | No |
 | Give Member, Risk Analyst or Process Owner through a mapped group | No | No | Yes, by group membership; over `scim.bulkHold` in 10 minutes the change is held | No |
 | Give Company Admin or Billing admin through a mapped group | Never directly: an admin applies the held change, which files a team request (section 3) a different admin approves | Same | No | No |
-| Give a duty that decides nothing through a mapped group (Control Owner, Control Tester, Policy Owner, Risk Owner, Risk Manager, Access Approver, Privacy Officer) | No | No | Yes, by group membership; never a toxic combination on the Regulated plan (refused and audited) | No |
+| Give a duty that applies at once (section 25) through a mapped group (Control Owner, Control Tester, Policy Owner, Risk Owner, Risk Manager, Access Approver, Privacy Officer) | No | No | Yes, by group membership; never a toxic combination on the Regulated plan (refused and audited) | No |
 | Give Compliance Lead, Risk Committee member or Internal Auditor through a mapped group | Never directly: an admin applies the held change, which files a duty request (section 25) a different admin approves | Same | No | No |
 | Take away a duty a mapped group gave | No | No | Yes, when the person leaves every group that gives it; a duty an admin gave is never taken away by groups | No |
 | Change the role of an admin, Billing admin, the Company Owner or the deputy | Team & Rules, as section 3 | Team & Rules, as section 3 | No | No |

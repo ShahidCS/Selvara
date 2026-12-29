@@ -16,8 +16,9 @@ import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
 import { generateRecoveryCodes } from "@/lib/me";
-import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC } from "@/lib/duties";
-import { changeOf, effective, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
+import { DUTIES, DUTY_HELP, DUTY_LABEL, dutiesOf, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, PRIVILEGED_DUTIES, TOXIC, type Duty } from "@/lib/duties";
+import { dutyDoes, RECORDED_ONLY_NOTICE, recordedOnly } from "@/lib/dutyEffect";
+import { changeOf, effective, effectiveAll, GOVERNANCE, needsSecondAdmin, labelOf, SETTINGS_WHO, settingChangeBlock, settingDef, settingsEditor, tierDefault, tierLimit, withSetting, type SettingValue } from "@/lib/governance";
 import { flagGovernanceChange } from "./ws/audits";
 import { managerBlock } from "@/lib/managers";
 import { approvalSeatRefusal, seatRefusal } from "./seats";
@@ -30,7 +31,7 @@ import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
 import { MAGIC_BAD, MAGIC_LINK, MAGIC_TOKEN_RE } from "@/lib/magicLink";
 import { settingOf } from "@/lib/governance";
-import { governanceIn } from "./ws/common";
+import { governanceIn, modAllowed } from "./ws/common";
 import { resolveRetention, retentionChange } from "@/lib/retention";
 import { isDisposable } from "./disposable";
 import { challengeHost, challengeValue, domainClaimBlock, normalDomain, outsideInvited, recheckDue, SSO_PLAN_REFUSED, type CompanyDomain } from "@/lib/ssoDomains";
@@ -1449,11 +1450,11 @@ const managerSet = admin(async (d, r, c) => {
 const DUTY_KIND = "team-duty";
 /** Every active member's duties: from their role (the preset, by the plan tier) and the extras added to them; what is not in force and why. */
 const dutiesGet = admin(async (d, _r, { p: me, company }) => {
-  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const now = d.now();
+  const g = await d.dir.governanceOf(company.id, me.id); const tier = g.platform.tier; const settings = effectiveAll(g.platform, g.company); const now = d.now();
   const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === DUTY_KIND && x.status === "Pending" && x.expiresAt > now);
   const members = (await d.dir.members(company.id, me.id, "Active")).map((m) => {
-    const p = pend.find((x) => x.subject === m.userId);
-    return { id: m.userId, name: m.person, role: m.role, me: m.userId === me.id, ...dutiesOf(m.role, m.duties ?? [], tier),
+    const p = pend.find((x) => x.subject === m.userId); const v = dutiesOf(m.role, m.duties ?? [], tier);
+    return { id: m.userId, name: m.person, role: m.role, me: m.userId === me.id, ...v, recordedOnly: recordedOnly({ role: m.role, tier, effective: v.effective, settings, opens: (x) => modAllowed(m.role, x) }),
       pending: p ? { id: p.id, duty: String(p.payload.duty ?? ""), requestedBy: p.requestedByName, expiresAt: p.expiresAt } : null };
   });
   return ok({ tier, duties: DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], extra: EXTRA_DUTIES.includes(x), privileged: PRIVILEGED_DUTIES.includes(x) })),
@@ -1466,7 +1467,7 @@ const dutyChange = admin(async (d, r, c) => {
   const { p: me, company } = c; const id = s(r.path[2], 100); const duty = s(r.body.duty, 40); const on = r.body.on === true; const reason = s(r.body.reason).trim(); const now = d.now();
   if (!UUID_RE.test(id)) return err(404, "Member not found.");
   const m = (await d.dir.members(company.id, me.id, "Active")).find((x) => x.userId === id); if (!m) return err(404, "Member not found.");
-  const tier = (await d.dir.governanceOf(company.id, me.id)).platform.tier; const stored = m.duties ?? [];
+  const g = await d.dir.governanceOf(company.id, me.id); const tier = g.platform.tier; const stored = m.duties ?? [];
   const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
   if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
   const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
@@ -1481,7 +1482,8 @@ const dutyChange = admin(async (d, r, c) => {
     const had = await leadsHeld(d, company.id, id);
     const done = await d.dir.setDuties(company.id, me.id, id, stored, next, now, entry(d, r, actorOf(me, c.a), on ? "member.duty.granted" : "member.duty.removed", `${m.person}: ${label}${reason ? `; reason: ${reason}` : ""}`));
     if (!done) return err(409, "The member's duties changed meanwhile. Reload and try again.");
-    await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
+    const nothing = on && !dutyDoes({ role: m.role, tier, effective: dutiesOf(m.role, stored, tier).effective, settings: effectiveAll(g.platform, g.company), opens: (x) => modAllowed(m.role, x) }, duty as Duty);
+    await notify(d, id, on ? `${me.person} gave you the ${label} duty in ${company.name}.${nothing ? RECORDED_ONLY_NOTICE : ""}` : `${me.person} took the ${label} duty away from you in ${company.name}.`);
     return ok({ pending: false, ...(await afterLoss(d, wsActor(c, r), { id, name: m.person, admin: false }, on ? "has other duties now" : `no longer holds the ${label} duty`, had)) });
   }
   const title = `Give ${label} to ${m.person}`;

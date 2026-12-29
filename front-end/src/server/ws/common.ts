@@ -4,7 +4,7 @@ import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
 import { approvalBlock } from "@/lib/rules";
-import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
+import { dutyReads, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
@@ -27,7 +27,7 @@ export const baseOf = (a: Actor, x: { kind: string; approverRoles: string[] }) =
 export const modAllowed = (role: string, mod: string): boolean => { const m = MODS[role]?.ws; return m === "*" || (Array.isArray(m) && m.includes(mod)); };
 /** A module this person reads only by the Internal Auditor duty in force (`a.duties` holds effective duties only): their role does not open it,
  *  and they change nothing there (SOD_MATRIX section 25). */
-export const readsByDuty = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => !modAllowed(a.role, mod) && !!a.duties?.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+export const readsByDuty = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => dutyReads((m) => modAllowed(a.role, m), a.duties ?? [], mod);
 /** Whether this person reads the module's records at all, by their role or by that duty: the one test for what a read may show them. */
 export const readsModule = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => modAllowed(a.role, mod) || readsByDuty(a, mod);
 

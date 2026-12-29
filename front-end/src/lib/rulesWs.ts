@@ -966,6 +966,8 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
+/** Gap G4: the company setting that names the duty the second person must hold, for each acceptance request that asks for one. */
+export const ACCEPTANCE_AUTHORITY: Readonly<Record<string, string>> = { "risk.acceptance.second": "risk.authority.medium", "risk.acceptance.committee": "risk.authority.high" };
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
   "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "report.domain": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", "password-recovery-member": "people", offboard: "people", "access-request": "access",

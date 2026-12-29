@@ -304,7 +304,7 @@ export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tok
 export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string; warning?: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
 export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
-export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
+export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean; recordedOnly?: boolean }[]; groups: ScimGroupView[] }
 export const getScimGroups = () => apiFetch<ScimGroupsView>("/ws/data/scim-groups");
 export const requestScimMapping = (groupId: string, role: string, duties: string[] = []) => post<{ pending: boolean }>(`/ws/scim-groups/${encodeURIComponent(groupId)}/mapping`, { role, duties });
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
@@ -403,6 +403,7 @@ export const setGovernanceDelegate = (userId: string, delegated: boolean) => pos
    decides every rule (lib/duties.ts): who may change them, the toxic combinations on the Regulated plan, and which additions a second admin approves. */
 export interface DutyDef { id: string; label: string; help: string; extra: boolean; privileged: boolean }
 export interface MemberDuties { id: string; name: string; role: string; me: boolean; preset: string[]; extra: string[]; effective: string[]; inactive: { duty: string; why: string }[];
+  /** The duties that open or decide nothing for this member today (lib/dutyEffect.ts). */ recordedOnly?: string[];
   pending: { id: string; duty: string; requestedBy: string; expiresAt: number } | null }
 export interface DutiesInfo { tier: "standard" | "regulated"; duties: DutyDef[]; toxic: { a: string; b: string; why: string }[]; members: MemberDuties[] }
 export const duties = () => apiFetch<DutiesInfo>("/team/duties");
