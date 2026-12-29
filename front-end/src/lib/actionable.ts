@@ -33,6 +33,14 @@ export interface OwnedIssue { id: string; title: string; sev: string; status: st
 export interface OwnedAction { riskId: string; n: number; text: string; due: string; notes: OwnedNote[] }
 /** `at`: an instant (production) or the demonstration's relative text ("2d ago"). */
 export interface OwnedAiSignal { id: string; at: number | string; sev: string; source: string; text: string; rec: string }
+/** An AI system's description, field by field: what its owner changes from My Work. */
+export interface AiDescription { name?: string; purpose?: string; basis?: string }
+export const AI_DESCRIPTION = ["name", "purpose", "basis"] as const;
+/** Whether a field being changed no longer says what the person started from (`was`): it was changed meanwhile, so the change is refused. */
+export const aiDescribeStale = (now: AiDescription, f: Record<string, unknown>): boolean => {
+  const was = f.was && typeof f.was === "object" ? (f.was as Record<string, unknown>) : {};
+  return AI_DESCRIPTION.some((k) => f[k] !== undefined && was[k] !== undefined && was[k] !== (now[k] ?? ""));
+};
 export interface OwnedAi { id: string; name: string; purpose: string; basis: string; status: string; signals: OwnedAiSignal[] }
 /** BP-003: a request the person decides by their Compliance Lead duty although their role does not open its module: what it changes (`was`:
  *  the value now), `ref`, the entry on the record it concerns (an exception's id), and `seen`, the version of the record the facts were read

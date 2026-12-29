@@ -347,7 +347,7 @@
       "notes": {
         "admin": "Name, purpose, basis, evidence link, bias test, oversight; not when archived. The code also lets the system's owner (by member id) use these routes, but only admins and owners open the module, so that exception does not apply.",
         "owner": "As Company Admin.",
-        "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\").",
+        "analyst": "Low batch 4b (in the demonstration too, owner decision 2026-12-06): a system they own that is not archived, from My Work: name, purpose and basis (audited ai.updated \"; by the owner from My Work\"). Only the fields they changed are sent, and a field somebody else changed meanwhile is refused.",
         "employee": "As Risk Analyst.",
         "billing": "As Risk Analyst."
       },

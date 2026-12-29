@@ -2,6 +2,7 @@
    that carries the person and the company (row level security), so a module's change, its audit entry in the company's hash-chained log and any
    four-eyes request are written together or not at all. Records keep the shapes the screens use; a version number refuses a change made on a
    stale copy. MemoryWsStore is the stand-in for the server tests. */
+import { STALE_COPY } from "@/lib/rulesWs";
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
 import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
@@ -628,7 +629,7 @@ export class MemoryWsStore implements WsStore {
 /* EDGE-18: versioned edits. Every record the server reads carries its version as `_v` (so the screens know which copy they hold); `_v` is never
    stored. When the request names the version the person loaded (X-Record-Version, for the record whose id is in the path), the first change to
    that record compares it: a save made from an older copy is refused (409) instead of silently replacing a newer change. */
-export const STALE_COPY = "This record changed since you opened it. Reload to see the latest version, then make your change again.";
+export { STALE_COPY };
 /* WS7: every record also carries its server stamps as `_stamps` (clientStamps). Like `_v` they are never stored: a write drops them, so a
    time or a name sent by a browser is ignored (the database sets the real ones, 0025). */
 const withVersion = <R,>(rec: Rec<R> | null): Rec<R> | null =>

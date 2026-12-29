@@ -2,13 +2,15 @@
    server (server/ws/owned.ts), which checks that the signed-in person owns the record and that their role cannot open its module; the workspace
    (and My Work's list) reloads after each one. The demonstration (owner decision 2026-12-06, option A): the same change with the same rules on
    the in-browser demo data (ownedDemo.ts). */
-import type { OwnedRequest } from "@/lib/actionable";
+import type { AiDescription, OwnedRequest } from "@/lib/actionable";
 import { API_ON } from "@/lib/rbac";
 import { SERVER_ROUTES } from "@/services/sodApprovals";
 import { loadWorkspace, wsPost } from "@/services/ws";
 import { addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "./ownedDemo";
 
 const seg = (v: string | number) => encodeURIComponent(String(v));
+/** The server refused the change: the records are read again, then the refusal is shown. */
+const readAgain = async (e: unknown): Promise<never> => { const st = (e as { status?: number })?.status ?? 0; if (st >= 400 && st < 500) await loadWorkspace().catch(() => undefined); throw e; };
 /** The demo change as a promise, so a refusal (SodError) reaches the dialog the same way as the server's. */
 const demo = <T,>(fn: () => T): Promise<T> => new Promise<T>((done) => done(fn()));
 
@@ -22,8 +24,10 @@ export const addActionNote = (riskId: string, n: number, text: string) =>
   API_ON ? wsPost(`/ws/work/owned/actions/${seg(riskId)}/${seg(n)}/notes`, { text }) : demo(() => addActionNoteDemo(riskId, n, text));
 export const markActionDone = (riskId: string, n: number) =>
   API_ON ? wsPost(`/ws/work/owned/actions/${seg(riskId)}/${seg(n)}/done`) : demo(() => markActionDoneDemo(riskId, n));
-export const describeAiSystem = (id: string, f: { name: string; purpose: string; basis: string }) =>
-  API_ON ? wsPost(`/ws/work/owned/ai/${seg(id)}`, f) : demo(() => describeAiSystemDemo(id, f));
+/** Only the fields the person changed, each with what it said when they started (`was`). When somebody changed one of them meanwhile the change
+ *  is refused, and the records are read again so the person sees what the field says now. */
+export const describeAiSystem = (id: string, f: AiDescription & { was?: AiDescription }): Promise<unknown> =>
+  API_ON ? wsPost(`/ws/work/owned/ai/${seg(id)}`, f).catch(readAgain) : demo(() => describeAiSystemDemo(id, f));
 export const triageAiSignal = (id: string, sid: string, action: "risk" | "issue" | "dismiss", reason?: string) =>
   API_ON ? wsPost<{ ref: string }>(`/ws/work/owned/ai/${seg(id)}/signals/${seg(sid)}/${action}`, action === "dismiss" ? { reason } : {})
     : demo(() => triageAiSignalDemo(id, sid, action, reason));
@@ -33,7 +37,7 @@ export const triageAiSignal = (id: string, sid: string, action: "risk" | "issue"
  *  is refused (the record changed since My Work read it, or the request expired or was decided meanwhile), the list is read again so the person
  *  looks at it as it is now. */
 export const decideRequest = (r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> =>
-  sendDecision(r, decision, reason).catch(async (e) => { const st = (e as { status?: number })?.status ?? 0; if (st >= 400 && st < 500) await loadWorkspace().catch(() => undefined); throw e; });
+  sendDecision(r, decision, reason).catch(readAgain);
 function sendDecision(r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> {
   const on = seg(r.subject);
   switch (r.kind) {

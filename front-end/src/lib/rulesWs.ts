@@ -666,6 +666,8 @@ export const RISK_EDIT_REVIEW_PENDING = "The risk is awaiting approval. Decide t
 export const RISK_EDIT_ACCEPT_PENDING = "An acceptance of this risk is awaiting a decision. Decide or withdraw it first.";
 export const RISK_TREAT_ACCEPT_IN = "Accept is recorded through the acceptance workflow, not by changing the treatment.";
 export const RISK_TREAT_ACCEPT_OUT = "This risk's treatment is Accept, which changes only when the accepted risk is reopened.";
+/** EDGE-18: a change made from an older copy of a record is refused with these words (server/ws/store.ts; the demonstration's owner path). */
+export const STALE_COPY = "This record changed since you opened it. Reload to see the latest version, then make your change again.";
 /** While an acceptance waits for a decision, nothing it is decided on changes: the scores, mapped controls, treatment actions and owner (and
  *  the content, riskContentBlock). It is decided or withdrawn first; a row of an import for such a risk is left out. */
 export const riskAcceptPendingBlock = (r: { pendingAcceptance?: unknown }): string | null => (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
