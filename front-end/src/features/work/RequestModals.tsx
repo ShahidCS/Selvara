@@ -11,6 +11,7 @@ import { getMe, wsLog } from "@/lib/audit";
 import { bumpData } from "@/lib/store";
 import { nowStamp } from "@/lib/format";
 import { VENDOR_REQS } from "@/lib/requests";
+import { tellVendorAsked } from "@/lib/demoTell";
 import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
 import { setModState } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
@@ -67,8 +68,9 @@ export function VendorRequestForm({ close }: { close: () => void }) {
       catch (e) { L.toast(uiMessage(e), false); }
       return;
     }
-    VENDOR_REQS.unshift({ id: "VR-" + String(VENDOR_REQS.length + 4).padStart(2, "0"), name: n, cat: cat.trim() || "General", reason: r, requester: getMe().name, data, crit, at: nowStamp().slice(0, 10) });
-    wsLog("vendor.requested", n + " (" + crit + " tier)", "Vendor"); close(); L.toast("Vendor request submitted to procurement"); bumpData();
+    const id = "VR-" + String(VENDOR_REQS.length + 4).padStart(2, "0");
+    VENDOR_REQS.unshift({ id, name: n, cat: cat.trim() || "General", reason: r, requester: getMe().name, data, crit, at: nowStamp().slice(0, 10) });
+    wsLog("vendor.requested", n + " (" + crit + " tier)", "Vendor"); tellVendorAsked({ id, name: n, crit }); close(); L.toast("Vendor request submitted to procurement"); bumpData();
     void route;
   };
   return (

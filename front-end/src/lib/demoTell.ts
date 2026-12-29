@@ -6,7 +6,9 @@ import { DATA } from "./data";
 import { notifyDemo } from "./demoNotices";
 import { API_ON, ROLES, modAllowed } from "./rbac";
 import { OWN_EXPIRY, requestDecidedText, requestExpiredText, requestHome, requestPath } from "./requestPath";
-import { getActor, isSamePerson } from "./sod";
+import { vendorManageBlock } from "./rulesWs";
+import { baseRole, getActor, isSamePerson } from "./sod";
+import { vendorAskedText } from "./workItems";
 
 /** The page for a persona by name: `path` when their role opens the module. */
 export function demoLink(name: string, mod: string | undefined, path: string): string | null {
@@ -23,6 +25,8 @@ export function tellDemo(names: readonly (string | null | undefined)[], mod: str
 const tellAsker = (a: Approval, text: string, ranOut: boolean) => { const mod = requestHome(a.kind); tellDemo([a.requestedBy], mod, a.kind === "evidence.delete" && a.status === "Approved" ? "/ws/evidence" : requestPath(a.kind, mod ?? "work", a.subject, a.payload), text, ranOut); };
 /** The person who asked, when their request was decided. A policy review tells its people in the policy's own words. */
 export const tellDecided = (a: Approval, reason: string): void => { if (a.domain === "ws" && a.kind !== "policy.approve" && a.kind !== "risk.board-evidence" && (a.status === "Approved" || a.status === "Rejected")) tellAsker(a, requestDecidedText(getActor().name, a.title, a.status === "Approved" ? "approved" : "rejected", reason), false); };
+/** Whoever may decide a new vendor request. */
+export const tellVendorAsked = (q: { id: string; name: string; crit: string }): void => tellDemo(ROLES.filter((r) => r.tenant && !vendorManageBlock(baseRole(r.id))).map((r) => r.person), "vendors", "/ws/vendors", vendorAskedText(getActor().name, q));
 /** The person who asked, when nobody decided in time (the kinds with a sweep of their own say it there). A request that was already over when
  *  the page opened is not announced. */
 if (!API_ON) {

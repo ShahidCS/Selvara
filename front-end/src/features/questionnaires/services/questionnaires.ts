@@ -17,6 +17,8 @@ import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
 import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
   type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
+import { tellDemo } from "@/lib/demoTell";
+import { questionnaireGivenText } from "@/lib/workItems";
 import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVisibilityBlock, assigneesStale } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
 import { apiFetch, viaApi } from "@/services/http";
@@ -320,8 +322,10 @@ export function assignQuestionnaire(i: number, people: Assignee[], was?: string[
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (people.length > QUESTIONNAIRE_ASSIGNEES_MAX) throw new SodError(ASSIGNEES_TOO_MANY);
     if (assigneesStale(q.assignees, was)) throw new SodError(STALE_COPY);
+    const had = ((q.assignees ?? []) as Assignee[]).map((x) => x.name);
     q.assignees = people.map((x) => ({ id: x.id, name: x.name })); const names = people.map((x) => x.name);
     wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? names.join(", ") : "nobody"}`, "Vendor");
+    tellDemo(names.filter((n) => !had.includes(n)), "questionnaires", "/ws/questionnaires", questionnaireGivenText(getActor().name, q.name, /\d/.test(String(q.due)) ? q.due : ""));
     return { qid: qid(q), assignees: names };
   }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids: people.map((x) => x.id), was }).catch(readAgain));
 }

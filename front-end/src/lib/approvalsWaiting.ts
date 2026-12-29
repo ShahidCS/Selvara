@@ -19,7 +19,9 @@ import { approvals, getApproval, whyCannotApprove } from "./approvals";
 import { FOUR_EYES_DECIDED_IN, accessDecideBlock, fourEyesPath, policySubmitBlock, policyUnapprovedBlock, riskDecideBlock } from "./rulesWs";
 import { demoSuspended } from "./teamRoles";
 import { joinRequests } from "./session";
-import { ACCESS_REQUESTS } from "./requests";
+import { ACCESS_REQUESTS, VENDOR_REQS } from "./requests";
+import { ANSWER_LIB } from "./trustData";
+import { aiWork, answerToVerify, answersWork, auditEvidenceWork, questionnaireWork, rejectedEvidenceWork, returnedPolicyWork, vendorRequestWork, type WorkPerson } from "./workItems";
 import { aiSignalsOf, demoSignalId } from "./aiSignals";
 import { erStatusNow, type ErStatus } from "./evidenceRequests";
 import { tierWeight } from "./vendorPolicy";
@@ -79,6 +81,16 @@ function closureOf(i: any, me: string): OwnedIssue["closure"] {
   if (!a || a.status !== "Pending" || a.expiresAt <= Date.now()) return null;
   return { by: String(i.closure.by), at: String(i.closure.at), note: String(i.closure.note), mine: isSamePerson(i.closure.by, me) };
 }
+const demoPerson = (role: string, me: string, can: (mod: string) => boolean): WorkPerson => ({ role, can, is: (r, k) => !!r?.[k] && isSamePerson(String(r[k]).split(",")[0], me),
+  among: (r, k) => ((r?.[`${k}s`] ?? []) as (string | { name: string })[]).some((x) => isSamePerson(typeof x === "string" ? x : x.name, me)) });
+/** What else was given to the person or waits for their decision, as the server lists it (lib/workItems.ts). The demonstration has no review of
+ *  a commitment, so none is listed. */
+function moreWork(role: string, me: string, can: (mod: string) => boolean): ActionItem[] {
+  const p = demoPerson(role, me, can); const open = (kind: string, key: string, id: unknown) => approvals.get().list.some((a) => a.kind === kind && a.status === "Pending" && a.payload[key] === id);
+  return [...VENDOR_REQS.flatMap((q) => vendorRequestWork(p, q, open("vendor.request.critical", "reqId", q.id))), ...DATA.ai.flatMap((a) => aiWork(p, a)), ...answersWork(ANSWER_LIB.filter((x) => answerToVerify(p, x)).length),
+    ...DATA.questionnaires.flatMap((q) => questionnaireWork(p, q, demoDue(q.due), !!q.pendingSend)), ...DATA.audits.flatMap((a) => auditEvidenceWork(p, a)),
+    ...DATA.evidence.flatMap((e) => rejectedEvidenceWork(p, e, ((DATA as any).evidenceRequests ?? []).some((q: any) => (e.requestIds ?? []).includes(q.id) && q.status === "Rejected" && isSamePerson(q.assignee, me))))];
+}
 /** WS9: everything waiting for this person (production: the server's; the demonstration: from the demo lists). Empty for a role without My Work. */
 export function actionableFor(role: string): Actionable {
   if (!modAllowed(role, "ws", "work")) return EMPTY_ACTIONABLE;
@@ -126,6 +138,7 @@ export function actionableFor(role: string): Actionable {
     if (q.status !== "Pending" || (q.stage ?? "") !== "" || accessDecideBlock({ role: base, isRequester: isSamePerson(String(q.requester || q.user), me), isBeneficiary: isSamePerson(q.user, me), isFirstApprover: false })) continue;
     tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${String(q.requester || q.user)}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
   }
+  tasks.push(...moreWork(base, me, opens));
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
   if (!opens("ai")) for (const a of DATA.ai as any[]) {
     if (!isSamePerson(a.owner, me) || a.status === "Archived") continue;
@@ -150,6 +163,7 @@ export function actionableFor(role: string): Actionable {
   // as the server: an emergency change in force although it was rejected or ran out, for every company admin until one of them decides, and the
   // draft of its normal approval, for the policy's owner until they submit it
   if (opens("policies")) for (const p of DATA.policies as any[]) {
+    if (!waitsForOwner(unapprovedInForce<any>(p.versions, p.exceptions) ?? ({} as any))) tasks.push(...returnedPolicyWork(demoPerson(base, me, opens), p, (p.versions ?? []).find((v: any) => ["Draft", "In review", "Approved"].includes(v.status))));
     const u = unapprovedInForce<any>(p.versions, p.exceptions); if (!u) continue;
     if (waitsForOwner(u) && !policySubmitBlock(base, isSamePerson(p.owner, me), p.owner, u.working.status)) tasks.push({ id: `policy-submit:${p.id}`, kind: "policy-submit", title: `Submit ${u.working.name} v${u.working.ver} for review`, detail: `${unapprovedText(u)}.`,
       path: `/ws/policies/${encodeURIComponent(p.id)}`, due: null, decision: false, sev: "High" });

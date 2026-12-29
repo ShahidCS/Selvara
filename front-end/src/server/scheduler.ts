@@ -34,7 +34,7 @@ import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { FOUR_EYES_DECIDED_IN, SERVER_KINDS, delegationRecipients, isoDayOf } from "@/lib/rulesWs";
 import { dutiesOf, type Duty } from "@/lib/duties";
-import { effectiveAll, settingOf, type SettingValue, type Tier } from "@/lib/governance";
+import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
