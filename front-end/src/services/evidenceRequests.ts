@@ -134,7 +134,8 @@ export function sweepDemo(now = Date.now()) {
       wsLog("evidence.request.overdue", `${x.id}: ${from} → Overdue; due ${x.due}`, "Control", "System");
       if (!x.notified.overdue) {
         x.notified.overdue = now;
-        for (const who of new Set([x.requester, controlOwner(x.controlId) ?? x.requester])) notifyDemo(who, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, who === x.requester ? reqPath(x) : erPath(x.id));
+        const late = `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`; const owner = controlOwner(x.controlId);
+        tellRequester(x, late); if (owner && !isSamePerson(owner, x.requester)) notifyDemo(owner, late, erPath(x.id));
         notifyDemo(x.assignee, `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.`, erPath(x.id));
         tellCo(x, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`);
       }
@@ -148,8 +149,12 @@ export function sweepDemo(now = Date.now()) {
 
 /** The requester's page of a request (under Evidence when an external auditor asked). */
 const reqPath = (x: EvRequest) => erPathFor(x.id, x.byAuditor ? "auditor" : "");
-/** Tells the co-requesters still on the request (external auditors: their page is under Evidence). */
-function tellCo(x: EvRequest, text: string) { for (const c of erCoRequesters(x)) notifyDemo(c.name, text, erPathFor(x.id, "auditor")); }
+/** Whether an external auditor hears about the request now, as the server decides: only while they may open it. */
+const auditorHears = (x: EvRequest, name: string) => erInScopeOf(auditorScopeFor(name), x);
+/** Tells the person who asked: a member of the company always, an external auditor while they may open the request. */
+function tellRequester(x: EvRequest, text: string, path = reqPath(x)) { if (!x.byAuditor || auditorHears(x, x.requester)) notifyDemo(x.requester, text, path); }
+/** Tells the co-requesters still on the request who may open it now (external auditors: their page is under Evidence). */
+function tellCo(x: EvRequest, text: string) { for (const c of erCoRequesters(x)) if (auditorHears(x, c.name)) notifyDemo(c.name, text, erPathFor(x.id, "auditor")); }
 /** The demonstration's company zone for a set time of day (UTC when none is set, as on the server). */
 const companyZone = () => validZone(zoneStore.get().company) ?? undefined;
 /** A deadline under the company's setting as it is now: the end of the due day (in the viewer's zone, as before), or the set time of day. */
@@ -223,7 +228,7 @@ function joinDemo(x: EvRequest, s: NonNullable<ReturnType<typeof auditorScope>>,
   wsLog("evidence.request.joined", `${x.id}: ${me().name} (external auditor) joined as a co-requester; ${kept}`, "Control");
   const when = moved ? ` The due date is now ${x.due}.` : "";
   notifyDemo(x.assignee, `${me().name} also asked you for ${x.title}. Read their note on the request.${when}`, erPath(x.id));
-  notifyDemo(x.requester, `${me().name} (external auditor) joined your request ${x.id} for ${x.title}.${when}`, reqPath(x));
+  tellRequester(x, `${me().name} (external auditor) joined your request ${x.id} for ${x.title}.${when}`, reqPath(x));
   bumpData();
   return { id: x.id, joined: true, outcome: `joined ${x.id}` };
 }
@@ -297,7 +302,7 @@ function submitDemo(id: string, noteIn: string) {
   x.submissions.push({ n: x.submissions.length + 1, at, by: who, evidenceId: ev.id, ver: ev.ver, files: files.map((f) => ({ ...f })), note });
   x.events.push({ status: "Submitted", at, by: who, ...(note ? { note } : {}) });
   wsLog("evidence.request.submitted", `${id}: ${from} → Submitted by ${who}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, "Control");
-  notifyDemo(x.requester, x.byAuditor ? ER_ANSWERED_TEXT(who, x.title) : `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
+  tellRequester(x, x.byAuditor ? ER_ANSWERED_TEXT(who, x.title) : `${who} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? reqPath(x) : `/ws/evidence/${ev.id}`);
   tellCo(x, ER_ANSWERED_TEXT(who, x.title)); // BP-013: answered; never the evidence's id
   if (ev.reviewer?.name && !isSamePerson(ev.reviewer.name, x.requester)) notifyDemo(ev.reviewer.name, `${who} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
   else if (!ev.reviewer && (x.byAuditor || cleared || demoSuspended(x.requester))) for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin")) notifyDemo(r.person, `Evidence ${ev.id} for ${x.title} (requested by ${x.byAuditor ? "the external auditor " : ""}${x.requester}) needs a reviewer. Assign one.`, `/ws/evidence/${ev.id}`);
@@ -334,7 +339,7 @@ export const requestsWith = (name: string): EvRequest[] => ((DATA as any).eviden
 export function reassignRequestsOf(from: string, to: string): number {
   let n = 0;
   for (const x of requestsWith(from)) {
-    if (isSamePerson(x.requester, to) || coOf(x, to)) { notifyDemo(x.requester, `${from} was offboarded and cannot answer ${x.title}. Reassign the request to someone else.`, erPath(x.id)); continue; }
+    if (isSamePerson(x.requester, to) || coOf(x, to)) { tellRequester(x, `${from} was offboarded and cannot answer ${x.title}. Reassign the request to someone else.`, erPath(x.id)); continue; }
     for (const f of x.drafts) dropDemoFile(f.localId); x.drafts = []; x.assignee = to; x.notified = { reminder: null, overdue: x.notified?.overdue ?? null };
     x.events.push({ status: "Reassigned", at: isoNow(), by: me().name, note: `${from} → ${to}: ${from} was offboarded` }); n++;
     wsLog("evidence.request.reassigned", `${x.id}: ${from} → ${to} by ${me().name}; due ${x.due}; reason: offboarding`, "Control");
@@ -351,7 +356,6 @@ export function cancelRequest(id: string, reason: string) {
     x.status = "Cancelled"; x.cancelled = { reason: reason.trim(), by: me().name, at: isoNow() }; x.events.push({ status: "Cancelled", at: isoNow(), by: me().name, note: reason.trim() });
     wsLog("evidence.request.cancelled", `${id}: ${from} → Cancelled by ${me().name}${orphan ? ` (company admin; engagement ${x.engagementId} no longer live)` : ""}; reason: ${reason.trim()}`, "Control");
     notifyDemo(x.assignee, `${me().name} cancelled the request for ${x.title}. You no longer need to provide it.`, erPath(id));
-    if (orphan) notifyDemo(x.requester, `${me().name} cancelled the request for ${x.title} (${id}).`, null);
     tellCo(x, `${me().name} cancelled the request for ${x.title}.`);
     bumpData(); return { status: "Cancelled" };
   }, () => wsPost<{ status: string }>(`/ws/evidence-requests/${enc(id)}/cancel`, { reason }));
@@ -365,7 +369,7 @@ export function withdrawFromRequest(id: string, reason: string) {
     mine.withdrawn = { at, reason: reason.trim() };
     x.events.push({ status: "Withdrawn", at, by: me().name, note: reason.trim() });
     wsLog("evidence.request.withdrawn", `${id}: ${me().name} withdrew as a co-requester; due ${x.due} kept; reason: ${reason.trim()}`, "Control");
-    notifyDemo(x.requester, `${me().name} is no longer a co-requester of ${x.title} (${id}).`, reqPath(x));
+    tellRequester(x, `${me().name} is no longer a co-requester of ${x.title} (${id}).`, reqPath(x));
     notifyDemo(x.assignee, `${me().name} no longer needs ${x.title}. The request stays open for ${x.requester}.`, erPath(id));
     bumpData(); return { withdrawn: true };
   }, () => wsPost<{ withdrawn: boolean }>(`/ws/evidence-requests/${enc(id)}/withdraw`, { reason }));
@@ -423,7 +427,7 @@ function addAuditorDemo(id: string, who: { id: string; name: string }, noteIn: s
   wsLog("evidence.request.coRequester.added", `${x.id}: ${who.name} (external auditor) added as a co-requester by ${me().name} (company admin)${again}; due ${x.due} unchanged${note ? "; with a note" : ""}`, "Control");
   notifyDemo(who.name, `${me().name} added you to the evidence request ${x.id} for ${x.title}, due ${x.due}.`, erPathFor(x.id, "auditor"));
   if (!isSamePerson(x.assignee, me().name)) notifyDemo(x.assignee, `${me().name} added ${who.name} (external auditor) as a co-requester of ${x.title}.`, erPath(x.id));
-  if (!isSamePerson(x.requester, me().name)) notifyDemo(x.requester, `${me().name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, reqPath(x));
+  if (!isSamePerson(x.requester, me().name)) tellRequester(x, `${me().name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, reqPath(x));
   bumpData(); return { added: who.name, due: x.due };
 }
 /** A company admin adds an external auditor (from eligibleAuditors) with an optional note. The due date does not change. */
@@ -440,9 +444,9 @@ export function removeAuditorFromRequest(id: string, co: { userId?: string; name
     const at = isoNow(); c.removed = { by: me().name, at, reason: reason.trim() };
     x.events.push({ status: "Removed", at, by: me().name, note: `${c.name} removed as a co-requester; due ${x.due} kept: ${reason.trim()}` });
     wsLog("evidence.request.coRequester.removed", `${x.id}: ${c.name} (external auditor) removed as a co-requester by ${me().name} (company admin); due ${x.due} kept; reason: ${reason.trim()}`, "Control");
-    notifyDemo(c.name, `${me().name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`, null);
+    if (auditorHears(x, c.name)) notifyDemo(c.name, `${me().name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`, null);
     if (!isSamePerson(x.assignee, me().name)) notifyDemo(x.assignee, `${me().name} removed ${c.name} (external auditor) from ${x.title}.`, erPath(x.id));
-    if (!isSamePerson(x.requester, me().name)) notifyDemo(x.requester, `${me().name} removed ${c.name} (external auditor) from your request ${x.id} for ${x.title}.`, reqPath(x));
+    if (!isSamePerson(x.requester, me().name)) tellRequester(x, `${me().name} removed ${c.name} (external auditor) from your request ${x.id} for ${x.title}.`, reqPath(x));
     bumpData(); return { removed: c.name };
   }, () => wsPost<{ removed: string }>(`/ws/evidence-requests/${enc(id)}/co-requesters/${enc(co.userId ?? "")}/remove`, { reason }));
 }
@@ -475,13 +479,13 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
       }
       wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed${shared}`, "Control");
       notifyDemo(x.assignee, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}`, reqPath(x));
+      if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}`, reqPath(x));
       tellCo(x, `${by} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
       wsLog("evidence.request.returned", `${x.id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${by}: ${note}`, "Control");
       notifyDemo(x.assignee, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) notifyDemo(x.requester, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, reqPath(x));
+      if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, reqPath(x));
       tellCo(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }

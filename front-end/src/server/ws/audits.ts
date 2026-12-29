@@ -130,6 +130,8 @@ export async function flagGovernanceChange(d: Deps, tenantId: string, text: stri
 }
 const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
+/** Tells one external auditor about the engagement, only while their own access to it is live. */
+const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text); };
 const isOpenFinding = (f: Finding) => f.status !== "Closed" && f.status !== "Draft" && f.status !== "Rejected";
 /** Access is live until its end: a UTC instant when known (EDGE-16), else the end of the date in UTC. */
 export const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
@@ -519,7 +521,7 @@ export function auditRoutes(h: WsHelpers) {
     const wasDraft = f.status === "Draft";
     f.issue = iss.id; f.status = "Open"; f.acceptedBy = t.actor.name; f.acceptedAt = isoDayOf(t.now); await save(t, rec);
     await t.audit("audit.finding.promoted", `${a.id} ${f.id} → ${iss.id}${wasDraft ? ` (accepted draft by ${f.draftedBy})` : ""} by ${t.actor.name}`, "Audit");
-    if (wasDraft && f.draftedById) await t.notify(f.draftedById, `${t.actor.name} accepted your finding ${f.id} on ${a.name} as issue ${iss.id}.`);
+    if (wasDraft) await tellAuditor(t, a, f.draftedById, `${t.actor.name} accepted your finding ${f.id} on ${a.name} as issue ${iss.id}.`);
     return { issue: iss.id };
   });
   const reject = manage(async (_d, t, rec, b, p) => {
@@ -528,7 +530,7 @@ export function auditRoutes(h: WsHelpers) {
     const reason = txt(b.reason, 500); if (reason.length < 10) invalid("A reason of at least 10 characters is required.");
     f.status = "Rejected"; f.rejectedReason = reason; f.rejectedBy = t.actor.name; await save(t, rec);
     await t.audit("audit.finding.rejected", `${a.id} ${f.id} by ${t.actor.name}: ${reason}`, "Audit");
-    if (f.draftedById) await t.notify(f.draftedById, `${t.actor.name} declined your finding ${f.id} on ${a.name}: ${reason.slice(0, 120)}`);
+    await tellAuditor(t, a, f.draftedById, `${t.actor.name} declined your finding ${f.id} on ${a.name}: ${reason.slice(0, 120)}`);
     return {};
   });
   const respond = manage(async (_d, t, rec, b, p) => {
@@ -537,7 +539,7 @@ export function auditRoutes(h: WsHelpers) {
     const resp = txt(b.response, 500); if (resp.length < 5) invalid("A response of at least 5 characters is required.");
     x.status = "Answered"; x.response = resp; x.answeredBy = t.actor.name; await save(t, rec);
     await t.audit("audit.ir.answered", `${a.id} ${x.id} by ${t.actor.name}`, "Audit");
-    await t.notify(x.byId, `${t.actor.name} answered your information request ${x.id} on ${a.name}.`);
+    await tellAuditor(t, a, x.byId, `${t.actor.name} answered your information request ${x.id} on ${a.name}.`);
     return {};
   });
   /** Management closes an answered request (so a request the auditor never closes cannot block completion); the engagement's lead auditor
@@ -572,7 +574,7 @@ export function auditRoutes(h: WsHelpers) {
     const before = a.type ? auditPeriodText(a.type, a.periodFrom ?? "", a.periodTo ?? "") : "not set";
     a.type = b.type as AuditType; a.periodFrom = from; a.periodTo = to; const now = auditPeriodText(a.type, from, to); await save(t, rec);
     await t.audit("audit.period.set", `${a.id}: ${before} → ${now} by ${t.actor.name}`, "Audit");
-    for (const id of assignedIds(a)) await t.notify(id, `${a.name}: the engagement is now ${now}.`);
+    await tellAssigned(t, a, `${a.name}: the engagement is now ${now}.`);
     return { period: now };
   });
   /** Phase 4e (gap M2): an assigned auditor's verdict on evidence shared with the engagement, Sufficient or Insufficient, for the version
