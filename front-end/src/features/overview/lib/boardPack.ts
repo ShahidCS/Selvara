@@ -8,9 +8,12 @@ import { getMe } from "@/lib/audit";
 import { fwReadiness } from "@/lib/frameworks";
 import { RISK_APPETITE, metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
 import { RISK_APPETITE_LABEL, RISK_BOARD_THRESHOLD } from "@/lib/rulesWs";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { API_ON } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
+import { wsLog } from "@/lib/audit";
+import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, type BoardPackItems } from "@/lib/reportPacks";
 import { apiFetch } from "@/services/http";
+import { demoPackCheck, demoPackDone } from "@/services/exports";
 
 const COV_CATS: [string, string[]][] = [["Governance",["Governance","Regulatory","Financial crime","AI governance"]],["Access",["Identity and access"]],["Data & crypto",["Cryptography","Privacy"]],["Operations",["Operations","Change management","Asset management","Incident response","Resilience"]],["Infrastructure",["Network","Endpoint","Physical","Vulnerability management"]],["People & 3P",["People","Third-party risk"]]];
 const COV_FW: [string, string][] = [["iso27001","ISO 27001"],["soc2","SOC 2"],["nistcsf","NIST CSF"],["pci","PCI DSS"],["iso42001","ISO 42001"],["gdpr","GDPR"]];
@@ -43,18 +46,26 @@ export function packTokens(): PackTokens {
 }
 const hexRgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 function _covShade(pct: number, T: PackTokens = packTokens()) {const f=hexRgb(T.b50),t=hexRgb(T.b200);const r=f.map((x,i)=>Math.round(x+(t[i]-x)*(Math.max(0,Math.min(100,pct))/100)));return "#"+r.map(x=>x.toString(16).padStart(2,"0")).join("");}
-/** Production: the export is recorded in the company's log before the pack opens. The demonstration has nothing to record. */
-export async function exportedBoardPack(): Promise<boolean> {
-  if (!API_ON) return true;
-  try { await apiFetch("/ws/overview/board-pack", { method: "POST", body: "{}" }); return true; } catch { return false; }
+/** The named items this person may take out, area by area (lib/reportPacks.ts BOARD_PACK); an area they may not export stays a total.
+ *  Production: the server chooses, checks and records them before the pack opens. The demonstration applies the same rules to its own data. */
+export async function exportedBoardPack(stepUp?: string): Promise<BoardPackItems> {
+  if (API_ON) return apiFetch<BoardPackItems>("/ws/overview/board-pack", { method: "POST", body: JSON.stringify(stepUp ? { stepUp } : {}) });
+  const pass = demoPackCheck(BOARD_PACK, stepUp, true); const items = demoBoardItems((m) => pass.areas.some((a) => a.mod === m), boardLeft(pass.left, appStore.get().role));
+  const done = demoPackDone(BOARD_PACK, pass, boardRows(items)); wsLog("overview.boardpack.exported", `${BOARD_PACK.label}: ${done.about}`, done.security ? "Security" : "System");
+  return items;
 }
+/** The demonstration's items, from its in-browser data. */
+export const demoBoardItems = (may: (mod: string) => boolean, left: BoardPackItems["left"] = []): BoardPackItems => ({
+  risks: may("risk") ? risksAboveAppetite().slice(0, BOARD_PACK_ITEMS).map((r) => ({ id: r.id, title: r.title, owner: r.owner, treat: r.treat, score: sCur(r) })) : null,
+  issues: may("issues") ? DATA.issues.filter((i) => i.status !== "Closed").slice(0, BOARD_PACK_ITEMS).map((i) => ({ id: i.id, title: i.title, sev: i.sev, owner: i.owner, due: i.due })) : null,
+  audits: may("audits") ? DATA.audits.filter((a) => a.stage !== "Complete").map((a) => ({ name: a.name, fw: a.fw, auditor: a.auditor, stage: a.stage, progress: a.progress })) : null, left });
 /** "file": a downloaded document, opened from disk without the site's CSP, so it carries its own <style> and print button.
  *  "tab": opened in a new tab from a blob: address, which inherits the site's CSP (no inline style or script). Its markup
  *  has no <style>, style attribute or onclick; the app applies them from its own code once the tab has loaded
  *  (applyBoardPack), through the CSSOM, which CSP allows. */
 export type BoardPackKind = "file" | "tab";
 let packCss = "";
-export function boardPackHTML(kind: BoardPackKind = "file"): string {
+export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): string {
   const tab = kind === "tab";
   const ME = getMe();
  const M=metrics();const now=new Date();const T=packTokens();
@@ -63,15 +74,12 @@ export function boardPackHTML(kind: BoardPackKind = "file"): string {
  const fwBars=fwRows.map(({f,r})=>`<div class="bp-bar"><span class="bp-bar-l">${esc(f.name)}</span><span class="bp-track"><span class="bp-fill" ${tab?`data-w="${r}"`:`style="width:${r}%"`}></span></span><span class="bp-bar-v">${r}%</span></div>`).join("");
  const covHead=`<tr><th class="bp-rowh"></th>${COV_CATS.map(c=>`<th class="bp-covh">${esc(c[0])}</th>`).join("")}</tr>`;
  const covBody=COV_FW.map(([fid,fn])=>`<tr><th class="bp-rowh">${esc(fn)}</th>${COV_CATS.map(([,cats])=>{const r=covCell(fid,cats);return r?`<td class="bp-cov" ${tab?`data-bg="${_covShade(r.pct,T)}"`:`style="background:${_covShade(r.pct,T)}"`}>${r.pct}%</td>`:'<td class="bp-cov bp-na">—</td>';}).join("")}</tr>`).join("");
- /* production: a role sees the detail of the modules it may open; for the others the pack gives totals only */
- const role=appStore.get().role; const sees=(m: string)=>!API_ON||modAllowed(role,"ws",m);
- const hidden=(n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. Your role does not open this module, so the detail is not included.</td></tr>`;
- const risks=risksAboveAppetite().slice(0,8);
- const riskRows=!sees("risk")?hidden(M.aboveAppetite,"risks above appetite (watch level)"):risks.length?risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${sCur(r)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite (watch level).</td></tr>`;
- const issues=DATA.issues.filter(i=>i.status!=='Closed').slice(0,8);
- const issRows=!sees("issues")?hidden(M.openIssues,"open issues"):issues.length?issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
- const audits=DATA.audits.filter(a=>a.stage!=='Complete');
- const audRows=!sees("audits")?hidden(audits.length,"audits in progress"):audits.length?audits.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.fw)}</td><td>${esc(a.auditor)}</td><td>${esc(a.stage)}</td><td class="bp-ctr">${a.progress}%</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No audits in progress.</td></tr>`;
+ /* the detail of the areas this person may export; for the others the pack gives totals only, with the reason */
+ const whyLeft=(m: string)=>items.left.find(x=>x.mod===m)?.why??"You don't have permission to export this data";
+ const hidden=(m: string,n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. ${esc(whyLeft(m))}, so the detail is not included.</td></tr>`;
+ const riskRows=!items.risks?hidden("risk",M.aboveAppetite,"risks above appetite (watch level)"):items.risks.length?items.risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${Number(r.score)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite (watch level).</td></tr>`;
+ const issRows=!items.issues?hidden("issues",M.openIssues,"open issues"):items.issues.length?items.issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
+ const audRows=!items.audits?hidden("audits",DATA.audits.filter(a=>a.stage!=='Complete').length,"audits in progress"):items.audits.length?items.audits.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.fw)}</td><td>${esc(a.auditor)}</td><td>${esc(a.stage)}</td><td class="bp-ctr">${Number(a.progress)}%</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No audits in progress.</td></tr>`;
  const WORD: Record<string,string>={bad:"Needs action",warn:"Watch",good:"On track"};
  const kpi=(v: any,l: any,tone?: string)=>`<div class="bp-kpi${tone?' bp-kpi-'+tone:''}"><div class="bp-kpi-v">${v}</div><div class="bp-kpi-l">${l}</div>${tone&&WORD[tone]?`<div class="bp-kpi-s">${WORD[tone]}</div>`:""}</div>`;
  const css=`*{box-sizing:border-box;margin:0;padding:0}

@@ -168,7 +168,7 @@ describe("risk register", () => {
     // several fields in one save: one history line, one audit entry, the acceptance still holds (2x4 = 8 is still Medium)
     const s1 = await call("POST", "ws/risks/RK-01/scores", { scores: { l: 4, i: 5, rl: 2, ri: 4 } }, casey.cookie);
     expect(s1.status).toBe(200);
-    expect(body(s1)).toEqual({ ok: true, before: start, changed: ["l", "i", "ri"], invalidated: "", pendingCancelled: false, reviewReset: false });
+    expect(body(s1)).toEqual({ ok: true, before: start, changed: ["l", "i", "ri"], invalidated: "", reviewReset: false });
     expect(log("risk.scored").map((x) => x.target)).toEqual(["RK-01 l=4, i=5, ri=4"]);
     const saved = await riskOf(ana.cookie, "RK-01");
     expect(saved).toMatchObject({ l: 4, i: 5, ri: 4, status: "Accepted", lastEditedBy: "Casey Morgan" });
@@ -197,7 +197,7 @@ describe("risk register", () => {
     expect((await call("POST", "ws/risks/RK-01/accept", { by: "CISO", why: "Within appetite", until: day(30) }, casey.cookie)).body).toEqual({ error: "Segregation of duties: you own, edited or submitted this risk, so a different person must record its acceptance." });
   });
 
-  it("Board acceptance above 15: admin records evidence, a second admin or owner verifies; residual changes cancel it", async () => {
+  it("Board acceptance above 15: admin records evidence, a second admin or owner verifies; its scores stay as they are while it waits", async () => {
     const { jordan, casey, ana, owen } = await team(); const lee = await member("lee@acme.example", "analyst", "Lee Park");
     await call("POST", "ws/risks", { title: "Core banking outage", ownerId: owen.id, l: 5, i: 5, rl: 4, ri: 4 }, ana.cookie); // residual 16
     const board = { ref: "brd-2026-04", date: day(-5), body: "Board of Directors", minutes: "Minutes item 5" };
@@ -213,15 +213,13 @@ describe("risk register", () => {
     const x = await riskOf(ana.cookie, "RK-01");
     expect(x).toMatchObject({ status: "Accepted", acceptance: { by: "Board / CEO", board: { ref: "BRD-2026-04" } } });
     expect((await risks(ana.cookie)).approvals.find((a) => a.id === ap.id)!.status).toBe("Approved");
-    // a second recording on another risk is cancelled when its residual changes before verification
+    // a second recording on another risk: its residual cannot change before verification, and the refused change leaves both as they were
     await call("POST", "ws/risks", { title: "Data centre flood", ownerId: owen.id, l: 5, i: 5, rl: 4, ri: 5 }, ana.cookie);
     await call("POST", "ws/risks/RK-02/accept", { why: "Board accepted the exposure for this year", until: day(90), board }, jordan.cookie);
-    await call("POST", "ws/risks/RK-02/score", { field: "ri", value: 4 }, ana.cookie);
-    const y = await riskOf(ana.cookie, "RK-02");
-    expect(y.pendingAcceptance).toBeUndefined(); expect(log("risk.acceptance.pending_cancelled").length).toBe(1);
-    expect((await risks(ana.cookie)).approvals.filter((a) => a.kind === "risk.board-evidence" && a.status === "Withdrawn").length).toBe(1);
+    const held = await call("POST", "ws/risks/RK-02/score", { field: "ri", value: 4 }, ana.cookie);
+    expect(held).toMatchObject({ status: 400, body: { error: "An acceptance of this risk is awaiting a decision. Decide or withdraw it first." } });
+    expect(await riskOf(ana.cookie, "RK-02")).toMatchObject({ ri: 5, pendingAcceptance: { score: 20 } }); expect(log("risk.acceptance.pending_cancelled").length).toBe(0);
     // the recorder withdraws; nobody else can
-    await call("POST", "ws/risks/RK-02/accept", { why: "Board accepted the exposure for this year", until: day(90), board }, jordan.cookie);
     expect((await call("POST", "ws/risks/RK-02/board-evidence/withdraw", {}, casey.cookie)).status).toBe(403);
     expect((await call("POST", "ws/risks/RK-02/board-evidence/withdraw", {}, jordan.cookie)).status).toBe(200);
     // expiry after 72 hours is recorded by the system
@@ -368,7 +366,7 @@ describe("reports", () => {
     expect(row("A.7.4")).toMatch(/,No,No offices: the company is fully remote \(marked not applicable by Jordan Avery on \d{4}-\d\d-\d\d.*\),,Not applicable,,$/);
     expect(row("A.6.1")).toMatch(new RegExp(`,Yes,No exclusion recorded,${c} \\([^)]+\\),[^,]+,Owen Hart,$`));
     expect(row("A.8.1")).toMatch(/,Yes,No exclusion recorded,,Not assessed,,No control and no exclusion recorded$/);
-    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: SOA.name, actor: "Owen Hart" });
+    expect(store.auditLog.filter((x) => x.action === "report.generated").at(-1)).toMatchObject({ target: `${SOA.name}: 123 rows; data: Frameworks and Controls`, actor: "Owen Hart" });
   });
   it("generates real packs, schedules internal recipients at once and external ones after a different admin", async () => {
     const { jordan, casey, owen, ana } = await team();
@@ -433,7 +431,9 @@ describe("my work and overview", () => {
     expect((await call("POST", "ws/vendor-requests", { name: "Northstar Analytics", reason: "Marketing attribution", crit: "Critical" }, priya.cookie)).body).toEqual({ id: "VR-01" });
     expect((await call("POST", "ws/vendor-requests", { name: "northstar analytics", reason: "Again" }, ana.cookie)).status).toBe(400);
     expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(403); // GAP-001: an auditor's Overview offers no pack
-    expect((await call("POST", "ws/overview/board-pack", {}, priya.cookie)).status).toBe(204);
+    // a Member may export none of the pack's areas: totals only, each with its reason
+    const bp = await call("POST", "ws/overview/board-pack", {}, priya.cookie);
+    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })) }]);
     expect(log("overview.boardpack.exported")[0].cat).toBe("System");
     // the employee's figures carry no N/A reasons, names or custom requirement text
     await call("POST", "ws/frameworks/iso27001/scope", { on: true }, jordan.cookie);

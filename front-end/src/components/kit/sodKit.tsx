@@ -4,7 +4,8 @@ import { useState, type ReactNode } from "react";
 import { Chip, Icon } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/components/shell/LayerProvider";
 import type { LayerApi } from "@/components/shell/LayerProvider";
-import { approvals, whyCannotApprove, type Approval } from "@/lib/approvals";
+import { approvals, type Approval } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { useApp, useData } from "@/lib/store";
 import { decide, type Decision } from "@/services/sodApprovals";
@@ -72,7 +73,7 @@ export function ApprovalsPanel({ prefix, title = "Pending approvals", review, wh
       <div className="c-head"><h2>{title}</h2>{pending.length ? <span className="tag" style={{ marginLeft: 6 }}>{pending.length}</span> : null}</div>
       <div className="c-body" style={{ padding: "4px 14px 10px" }}>
         {rows.map((a) => {
-          const why = (a.status === "Pending" && whyNot?.(a)) || whyCannotApprove(a); const mine = isSamePerson(me, a.requestedBy); const isPending = a.status === "Pending";
+          const why = (a.status === "Pending" && whyNot?.(a)) || decisionWhy(a); const mine = isSamePerson(me, a.requestedBy); const isPending = a.status === "Pending";
           return (
             <div key={a.id} style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", padding: "9px 0", borderTop: "1px solid var(--line)" }}>
               <div style={{ flex: "1 1 260px", minWidth: 0 }}>

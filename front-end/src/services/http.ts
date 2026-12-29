@@ -3,14 +3,17 @@
  * session cookie (credentials: "include"), never from client code or the repo. */
 import { guardedWrite } from "@/lib/submitGuard";
 import { effectiveZone } from "@/lib/timeZone";
+import { COMPANY_CHANGED, COMPANY_HEADER } from "@/lib/companyHeader";
+import { pageCompany } from "@/lib/pageCompany";
 export const API_MODE = (process.env.NEXT_PUBLIC_API_MODE || "mock") as "mock" | "http";
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/$/, "");
 /** Whether calls go to the real API (as `viaApi` decides), for a service whose demonstration branch is asynchronous. */
 export const apiLive = (): boolean => API_MODE === "http" && !!API_BASE;
 
 /** `code`: a machine-readable reason some refusals carry (WS3: STEP_UP_REQUIRED, STEP_UP_NO_FACTOR), so a screen can react to it. `purpose`
- *  (BP-029): with STEP_UP_REQUIRED, the one change the confirmation is for: apiFetch asks for it and sends the change again. */
-export class ApiError extends Error { constructor(public status: number, message: string, public code?: string, public purpose?: string) { super(message); } }
+ *  (BP-029): with STEP_UP_REQUIRED, the one change the confirmation is for: apiFetch asks for it and sends the change again.
+ *  `body`: the refusal's whole answer, for a screen that shows more than its message (a conflict: the answers as they are saved now). */
+export class ApiError extends Error { constructor(public status: number, message: string, public code?: string, public purpose?: string, public body?: unknown) { super(message); } }
 
 /* EDGE-10, EDGE-11: a dropped connection (airplane mode) or a server that does not answer in time is said plainly, never as a generic failure
    and never as an endless spinner. The message says to check before retrying, since a change may have been saved before the answer was lost. */
@@ -23,11 +26,27 @@ export class NetworkError extends ApiError { constructor(message: string) { supe
 /** EDGE-16: the viewer's IANA time zone, so the server counts "today" from the viewer's own day (times stay in UTC). WS7: the zone the
  *  screens show times in (the person's own choice, else the company's default, else the browser's). */
 const timeZone = (): string => { try { return effectiveZone(); } catch { return ""; } };
+/** ACC-13: every signed-in request, whatever it carries (JSON, a file's bytes, a download, an export), says which company its page was loaded
+ *  for; the server refuses it when the session has moved to another company. Not on the sign-in calls, the vendor portal or the Trust Center:
+ *  they have no company of the person's. A caller that acts on another company (a support session) names it itself. */
+const NO_COMPANY = /^\/(auth|vendor-portal|trust|trust-public)(\/|$)/;
+/** What the shell does when the server refuses because the session moved to another company (services/authApi.ts watchCompany). */
+let companyMoved: (() => void) | null = null;
+export const onCompanyMoved = (fn: (() => void) | null) => { companyMoved = fn; };
 export async function netFetch(url: string, init: RequestInit, ms = REQUEST_TIMEOUT_MS): Promise<Response> {
   const tz = timeZone(); const headers = new Headers(init.headers); if (tz && !headers.has("X-Time-Zone")) headers.set("X-Time-Zone", tz);
-  try { return await fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) }); }
+  const own = pageCompany(); if (own && !headers.has(COMPANY_HEADER) && !NO_COMPANY.test(url.slice(API_BASE.length))) headers.set(COMPANY_HEADER, own);
+  let res: Response;
+  try { res = await fetch(url, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(ms) }); }
   catch (e) { throw new NetworkError((e as Error)?.name === "TimeoutError" ? TIMEOUT_MSG : OFFLINE_MSG); }
+  if (res.status === 409 && own && headers.get(COMPANY_HEADER) === own) {
+    let code: unknown; try { code = (await res.clone().json() as { code?: unknown } | null)?.code; } catch { /* no JSON body: another refusal */ }
+    if (code === COMPANY_CHANGED && own === pageCompany()) companyMoved?.();
+  }
+  return res;
 }
+/** The server refused because the session moved to another company: the page keeps what it shows (the shell says so). */
+export const isCompanyMoved = (e: unknown): boolean => e instanceof ApiError && e.code === COMPANY_CHANGED;
 
 /** BP-029: asks the person to confirm it is them for one change (components/kit/StepUp.tsx IdentityHost); a token, or null when they cancel. */
 type Confirmer = (purpose: string) => Promise<string | null>;
@@ -67,7 +86,7 @@ async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", Accept: "application/json", ...(init.headers || {}) },
   });
   if (res.status === 401 && MEMBER_401(path)) sessionEnded?.();
-  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; let purpose: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; if (j && typeof j.purpose === "string") purpose = j.purpose; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code, purpose); }
+  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; let purpose: string | undefined; let body: unknown; try { const j = await res.json(); body = j; if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; if (j && typeof j.purpose === "string") purpose = j.purpose; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code, purpose, body); }
   // 202 Accepted comes with a body (a pending approval) or with none (a request to join, a reset or sign-in link: the same answer whatever
   // happened): an empty one is not an error
   if (res.status === 202) return (await res.json().catch(() => undefined)) as T;

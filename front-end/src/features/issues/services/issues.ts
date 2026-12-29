@@ -3,7 +3,8 @@
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
-import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
+import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
 import { closureSignedOff, issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
 import { viaApi } from "@/services/http";
@@ -47,7 +48,7 @@ export function whyCannotProposeClose(i: any): string | null {
 /** Verifier must be a different person from the assignee, the owner and the proposer. */
 export function whyCannotVerify(i: any): string | null {
   const a = pendingClosure(i); if (!a) return "No closure is awaiting verification.";
-  return roleReason("verifying a closure", ...WRITERS) || selfReason("the verifier cannot be the assignee, the owner or the person who proposed the closure", i.owner, i.assignee, a.requestedBy) || engineWhy(a);
+  return roleReason("verifying a closure", ...WRITERS) || selfReason("the verifier cannot be the assignee, the owner or the person who proposed the closure", i.owner, i.assignee, a.requestedBy) || decisionWhy(a);
 }
 export const whyCannotDelete = (i: any): string | null => issueDeleteBlock({ sev: i.sev, status: i.status, worked: issueHasWork(i),
   referenced: DATA.audits.some((a: any) => (a.findings || []).some((f: any) => f.issue === i.id)), role: getActor().base });

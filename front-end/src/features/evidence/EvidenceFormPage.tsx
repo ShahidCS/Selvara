@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, Icon, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -19,8 +20,8 @@ export function EvidenceFormPage({ id }: { id?: string }) {
   const L = useLayer(); const go = useGo();
   const e = id ? svc.findEvidence(id) : undefined;
   const init = { name: e ? String(e.name) : "", type: e ? String(e.type) : svc.EVIDENCE_TYPES[0], kind: e ? evidenceKindOf({ kind: e.kind as string | undefined, type: String(e.type) }) : "other", note: e ? String(e.note ?? "") : "", controls: e && Array.isArray(e.controls) ? (e.controls as string[]) : [] };
-  const [name, setName] = useState(init.name); const [type, setType] = useState(init.type); const [kind, setKind] = useState<string>(init.kind); const [note, setNote] = useState(init.note);
-  const [controls, setControls] = useState<string[]>(init.controls);
+  const [name, setName] = useRecordField(e, init.name); const [type, setType] = useRecordField(e, init.type); const [kind, setKind] = useRecordField<string>(e, init.kind); const [note, setNote] = useRecordField(e, init.note);
+  const [controls, setControls] = useRecordField<string[]>(e, init.controls);
   const linkable = [...DATA.controls, ...DATA.archivedControls.filter((c) => init.controls.includes(c.id))]; // BP-015: a link to an archived control may stay or go; none is added
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (name !== init.name || type !== init.type || kind !== init.kind || note !== init.note || controls.join() !== init.controls.join());

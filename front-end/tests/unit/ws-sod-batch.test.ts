@@ -241,7 +241,7 @@ describe("Policies (GAP-016, GAP-017)", () => {
     expect(body<{ published: { id: string }[] }>(await call("GET", "ws/data/me", {}, jordan.cookie)).published.map((x) => x.id)).not.toContain(id);
     const p = await pol(jordan.cookie, id);
     expect(p.exceptions[0].status).toBe("Expired");
-    expect(p.versions.map((v) => `${v.ver}:${v.status}`)).toEqual(["1.0:Draft"]);
+    expect(p.versions.map((v) => `${v.ver}:${v.status}`)).toEqual(["1.1:Draft"]); // a new number: members read 1.0 while it was in force
     expect(p.status).toBe("Draft");
     expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "approve", reason: "Approving it late anyway" }, casey.cookie)).body).toEqual({ error: "The exception is already expired." });
     expect(log("policy.exception.expired")[0].target).toMatch(/returned to draft because it was not approved within the deadline/);

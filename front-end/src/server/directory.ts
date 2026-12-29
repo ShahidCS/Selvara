@@ -4,11 +4,12 @@
    MemoryDirectory is the stand-in for the server tests. */
 import { companyGovernanceOf, DEFAULT_PLATFORM, effective, labelOf, NO_GOVERNANCE, platformGovernanceOf, settingDef, validValue, withinLimit, withSetting, type CompanyGovernance, type PlatformGovernance, type SettingValue } from "@/lib/governance";
 import { resolveRetention, retentionDef, type RetentionSettings } from "@/lib/retention";
-import { approvalBlock, INVITE_TTL_H, isAssistedSetting, isDesignation, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
+import { approvalBlock, INVITE_TTL_H, isAssistedSetting, isDesignation, OWNER_KEEPS_ADMIN, successorOf, withdrawBlock, type Designation } from "@/lib/rules";
 import { trustedNetBlock } from "@/lib/trustedNets";
 import { canHoldDuties, dutyChangeBlock, DUTY_LABEL, isDuty } from "@/lib/duties";
 import { guardStandIn } from "./connGuard";
 import { UpstreamError } from "./errors";
+import type { MemoryStore } from "./memory";
 import type { CompanyDomain, DomainStatus } from "@/lib/ssoDomains";
 import type { Db, Tx } from "./db";
 import type { AuditRow, Store } from "./types";
@@ -44,6 +45,9 @@ export interface Directory {
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
   /** Whether the person is still a member of any company, active or suspended (BP-028): not offboarded, so not erased (erasure.ts). */
   holdsMembership(userId: string): Promise<boolean>;
+  /** Whether the person belongs to more than one company, counting every membership that can come back: active or suspended, in a company
+   *  that is not closed (a suspended or closing company may be opened again). One that ended, or was never accepted, does not count. */
+  inSeveralCompanies(userId: string): Promise<boolean>;
   /** The person's membership in one company (any status), or null. `actorId`: read for a member of that company who is acting (the
    *  company's memberships are theirs to read), so that from inside their workspace unit of work it joins it (Db.within; connGuard.ts). */
   membership(tenantId: string, userId: string, actorId?: string): Promise<Membership | null>;
@@ -160,6 +164,14 @@ export interface Directory {
 /** Thrown when an approved change can no longer be applied. The Postgres directory catches it inside the transaction and rolls back to a savepoint
  *  taken before the vote, so the vote and the change are undone together. */
 export class ApplyConflict extends Error {}
+/** An approved change the rules no longer allow at all, whoever decides it: the request is closed (Withdrawn, with `why`) instead of left open. */
+export class ClosedConflict extends ApplyConflict {
+  constructor(message: string, readonly why: string) { super(`${message} This request was closed.`); }
+}
+/** SOD_MATRIX section 23: the Company Owner keeps the admin role, so no request takes it from them, whenever it was made. */
+export const OWNER_NOW = "closed: the person is now the Company Owner";
+const ownerKeeps = () => new ClosedConflict(OWNER_KEEPS_ADMIN, OWNER_NOW);
+const ROLE_CHANGED = "The member's role or status changed since the request, or no admin would remain. Reject this request and ask again.";
 /** The request kinds Team & Rules decides; other modules' requests are never decided through it. */
 /** The requests that give one person more access. */
 const ACCESS_KINDS = ["team-role", "team-duty"];
@@ -202,6 +214,11 @@ export class PgDirectory implements Directory {
   }
   async holdsMembership(userId: string) {
     return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships where user_id = $1 and status in ('Active', 'Suspended') limit 1", [userId]))).length > 0;
+  }
+  async inSeveralCompanies(userId: string) {
+    // the person's own memberships; a company they are suspended in is not theirs to read (0004), so it counts by the membership alone (closing
+    // a company for good deletes its memberships, 0022)
+    return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships m left join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status in ('Active', 'Suspended') and t.status is distinct from 'Closed' limit 2", [userId]))).length > 1;
   }
   async membership(tenantId: string, userId: string, actorId?: string) {
     const r = await this.db.within({ tenantId, userId: actorId ?? userId }, (q) => q.query<{ role: string; status: MemberStatus; ref: string; name: string }>(
@@ -363,7 +380,7 @@ export class PgDirectory implements Directory {
     return r.map((x) => x.user_id);
   }
   async setRole(tenantId: string, actorId: string, userId: string, from: string, to: string, at: number, entry: AuditRow) {
-    return this.db.tx({ tenantId, userId: actorId }, async (q) => { const done = await changeRole(q, tenantId, userId, from, to); if (done) await q.query(auditSql, auditArgs(entry)); return done; });
+    return this.db.tx({ tenantId, userId: actorId }, async (q) => { const done = (await changeRole(q, tenantId, userId, from, to)) === "ok"; if (done) await q.query(auditSql, auditArgs(entry)); return done; });
   }
   async pendingApproval(tenantId: string, actorId: string, kind: string, subject: string, at: number) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query("select 1 from approvals where tenant_id = $1 and kind = $2 and subject_ref = $3 and status = 'Pending' and expires_ms > $4 limit 1", [tenantId, kind, subject, at]));
@@ -388,7 +405,15 @@ export class PgDirectory implements Directory {
         const no = refuse(a, actor, at); if (no) return no;
         await q.query("savepoint decide");
         try { return await this.vote(q, tenantId, a, actor, approve, reason, at, log); }
-        catch (e) { if (!(e instanceof ApplyConflict)) throw e; await q.query("rollback to savepoint decide"); return { ok: false, code: 409, error: e.message } as Outcome; }
+        catch (e) {
+          if (!(e instanceof ApplyConflict)) throw e;
+          await q.query("rollback to savepoint decide");
+          if (e instanceof ClosedConflict) {
+            await q.query("update approvals set status = 'Withdrawn', decided_reason = $2 where id = $1", [id, e.why]);
+            await q.query(auditSql, auditArgs(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id}); ${e.why}`)));
+          }
+          return { ok: false, code: 409, error: e.message } as Outcome;
+        }
       });
     } catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
   }
@@ -575,11 +600,22 @@ async function removeActive(q: Tx, tenantId: string, actorId: string, userId: st
 async function resumePg(q: Tx, tenantId: string, actorId: string, userId: string, role: string, at: number): Promise<boolean> {
   return (await q.query("update memberships set status = 'Active', decided_by = $3::uuid, decided_ms = $4, reason = 'Resumed after a suspension' where tenant_id = $1 and user_id = $2 and status = 'Suspended' and role = $5 returning user_id", [tenantId, userId, actorId, at, role])).length === 1;
 }
-async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<boolean> {
-  const admins = await q.query("select user_id from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
-  if (from === "admin" && to !== "admin" && admins.length <= 1) return false;
+/** Changes an active member's role from `from` to `to`. "changed": they no longer have that role, or no admin would remain. "owner": it would
+ *  take admin from the Company Owner, who transfers that role first (never allowed, whoever asks). */
+async function changeRole(q: Tx, tenantId: string, userId: string, from: string, to: string): Promise<"ok" | "changed" | "owner"> {
+  const admins = await q.query<{ user_id: string; designation: string | null }>("select user_id, designation from memberships where tenant_id = $1 and role = 'admin' and status = 'Active' order by user_id for update", [tenantId]);
+  if (to !== "admin" && admins.some((x) => x.user_id === userId && x.designation === "owner")) return "owner";
+  if (from === "admin" && to !== "admin" && admins.length <= 1) return "changed";
   const r = await q.query("update memberships set role = $4 where tenant_id = $1 and user_id = $2 and status = 'Active' and role = $3 returning user_id", [tenantId, userId, from, to]);
-  return r.length === 1;
+  return r.length === 1 ? "ok" : "changed";
+}
+/** The new Company Owner's open role and offboarding requests are closed with the transfer that makes them the owner: they were asked about
+ *  an admin, not about the owner. Called before the memberships are changed (a role request is locked before them too, so no two decisions
+ *  wait on each other); a transfer that cannot be applied undoes it with the rest. */
+async function withdrawAboutOwner(q: Tx, tenantId: string, userId: string, log: Log) {
+  const r = await q.query<{ id: string; kind: string; title: string }>(`update approvals set status = 'Withdrawn', decided_reason = $3 where tenant_id = $1 and domain = 'ws' and status = 'Pending'
+    and ((kind = 'team-role' and subject_ref = $2) or (kind = 'offboard' and payload ->> 'personId' = $2)) returning id, kind, title`, [tenantId, userId, OWNER_NOW]);
+  for (const a of r) await q.query(auditSql, auditArgs(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id}); ${OWNER_NOW}`)));
 }
 async function insertInvitation(q: Tx, tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number) {
   const r = await q.query<{ id: string }>(`insert into invitations (tenant_id, email, role, token_hash, invited_by, approval_id, created_ms, expires_ms, link_ms)
@@ -641,7 +677,9 @@ const dutyName = (x: unknown) => (isDuty(x) ? DUTY_LABEL[x] : String(x));
 async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log: Log, approvers: string) {
   const p = a.payload;
   if (a.kind === "team-role") {
-    if (!(await changeRole(q, tenantId, String(p.userId), String(p.from), String(p.to)))) throw new ApplyConflict("The member's role or status changed since the request, or no admin would remain. Reject this request and ask again.");
+    const done = await changeRole(q, tenantId, String(p.userId), String(p.from), String(p.to));
+    if (done === "owner") throw ownerKeeps();
+    if (done !== "ok") throw new ApplyConflict(ROLE_CHANGED);
     await q.query(auditSql, auditArgs(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)));
   } else if (a.kind === "team-resume") {
     if (!(await resumePg(q, tenantId, a.requestedBy, String(p.userId), String(p.role), at))) throw new ApplyConflict(RESUME_CHANGED);
@@ -651,6 +689,7 @@ async function applyPg(q: Tx, tenantId: string, a: ApprovalRow, at: number, log:
     if (!id) throw new ApplyConflict("An invitation for this email is already pending. Reject this request.");
     await q.query(auditSql, auditArgs(log("member.invited", `${p.email} (${p.role}); ${id}; requested by ${a.requestedByName}, approved by ${approvers}`)));
   } else if (a.kind === "team-owner") {
+    await withdrawAboutOwner(q, tenantId, String(p.to), log);
     await q.query("select set_config('app.designating', 'on', true)"); // both updates or neither, without the succession trigger in between (0034)
     const was = await q.query("update memberships set designation = null where tenant_id = $1 and user_id = $2 and designation = 'owner' returning user_id", [tenantId, a.requestedBy]);
     if (!was.length) throw new ApplyConflict("The requester is no longer the Company Owner. Reject this request.");
@@ -785,6 +824,7 @@ export class MemoryDirectory implements Directory {
     return this.memberships.filter((m) => m.userId === userId && m.status === "Active").flatMap((m) => { const c = this.company(m.tenantId); return c ? [{ company: c, role: m.role }] : []; })
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
+  async inSeveralCompanies(userId: string) { return this.memberships.filter((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended") && this.companies.get(m.tenantId)?.status !== "Closed").length > 1; }
   async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {
     const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId); const c = this.company(tenantId);
@@ -872,14 +912,26 @@ export class MemoryDirectory implements Directory {
   private uuid(n: number, kind: string) { return `${kind}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`; }
   private async person(id: string) { return (await this.store.profileById(id))?.person ?? ""; }
   async admins(tenantId: string) { return this.memberships.filter((m) => m.tenantId === tenantId && m.role === "admin" && m.status === "Active").map((m) => m.userId); }
-  private change(tenantId: string, userId: string, from: string, to: string) {
-    if (from === "admin" && to !== "admin" && this.memberships.filter((m) => m.tenantId === tenantId && m.role === "admin" && m.status === "Active").length <= 1) return false;
-    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active" && x.role === from); if (!m) return false;
-    m.role = to; if (!canHoldDuties(to)) m.duties = []; return true;
+  private change(tenantId: string, userId: string, from: string, to: string): "ok" | "changed" | "owner" {
+    if (to !== "admin" && this.ownerOf(tenantId) === userId) return "owner";
+    if (from === "admin" && to !== "admin" && this.memberships.filter((m) => m.tenantId === tenantId && m.role === "admin" && m.status === "Active").length <= 1) return "changed";
+    const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === userId && x.status === "Active" && x.role === from); if (!m) return "changed";
+    m.role = to; if (!canHoldDuties(to)) m.duties = []; return "ok";
+  }
+  /** As withdrawAboutOwner: the offboarding requests are in the workspace stand-in, which shares this store. */
+  private async withdrawAboutOwner(tenantId: string, userId: string, log: Log) {
+    const elsewhere = (this.store as MemoryStore).workspaceRequests?.() ?? [];
+    const open = [...this.requests.filter((x) => x.kind === "team-role" && x.subject === userId), ...elsewhere.filter((x) => x.kind === "offboard" && x.payload.personId === userId)].filter((x) => x.tenantId === tenantId && x.status === "Pending");
+    for (const x of open) { x.status = "Withdrawn"; x.decidedReason = OWNER_NOW; await this.store.audit(log(`approval.${x.kind}.withdrawn`, `${x.title} (${x.id}); ${OWNER_NOW}`)); }
+  }
+  /** As ClosedConflict in the database's decision: the request is closed and the decision refused. */
+  async closeAboutOwner(a: ApprovalRow, log: Log): Promise<Outcome> {
+    a.status = "Withdrawn"; a.decidedReason = OWNER_NOW; await this.store.audit(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id}); ${OWNER_NOW}`));
+    return { ok: false, code: 409, error: ownerKeeps().message };
   }
   async setRole(tenantId: string, _actorId: string, userId: string, from: string, to: string, at: number, entry: AuditRow) {
-    const lost = this.ownerOf(tenantId) === userId ? userId : undefined; const ok = this.change(tenantId, userId, from, to);
-    if (ok) { await this.store.audit(entry); await this.succession(tenantId, at, lost); } return ok;
+    const ok = this.change(tenantId, userId, from, to) === "ok";
+    if (ok) { await this.store.audit(entry); await this.succession(tenantId, at); } return ok;
   }
   async designations(tenantId: string) {
     const d = (k: Designation) => this.memberships.find((m) => m.tenantId === tenantId && m.designation === k)?.userId ?? null;
@@ -920,10 +972,12 @@ export class MemoryDirectory implements Directory {
     if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     const who = await this.person(actor.id);
     if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, `${a.title} (${a.id})`)); return { ok: true, status: "Pending" }; }
-    const p = a.payload; const approvers = names(a, who); const lostOwner = this.ownerOf(tenantId);
+    const p = a.payload; const approvers = names(a, who);
     // apply first: a change that can no longer be made leaves the request untouched, as the rolled-back transaction does
     if (a.kind === "team-role") {
-      if (!this.change(tenantId, String(p.userId), String(p.from), String(p.to))) return { ok: false, code: 409, error: "The member's role or status changed since the request, or no admin would remain. Reject this request and ask again." };
+      const done = this.change(tenantId, String(p.userId), String(p.from), String(p.to));
+      if (done === "owner") return this.closeAboutOwner(a, log);
+      if (done !== "ok") return { ok: false, code: 409, error: ROLE_CHANGED };
     } else if (a.kind === "team-resume") {
       if (!this.resume(tenantId, a.requestedBy, String(p.userId), String(p.role), at)) return { ok: false, code: 409, error: RESUME_CHANGED };
     } else if (a.kind === "team-invite") {
@@ -933,7 +987,7 @@ export class MemoryDirectory implements Directory {
       const to = this.memberships.find((m) => m.tenantId === tenantId && m.userId === String(p.to) && m.role === "admin" && m.status === "Active");
       if (!from) return { ok: false, code: 409, error: "The requester is no longer the Company Owner. Reject this request." };
       if (!to) return { ok: false, code: 409, error: "The new Company Owner is no longer an active admin. Reject this request." };
-      from.designation = null; to.designation = "owner";
+      await this.withdrawAboutOwner(tenantId, to.userId, log); from.designation = null; to.designation = "owner";
     } else if (a.kind === "team-duty") {
       const m = this.memberships.find((x) => x.tenantId === tenantId && x.userId === String(p.userId) && x.status === "Active");
       const block = m ? dutyChangeBlock({ self: false, role: m.role, duty: p.duty, on: true, stored: m.duties ?? [], tier: (this.govPlatform.get(tenantId) ?? DEFAULT_PLATFORM).tier, pending: false }) : "The member is no longer active.";
@@ -949,7 +1003,7 @@ export class MemoryDirectory implements Directory {
     } catch (e) { if (e instanceof ApplyConflict) return { ok: false, code: 409, error: e.message }; throw e; }
     a.votes.push({ by: actor.id, byName: who, at, reason }); a.status = "Approved"; a.decidedReason = reason;
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
-    if (a.kind === "team-role") { await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)); await this.succession(tenantId, at, p.from === "admin" && lostOwner === String(p.userId) ? lostOwner : undefined); }
+    if (a.kind === "team-role") { await this.store.audit(log("member.role.changed", `${p.name}: ${p.from} → ${p.to}; requested by ${a.requestedByName}, approved by ${approvers}`)); await this.succession(tenantId, at); }
     else if (a.kind === "team-resume") await this.store.audit(log("member.resumed", `${p.name}; reason: ${p.reason}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-duty") await this.store.audit(log("member.duty.granted", `${p.name}: ${dutyName(p.duty)}; requested by ${a.requestedByName}, approved by ${approvers}`));
     else if (a.kind === "team-owner") await this.store.audit(log("company.owner.transferred", `${p.fromName} → ${p.toName}; requested by ${a.requestedByName}, approved by ${approvers}`));
@@ -961,7 +1015,7 @@ export class MemoryDirectory implements Directory {
   }
   /** As the change platform_assist_decide (0034) makes for an approved platform-assisted request: the entry's action and text, or null
    *  when the change can no longer be made (the request stays pending). */
-  async applyAssisted(a: ApprovalRow & { tenantId: string }, at: number): Promise<{ action: string; target: string } | null> {
+  async applyAssisted(a: ApprovalRow & { tenantId: string }, at: number, log: Log): Promise<{ action: string; target: string } | null> {
     const p = a.payload; const t = a.tenantId;
     if (a.kind === "team-invite") {
       const email = String(p.email ?? "").trim().toLowerCase(); const prof = await this.store.profileByEmail(email);
@@ -971,16 +1025,17 @@ export class MemoryDirectory implements Directory {
       return { action: "member.invited", target: `${email} (${p.role})` };
     }
     if (a.kind === "team-role") {
-      const lost = this.ownerOf(t) === String(p.userId) ? String(p.userId) : undefined;
-      if (!this.change(t, String(p.userId), String(p.from), String(p.to))) return null;
-      await this.succession(t, at, p.from === "admin" ? lost : undefined);
+      const done = this.change(t, String(p.userId), String(p.from), String(p.to));
+      if (done === "owner") await this.closeAboutOwner(a, log);
+      if (done !== "ok") return null;
+      await this.succession(t, at);
       return { action: "member.role.changed", target: `${p.name ?? ""}: ${p.from} → ${p.to}` };
     }
     if (a.kind === "team-owner") {
       const from = this.memberships.find((m) => m.tenantId === t && m.userId === a.requestedBy && m.designation === "owner");
       const to = this.memberships.find((m) => m.tenantId === t && m.userId === String(p.to) && m.role === "admin" && m.status === "Active");
       if (!from || !to) return null;
-      from.designation = null; to.designation = "owner";
+      await this.withdrawAboutOwner(t, to.userId, log); from.designation = null; to.designation = "owner";
       return { action: "company.owner.transferred", target: `${p.fromName ?? ""} → ${p.toName ?? ""}` };
     }
     if (a.kind === "team-setting" && isAssistedSetting(String(p.key ?? ""))) { // as 0043: the setting is checked again, then written

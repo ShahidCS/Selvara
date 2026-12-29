@@ -18,10 +18,10 @@ export function ApiSupportSessions() {
   const v = useData(); const L = useLayer();
   const [data, setData] = useState<Awaited<ReturnType<typeof svc.getPlatformSupport>> | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getPlatformSupport().then((x) => { if (on) { setData(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load support access")); }); return () => { on = false; }; }, [v]);
-  const end = async () => { try { await svc.closeSession(); bumpData(); L.toast("Support session ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the session"), false); } };
+  const end = async (ref: string) => { try { await svc.closeSession(ref); bumpData(); L.toast("Support session ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the session"), false); } };
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!data) return <Skeleton />;
-  if (data.session) return <Session s={data.session} end={end} />;
+  if (data.session) return <Session s={data.session} end={() => void end(data.session!.company.ref)} />;
   const cols: DTColumn<svc.LiveGrant>[] = [
     { key: "name", header: "Company", value: (g) => g.name, locked: true, render: (g) => <span className="strong">{g.name}</span> },
     { key: "ref", header: "Code", value: (g) => g.ref, render: (g) => <span className="num">{g.ref}</span> },
@@ -66,7 +66,8 @@ function Session({ s, end }: { s: svc.SupportSession; end: () => void }) {
   const [part, setPart] = useModState<string>("customers.api.support.part", "members");
   const what = (PARTS.some((x) => x[0] === part) ? part : "members") as svc.SupportWhat;
   const [got, setGot] = useState<svc.SupportView | null>(null); const [err, setErr] = useState("");
-  useEffect(() => { let on = true; svc.viewCompany(what).then((x) => { if (on) { setGot(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load this part")); }); return () => { on = false; }; }, [what]);
+  const ref = s.company.ref;
+  useEffect(() => { let on = true; svc.viewCompany(ref, what).then((x) => { if (on) { setGot(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load this part")); }); return () => { on = false; }; }, [ref, what]);
   const view = got?.what === what ? got : null; // the part just chosen, not the one before it
   return (
     <>

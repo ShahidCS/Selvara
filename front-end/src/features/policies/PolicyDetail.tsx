@@ -6,6 +6,7 @@ import { workStatusOf } from "@/lib/policyStatus";
 import { policyWindowText, requestWindowH } from "@/lib/rulesWs";
 import { PolicyStatusChip } from "./PolicyStatusChip";
 import { useLayer } from "@/hooks/useLayer";
+import type { LayerApi } from "@/components/shell/LayerProvider";
 import { ackOf } from "@/lib/me";
 import { useApp, useData } from "@/lib/store";
 import { getActor } from "@/lib/sod";
@@ -19,6 +20,7 @@ import { openEmergencyReview } from "./emergencyReview";
 import { ChangeApproverForm, ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { reviewRequestOf } from "@/lib/policyApprovals";
+import { inForceUntil, startedText, waitsForOwner } from "@/lib/policyEmergency";
 import { stampsOf } from "@/services/activity";
 
 const STEPS = [{ key: "draft", label: "Draft" }, { key: "review", label: "In review" }, { key: "approved", label: "Approved" }, { key: "published", label: "Published" }];
@@ -47,6 +49,36 @@ function ProgressTrack({ label, steps, current }: { label: string; steps: { key:
   );
 }
 
+/** The started draft waits for its owner: the step for them, and who takes it for everyone else. */
+const submitStep = (p: { owner: string }, s: NonNullable<ReturnType<typeof svc.unapprovedOf>>) =>
+  svc.isPolicyOwner(p) ? `Submit draft v${s.working?.ver} for review.` : `The policy owner (${p.owner}) submits draft v${s.working?.ver} for review.`;
+/** For Company Admins: an emergency change is in force although its retrospective approval was rejected or ran out. They put the last approved
+ *  version back in force, or start a normal approval of the text; the service checks both again. */
+function UnapprovedCard({ id, p, s, L }: { id: string; p: { name: string; owner: string }; s: NonNullable<ReturnType<typeof svc.unapprovedOf>>; L: LayerApi }) {
+  const restoreWhy = svc.whyCannotRestore(p), startWhy = svc.whyCannotStartApproval(p); const na = s.version.normalApproval;
+  return (
+    <section className="card" aria-labelledby="pol-unapproved" data-testid="policy-unapproved" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }}><div className="c-body" style={{ padding: 12 }}>
+      <h2 id="pol-unapproved" style={{ fontSize: "var(--type-body-md-size)", margin: 0 }}><Icon name="alert" /> Emergency change v{s.version.ver} is in force without an approval</h2>
+      <p style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>
+        {s.outcome === "rejected" ? "Its retrospective approval was rejected" : `It was not approved within ${svc.EMERGENCY_DAYS} business days`}{s.version.exceptionId ? ` (${s.version.exceptionId})` : ""}. Members read this text {s.underWay ? "meanwhile" : "until you decide"}.{" "}
+        {s.underWay && na ? <>{na.by} started a normal approval of it on <When at={na.at} />: version v{na.ver} replaces it once it is approved and published.</>
+          : s.working ? [startedText(s), `${s.approved ? `Put v${s.approved.ver}, the last approved version, back in force, or have` : "Have"} v${s.working.ver} approved and published.`].join(" ").trim()
+          : s.approved ? `Put v${s.approved.ver}, the last approved version, back in force, or start a normal approval of the text in force.` : "Start a normal approval of the text in force: no earlier version was approved."}
+        {waitsForOwner(s) ? ` ${submitStep(p, s)}` : ""}
+      </p>
+      <div className="btngrp">
+        <button className={`btn ${restoreWhy ? "btn-secondary" : "btn-primary"} sm`} disabled={!!restoreWhy} title={restoreWhy || undefined} onClick={() => reasonModal(L, "Put the last approved version back in force", {
+          label: "Reason", min: 10, confirm: `Put v${s.approved?.ver} back in force`, intro: <><strong>{p.name}</strong>: v{s.approved?.ver} replaces emergency change v{s.version.ver}, which is withdrawn for good.</>,
+          run: async (r) => { const x = await svc.restoreApprovedVersion(id, r); return `v${x.ver} is in force again`; } })}><Icon name="back" />{s.approved ? `Put v${s.approved.ver} back in force` : "Put the last approved version back"}</button>
+        <button className="btn btn-secondary sm" disabled={!!startWhy} title={startWhy || undefined} onClick={() => reasonModal(L, "Start a normal approval", {
+          label: "Reason", min: 10, confirm: "Start the approval", intro: <><strong>{p.name}</strong>: a new draft with the text of v{s.version.ver}. The policy&apos;s owner submits it to a named approver, who is not one of its authors{s.version.publishedBy ? ` or ${s.version.publishedBy}, who published it` : ""}. v{s.version.ver} stays in force meanwhile.</>,
+          run: async (r) => { const x = await svc.startNormalApproval(id, r); return `Draft v${x.ver} created. The policy's owner submits it for review`; } })}><Icon name="ext" />Start a normal approval</button>
+      </div>
+      <Why t={restoreWhy || (s.underWay ? null : startWhy)} />
+    </div></section>
+  );
+}
+
 /** A policy as a page (`/ws/policies/:id`): progress, details, the workflow actions, acceptance, mapped controls, version history and change log.
  *  Every action is the same service call as before; the short decision dialogs (reason, named approver, successor, control) remain dialogs. */
 export function PolicyDetail({ id }: { id: string }) {
@@ -62,6 +94,8 @@ export function PolicyDetail({ id }: { id: string }) {
   const anyBehalf = p.versions.some((v: svc.PolicyVersion) => v.approvedBy && v.approvedOnBehalfOf);
   const state = svc.policyState(p); const workState = workStatusOf(work);
   const open = svc.openExceptions(p);
+  const unapproved = svc.unapprovedOf(p); // an emergency change in force although it was rejected or ran out: a Company Admin decides
+  const isUnapproved = (x: svc.PolicyException) => !!unapproved && (unapproved.version.exceptionId ?? x.id) === x.id;
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
   const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p), rejWhy = svc.whyCannotReject(p);
@@ -110,7 +144,8 @@ export function PolicyDetail({ id }: { id: string }) {
             </div></div>
           );
         })}
-        {(p.exceptions as svc.PolicyException[]).filter((x) => x.status === "Rejected" || x.status === "Expired").map((x) => <p key={x.id} className="field help" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {x.status === "Rejected" ? `Retrospective approval of emergency change v${x.ver} (${x.id}) was rejected by ${x.decidedBy}` : `Emergency change v${x.ver} (${x.id}) was not approved within ${svc.EMERGENCY_DAYS} business days`}, so it does not stay in force (see the version history).</p>)}
+        {unapproved && me.base === "admin" ? <UnapprovedCard id={id} p={p} s={unapproved} L={L} /> : null}
+        {(p.exceptions as svc.PolicyException[]).filter((x) => (x.status === "Rejected" || x.status === "Expired") && !(me.base === "admin" && isUnapproved(x))).map((x) => <p key={x.id} className="field help" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {x.status === "Rejected" ? `Retrospective approval of emergency change v${x.ver} (${x.id}) was rejected by ${x.decidedBy}` : `Emergency change v${x.ver} (${x.id}) was not approved within ${svc.EMERGENCY_DAYS} business days`}{isUnapproved(x) ? `. ${inForceUntil(unapproved!)}${waitsForOwner(unapproved) ? ` ${submitStep(p, unapproved!)}` : ""}` : ", so it does not stay in force (see the version history)."}</p>)}
 
         <div className="rec-grid">
           <div className="rec-main">

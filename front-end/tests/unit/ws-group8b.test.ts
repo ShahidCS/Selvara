@@ -29,8 +29,8 @@ beforeEach(() => {
 /** Phase 4b: files from the vendor portal need a scanner (upload.outsideUnscanned), so these tests run with a stub that finds every file clean. */
 beforeEach(() => { d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) }; });
 const PW = "Lantern-orbit-Quince-71";
-async function call(method: string, path: string, body: Record<string, unknown> = {}, cookies: Record<string, string> = {}, raw?: Uint8Array, ip = "198.51.100.7"): Promise<Res> {
-  const r: Req = { method, path: path.split("/").filter(Boolean), body, ip, cookies, raw, headers: { origin: ORIGIN, "content-type": raw ? "application/octet-stream" : "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };
+async function call(method: string, path: string, body: Record<string, unknown> = {}, cookies: Record<string, string> = {}, raw?: Uint8Array, ip = "198.51.100.7", query?: Record<string, string[]>): Promise<Res> {
+  const r: Req = { method, path: path.split("/").filter(Boolean), body, ip, cookies, raw, query, headers: { origin: ORIGIN, "content-type": raw ? "application/octet-stream" : "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };
   return handle(d, r);
 }
 async function code(email: string) {
@@ -161,13 +161,13 @@ describe("standalone vendor portal", () => {
     expect(last().subject).toBe("Acme Test Co asks for a clarification");
     const token2 = tokenOf(last()); expect(token2).not.toBe(token);
     expect((await call("POST", "vendor-portal/open", { token })).status).toBe(404); // the old link stopped working
-    const re = body<{ clarify: string[]; clarifyNote: string }>(await call("GET", "vendor-portal/questionnaire", {}, vc));
+    const re = body<{ clarify: string[]; clarifyNote: string; items: Record<string, { file: { id: string } }> }>(await call("GET", "vendor-portal/questionnaire", {}, vc));
     expect(re).toMatchObject({ clarify: ["G1", "B1"], clarifyNote: "Please confirm the certificate scope" });
     await call("POST", "vendor-portal/draft", { items: { ...items, A1: { answer: "N", comment: "changed" } } }, vc); // A1 is not reopened: kept
     expect((await call("POST", "vendor-portal/submit", {}, vc)).status).toBe(400); // each reopened answer needs a new note, a Yes new evidence
     await call("POST", "vendor-portal/draft", { items: { G1: { answer: "Y", comment: "Scope covers all services" }, B1: { answer: "P", comment: "Partly, see note" } } }, vc);
     expect((await call("POST", "vendor-portal/submit", {}, vc)).status).toBe(400); // G1 Yes: new evidence
-    await call("POST", "vendor-portal/files/G1", { name: "scope.pdf" }, vc, PDF);
+    await call("POST", "vendor-portal/files/G1", { name: "scope.pdf" }, vc, PDF, undefined, { had: [re.items.G1.file.id] });
     const v2 = body<{ version: number; items: Record<string, { answer: string }> }>(await call("POST", "vendor-portal/submit", {}, vc));
     expect(v2.version).toBe(2); expect(v2.items.A1.answer).toBe("Y");
     expect(log("vendor.questionnaire.clarified")).toHaveLength(1);

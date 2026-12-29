@@ -12,7 +12,7 @@ import { SHOWN_LABEL, type AnswerShown } from "@/lib/answerLibrary";
 import { ROPA } from "./platform";
 import { ropaExportRows } from "./ropaRegister";
 import FW_REQS_JSON from "@/data/frameworkReqs.json";
-import { rband, riskNormRows, sCur, sInh, sRes } from "./riskData";
+import { rband, riskAcceptState, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
 import { ROLE_LABEL } from "./rules";
 import { policyStatusOf } from "./policyStatus";
@@ -150,7 +150,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
       { header: "Inherent score", value: sInh }, { header: "Current score", value: sCur }, { header: "Residual score", value: sRes }, { header: "Rating", value: (r) => rband(sCur(r)).name },
       { header: "Priority", value: priority }, { header: "Treatment", value: (r) => r.treat }, { header: "Status", value: (r) => r.status }, { header: "Review", value: (r) => r.review },
       { header: "Identified", value: (r) => r.identified }, { header: "Last reviewed", value: (r) => r.reviewed }, { header: "Board reference", value: (r) => board(r)?.ref ?? "" },
-      { header: "Board date", value: (r) => board(r)?.date ?? "" }, { header: "Acceptance", value: (r) => (r.pendingAcceptance ? "Awaiting evidence verification" : r.acceptance ? "Effective" : "") }],
+      { header: "Board date", value: (r) => board(r)?.date ?? "" }, { header: "Acceptance", value: riskAcceptState }],
     // the register's own filters above the table (features/risk/RiskRegister.tsx); "mine" is the person's own risks, by member id
     search: (r) => `${r.id} ${r.title} ${r.cat} ${r.team} ${r.desc || ""}`,
     filters: {

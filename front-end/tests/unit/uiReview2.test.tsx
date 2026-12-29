@@ -101,15 +101,10 @@ describe("A6 (owner decision): what saving risk scores does beyond the scores, s
   const { riskScoreEffect } = await import("@/lib/risk");
   const accepted = { status: "Accepted", rl: 2, ri: 3, acceptance: { by: "CISO", score: 6 } };
   it("an acceptance that still holds is not touched (2x4 = 8 is still Medium)", () => {
-    expect(riskScoreEffect(accepted, { l: 3, i: 3, cl: 3, ci: 3, rl: 2, ri: 4 })).toEqual({ withdraws: "", cancelsPending: false });
+    expect(riskScoreEffect(accepted, { l: 3, i: 3, cl: 3, ci: 3, rl: 2, ri: 4 })).toEqual({ withdraws: "" });
   });
   it("a residual above the accepted band withdraws it, with the reason", () => {
     expect(riskScoreEffect(accepted, { l: 3, i: 3, cl: 3, ci: 3, rl: 3, ri: 5 }).withdraws).toBe("residual rose to High (15), above the accepted band");
-  });
-  it("an acceptance waiting for Board evidence is cancelled when the residual moves", () => {
-    const pending = { status: "Open", rl: 4, ri: 4, pendingAcceptance: { score: 16 } };
-    expect(riskScoreEffect(pending, { l: 4, i: 4, cl: 4, ci: 4, rl: 4, ri: 4 }).cancelsPending).toBe(false);
-    expect(riskScoreEffect(pending, { l: 4, i: 4, cl: 4, ci: 4, rl: 4, ri: 5 }).cancelsPending).toBe(true);
   });
 });
 

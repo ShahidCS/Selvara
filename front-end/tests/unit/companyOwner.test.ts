@@ -149,6 +149,52 @@ describe("Company Owner and deputy on the server", () => {
     expect(log("company.owner.transferred").at(-1)!.target).toBe("Jordan Avery → Casey Morgan; requested by Jordan Avery, approved by Riley Quinn");
   });
 
+  it("an earlier request that would take admin from the new Company Owner is withdrawn when the transfer is applied, offboarding too", async () => {
+    const jordan = await member("jordan@company.example", "admin", "Jordan Avery");
+    const casey = await member("casey@company.example", "admin", "Casey Morgan");
+    const riley = await member("riley@company.example", "admin", "Riley Quinn");
+    const demote = body<{ id: string }>(await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, riley.cookie)).id;
+    const leave = body<{ id: string }>(await call("POST", `ws/people/${casey.id}/offboard`, { transferToId: jordan.id }, riley.cookie)).id;
+    const other = body<{ id: string }>(await call("POST", `team/members/${riley.id}/role`, { role: "employee" }, casey.cookie)).id; // about someone else: stays
+    const transfer = body<{ id: string }>(await call("POST", "team/owner-transfer", { userId: casey.id, ...REASON }, jordan.cookie)).id;
+    expect((await call("POST", `team/approvals/${transfer}/approve`, REASON, riley.cookie)).status).toBe(200);
+    const list = body<{ id: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie));
+    expect([demote, other].map((id) => list.find((x) => x.id === id)!.status)).toEqual(["Withdrawn", "Pending"]);
+    const people = body<{ approvals: { id: string; status: string }[] }>(await call("GET", "ws/data/people", {}, jordan.cookie)).approvals;
+    expect(people.find((x) => x.id === leave)!.status).toBe("Withdrawn");
+    expect(log("approval.team-role.withdrawn").at(-1)!.target).toMatch(/Casey Morgan.*Company Owner/); expect(log("approval.offboard.withdrawn").at(-1)!.target).toMatch(/Casey Morgan.*Company Owner/);
+    expect((await call("POST", `team/approvals/${demote}/approve`, REASON, jordan.cookie)).status).toBe(409);
+    expect((await call("POST", `ws/approvals/${leave}/approve`, REASON, jordan.cookie)).status).toBeGreaterThanOrEqual(400);
+    expect([designation(casey.id), roleOf(casey.id)]).toEqual(["owner", "admin"]);
+  });
+
+  it("a role request that would take admin from the current Company Owner is refused and closed when it is approved", async () => {
+    const jordan = await member("jordan@company.example", "admin", "Jordan Avery");
+    const casey = await member("casey@company.example", "admin", "Casey Morgan");
+    const riley = await member("riley@company.example", "admin", "Riley Quinn");
+    const demote = body<{ id: string }>(await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, riley.cookie)).id;
+    // Casey becomes the owner by succession, with the request still open
+    dir.memberships.find((m) => m.userId === jordan.id)!.designation = null; dir.memberships.find((m) => m.userId === casey.id)!.designation = "owner";
+    const no = await call("POST", `team/approvals/${demote}/approve`, REASON, jordan.cookie);
+    expect([no.status, error(no)]).toEqual([409, expect.stringContaining(OWNER_KEEPS_ADMIN)]); expect(error(no)).toMatch(/closed/);
+    expect([designation(casey.id), roleOf(casey.id)]).toEqual(["owner", "admin"]);
+    expect(body<{ id: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.id === demote)!.status).toBe("Withdrawn");
+    expect(log("approval.team-role.withdrawn").at(-1)!.target).toMatch(/Company Owner/); expect(log("approval.team-role.approved")).toHaveLength(0);
+    // no other path takes it either
+    expect(await dir.setRole(ACME, riley.id, casey.id, "admin", "employee", clock, { at: clock, actor: "x", action: "member.role.changed", target: "x", cat: "Access", space: "ws", ip: "x", tenantId: ACME })).toBe(false);
+  });
+
+  it("platform staff cannot take admin from the current Company Owner either: refused and closed", async () => {
+    const jordan = await member("jordan@company.example", "admin", "Jordan Avery"); const casey = await member("casey@company.example", "admin", "Casey Morgan");
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield"); await dana.elevate();
+    const id = await dir.requestApproval(ACME, casey.id, { kind: "team-role", title: "Change Jordan Avery from admin to employee", subject: jordan.id, payload: { userId: jordan.id, name: "Jordan Avery", from: "admin", to: "employee" }, needs: 1, approverRoles: ["platform"], forbid: [jordan.id], ttlMs: 3600_000 },
+      clock, { at: clock, actor: "Casey Morgan", action: "approval.team-role.requested", target: "x", cat: "Access", space: "ws", ip: "x", tenantId: ACME });
+    const no = await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie);
+    expect([no.status, error(no)]).toEqual([409, expect.stringContaining(OWNER_KEEPS_ADMIN)]);
+    expect(dir.requests.find((x) => x.id === id)!.status).toBe("Withdrawn"); expect(roleOf(jordan.id)).toBe("admin");
+    expect(log("approval.team-role.withdrawn").at(-1)!.tenantId).toBe(ACME);
+  });
+
   it("succession: when the owner leaves, the deputy becomes owner, else the longest-serving admin; audited", async () => {
     const jordan = await member("jordan@company.example", "admin", "Jordan Avery");
     const casey = await member("casey@company.example", "admin", "Casey Morgan");

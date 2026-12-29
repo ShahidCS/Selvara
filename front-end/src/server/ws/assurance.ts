@@ -252,13 +252,6 @@ async function frameworksData(t: WsTx) {
   if (!scope) await withoutArchived(t, state); else for (const x of (await t.getMany<Control>("control", [...scope.controls])).filter((y) => y.data.archived)) dropControl(state, x.id);
   return { library: LIB_FRAMEWORKS.filter((f) => sees(f.id)), state, custom: (await t.list<FwCustom>("fw-custom")).filter((x) => sees(x.id)).map((x) => ({ id: x.id, ...x.data })) };
 }
-/** GAP-004: a framework's gap report as the server counts it from the lists this person reads (an External Auditor's scope applies, as in
- *  Frameworks): its name and the requirements not Met, the rows the browser's file holds. Null when the framework does not exist for them or
- *  has no requirement catalogue (no gap report is offered). */
-export async function gapReportOf(t: WsTx, fwId: string): Promise<{ name: string; gaps: number } | null> {
-  const rows = await frameworkRequirementsOf(t, fwId);
-  return rows.length ? { name: String(rows[0].fwName), gaps: rows.filter((x) => x.status !== "Met").length } : null;
-}
 /** One row per requirement of a framework, as the Frameworks page computes them, within what this person may see (none: an empty list). */
 export async function frameworkRequirementsOf(t: WsTx, fwId: string): Promise<ReturnType<typeof requirementRows>> {
   const fws = await frameworksData(t); // an auditor: their frameworks, with mappings that name only the controls shared with them
@@ -267,11 +260,21 @@ export async function frameworkRequirementsOf(t: WsTx, fwId: string): Promise<Re
   const controls = (await t.getMany<Control>("control", ids)).map((x) => x.data).filter((x) => !x.archived);
   return requirementRows(fws, { controls }).filter((x) => x.fw === fwId);
 }
-/** GAP-008: how many controls this person's export documents (Control list, matrix) cover: the shared ones that exist for an
- *  External Auditor, every control for anyone else (counted, never listed). */
-export async function controlCountFor(t: WsTx): Promise<number> {
+/** GAP-008: the controls this person's export documents (Control list, matrix) cover: the shared ones that exist for an External Auditor, every
+ *  control for anyone else (read a batch at a time, never the first 5,000), without the archived ones. */
+export async function documentControls(t: WsTx): Promise<Control[]> {
+  const scope = await auditorScope(t); const out: Control[] = [];
+  if (scope) out.push(...(await t.getMany<Control>("control", [...scope.controls])).map((x) => x.data).filter((x) => !x.archived));
+  else await t.scan<Control>("control", { archived: false }, (b) => { out.push(...b.map((x) => x.data)); });
+  return out;
+}
+/** The frameworks a matrix may show as columns, by id: the library's and the company's own; for an auditor those of their engagements only, and
+ *  any other id is refused as an unknown one. */
+export async function matrixFrameworks(t: WsTx, want: unknown): Promise<string[]> {
   const scope = await auditorScope(t);
-  return scope ? (await t.getMany<Control>("control", [...scope.controls])).filter((x) => !x.data.archived).length : t.count("control", { archived: false });
+  const all = [...LIB_FRAMEWORKS.map((f) => f.id), ...(await t.list("fw-custom")).map((x) => x.id)].filter((id) => !scope || scope.frameworks.has(id)); if (want === undefined) return all;
+  const ids = Array.isArray(want) ? [...new Set(want)] : []; if (!ids.length || ids.some((x) => !all.includes(x as string))) invalid("Choose the frameworks the matrix shows.");
+  return ids as string[];
 }
 /** A test exists for an auditor only when it supports a control in their scope. */
 const testInScope = (s: AuditorScope | null, x: Test) => !s || x.controls.some((id) => s.controls.has(id));

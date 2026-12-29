@@ -189,7 +189,7 @@ describe("GAP-076: a passkey or an authenticator code completes a member's secon
     expect(await auth.mfaEnrolled(dana)).toBe(false); // the app went, as before
     expect((await store.passkeysOf(dana)).map((k) => k.id)).toEqual(["pk-dana"]);
     expect(await removePasskeysOnReset(d, dana, true)).toBe(0);
-    expect(await applyMfaReset(d, dana, true)).toBeUndefined(); // the flag is read before the unit of work and passed in
+    expect(await applyMfaReset(d, dana, true, "Acme Test Co")).toBeUndefined(); // the flag is read before the unit of work and passed in
     expect((await store.passkeysOf(dana)).map((k) => k.id)).toEqual(["pk-dana"]);
   });
 });

@@ -54,7 +54,8 @@ export function SendQuestionnaire({ vendorId, mail, contacts, close }: { vendorI
 }
 
 /** GAP-047: another contact for a questionnaire still waiting for answers. By email: a new work address gets a new link and the earlier link
- *  stops working; to a member: another member with the Vendor role. The way it was sent stays. */
+ *  stops working, and so does the access of the colleagues the earlier contact added; to a member: another member with the Vendor role. The way
+ *  it was sent stays. */
 export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: { id: string; name: string }[]; close: () => void }) {
   const L = useLayer(); const others = contacts.filter((c) => c.id !== q.contactId);
   const [email, setEmail] = useState(""); const [contact, setContact] = useState(others[0]?.id ?? ""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -70,7 +71,8 @@ export function ChangeContact({ q, contacts, close }: { q: WsVendorQ; contacts: 
       <p style={{ margin: "0 0 10px" }}><strong>{q.id}</strong> for {q.vendor} is waiting for answers from {q.contact}.</p>
       {q.portal ? (
         <div className="field"><label htmlFor="cc-email">New contact&apos;s work email</label><input className="input" id="cc-email" data-focus type="email" maxLength={254} autoComplete="off" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} />
-          <span className="field help">They get a new link and confirm their address with a code. The earlier link stops working; the answers saved so far stay.</span></div>
+          <span className="field help">They get a new link and confirm their address with a code. The earlier link stops working; the answers saved so far stay.</span>
+          <span className="field help">{q.portal.colleagues ? `${q.portal.colleagues === 1 ? "The colleague" : `The ${q.portal.colleagues} colleagues`} the earlier contact added ${q.portal.colleagues === 1 ? "loses" : "lose"} access too.` : "Any colleague the earlier contact added loses access too."} The new contact can add colleagues again.</span></div>
       ) : others.length ? (
         <div className="field"><label htmlFor="cc-contact">New contact</label><SelectList className="select" id="cc-contact" value={contact} onChange={(e) => setContact(e.target.value)}>{others.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</SelectList>
           <span className="field help">The earlier contact no longer sees the questionnaire.</span></div>
@@ -90,6 +92,7 @@ export function PortalAnswers({ q, can, canAssess }: { q: WsVendorQ; can: boolea
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>
         <span>Vendor portal, due {p.due}{p.version ? `, version ${p.version}` : ""}; {PRESET_LABEL[p.preset ?? "short"]}.</span>
         {q.status === "Sent" || q.status === "Reopened" ? (p.linkLive ? <Chip cls="info" icon="clock">Link active</Chip> : <Chip cls="bad" icon="alert">Link ended</Chip>) : null}
+        {(q.status === "Sent" || q.status === "Reopened") && p.colleagues ? <span>{p.colleagues} colleague{p.colleagues === 1 ? "" : "s"} of the contact helping.</span> : null}
         {(q.status === "Sent" || q.status === "Reopened") && canAssess ? <button className="btn btn-ghost sm" onClick={relink}><Icon name="ext" />Send a new link</button> : null}
         {q.status === "Submitted" && can ? <button className="btn btn-ghost sm" onClick={() => L.openModal("Ask for clarification", (close) => <Clarify q={q} close={close} />)}><Icon name="refresh" />Ask for clarification</button> : null}
       </div>

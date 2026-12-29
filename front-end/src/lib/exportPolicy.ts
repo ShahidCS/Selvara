@@ -86,6 +86,14 @@ export function canExportModule(s: ExportSettings | null | undefined, role: stri
   const r = baseRoleOf(role);
   return EXPORT_MODULE_IDS.includes(mod) && roleOpens(r, mod) && exportRolesOf(s, mod, tier).includes(r);
 }
+/** Whether an engagement's lead external auditor may generate its report. Owner decision 2026-12-06: the report stays with the lead.
+ *  Owner decision 2026-12-29 (DECISIONS.md, 26): they keep it until the company takes External Auditor off the Audits list: on the Standard plan the role is on the list unless it was taken off, on the
+ *  Regulated plan it is not on it by default, so only a recorded removal (`off`) ends it. Removing another role never does. */
+export function leadMayReport(s: ExportSettings | null | undefined, off: boolean, tier?: "standard" | "regulated"): boolean {
+  return exportRolesOf(s, "audits", tier).includes("auditor") || (tier === "regulated" && !off);
+}
+/** What Export permissions says of the lead's report beside the Audits list, or null (another module, or the list already names the role). */
+export const LEAD_REPORT_NOTE = "The lead external auditor of an engagement may also generate its report while their access is live.";
 /** A requested list of roles, cleaned: known export roles that open the module, the company admin always included. Null when not a list. */
 export function exportRolesInput(v: unknown, mod: string): string[] | null {
   if (!Array.isArray(v) || v.length > 10) return null;

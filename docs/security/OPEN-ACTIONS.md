@@ -27,6 +27,7 @@ Status values: Open, In progress, Blocked, Done.
 | 15 | **Hosting plan (BP-033).** Choose the hosting plan for commercial use. It also decides whether the scheduler can run every hour (action 11, EX-11). Closed by: the decision and, if the plan changes, the new schedule. | Owner | 2027-03-22 (with action 11) | Open |
 | 16 | **Choice P7 in DECISIONS.md:** after a daily run was cut short, whether the monitor stays `failed` until the next daily run even when a later run has caught up. In force as built until decided. Closed by: the decision recorded in DECISIONS.md. | Owner | To be set | Open |
 | 17 | **Decide how to treat an audit chain whose entry cannot be restored.** The daily check reports such a chain until then ([SUPABASE.md](../guides/SUPABASE.md) 4l). Closed by: the decision recorded in DECISIONS.md, after compliance review. | Owner | To be set | Open |
+| 18 | **One-off review with release v0.7.2.** (a) Vendors raised to Critical on an earlier version: check that their gate approval is the one a Critical vendor needs, or raise a reassessment. (b) Emergency policy changes approved on an earlier version: compare `decidedHash` in the `policy.exception.approved` audit entry with `publishedHash` of that version in the policy's record (`ws_records`), and settle any that differ. Closed by: the date and the result of both checks, for each company in use. | Owner | To be set, after v0.7.2 is live | Open |
 
 ## Dates in order
 

@@ -4,11 +4,12 @@
 import { useState } from "react";
 import { Chip, Icon } from "@/components/ui";
 import { useLayer } from "@/components/shell/LayerProvider";
-import { approvals, whyCannotApprove } from "@/lib/approvals";
+import { approvals } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { riskCanEdit } from "@/lib/risk";
 import { bumpData, useApp, useData } from "@/lib/store";
-import { hasRole } from "@/lib/sod";
-import { IMPORT_KIND, decideRiskImport, noOwnerNote, withdrawRiskImport } from "@/features/risk/services/riskImport";
+import { hasRole, isMe } from "@/lib/sod";
+import { IMPORT_KIND, waitingNote, decideRiskImport, noOwnerNote, withdrawRiskImport } from "@/features/risk/services/riskImport";
 import ImportDiffView from "./ImportDiffView";
 import { attemptR } from "./util";
 
@@ -22,7 +23,7 @@ export default function PendingImports() {
   if (!list.length || !(riskCanEdit(role) || hasRole(role, "admin"))) return null;
   const decide = (id: string, d: "approve" | "reject") => attemptR(L, async () => {
     const res = await decideRiskImport(id, d, reasons[id] || "");
-    if (d === "approve") L.toast("Import approved: " + res.nNew + " new and " + res.nUpd + " updated risk" + (res.nNew + res.nUpd !== 1 ? "s" : "") + noOwnerNote(res.nNoOwner), res.nNoOwner ? "info" : undefined);
+    if (d === "approve") L.toast("Import approved: " + res.nNew + " new and " + res.nUpd + " updated risk" + (res.nNew + res.nUpd !== 1 ? "s" : "") + noOwnerNote(res.nNoOwner) + waitingNote(res.nWaiting), res.nNoOwner || res.nWaiting ? "info" : undefined);
     else L.toast("Import rejected. No risk was changed.");
     setReasons((p) => ({ ...p, [id]: "" })); bumpData();
   });
@@ -32,8 +33,8 @@ export default function PendingImports() {
       <h3 style={{ margin: 0 }}>Pending imports</h3>
       <p className="sub" style={{ margin: 0 }}>These files would update existing risks. Nothing changes until an admin other than the importer approves.</p>
       {list.map((a) => {
-        const why = whyCannotApprove(a); const p = a.payload as { nNew: number; nUpd: number; ids?: string[] };
-        const mine = !!a.requestedBy && why === "Segregation of duties: you cannot approve your own request.";
+        const why = decisionWhy(a); const p = a.payload as { nNew: number; nUpd: number; ids?: string[] };
+        const mine = isMe(a.requestedBy);
         const shown = !!open[a.id]; const diffId = `imp-diff-${a.id.replace(/[^A-Za-z0-9_-]/g, "")}`;
         return (
           <div key={a.id} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>

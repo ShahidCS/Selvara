@@ -5,12 +5,12 @@
   "routes": [
     "/admin/mfa"
   ],
-  "purpose": "Resets multi-factor authentication for a company admin or owner who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.",
+  "purpose": "Resets multi-factor authentication for a company admin or owner, or for any active member who belongs to more than one company, who lost their authenticator. Platform Support or an elevated super admin asks after three identity checks with a ticket, naming a second platform super admin who alone decides. On approval the person's authenticators, recovery codes and sessions are removed and they enrol again.",
   "objects": [
     {
       "name": "Admin MFA reset request",
       "fields": [
-        "person (an active admin or owner of a company)",
+        "person (an active admin or owner of a company, or an active member who belongs to more than one company)",
         "company",
         "identity checks: call-back, sponsor, ID (all required)",
         "reason (fixed list)",
@@ -78,8 +78,8 @@
     }
   ],
   "steps": [
-    "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is still an admin/owner, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
-    "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
+    "**Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice",
+    "**The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in"
   ],
   "sod": [
     "Requester (support, or elevated super) != named approver (a platform super admin) != subject; nobody resets their own MFA.",
@@ -103,8 +103,8 @@
     },
     {
       "trigger": "Reset approved",
-      "recipients": "the company (its audit log)",
-      "channel": "in-app (audit log)"
+      "recipients": "the company it was asked for and every company where the person has a privileged role (audit log and admins)",
+      "channel": "in-app (audit log and notice)"
     }
   ],
   "auditEvents": [
@@ -132,11 +132,11 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "If the person is no longer an admin or owner of that company when the approver decides, the apply step refuses and the request must be rejected."
+      "behaviour": "If the person is no longer an admin or owner of that company, nor a member of it and of another, when the approver decides, the apply step refuses and the request must be rejected."
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "A subject demoted below admin/owner is refused at apply; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment)."
+      "behaviour": "A subject demoted below admin/owner is refused at apply, unless they are a member of more than one company; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment)."
     },
     {
       "case": "Record reassigned",
@@ -154,7 +154,7 @@
   "specific": [
     {
       "q": "Who requests an admin-level MFA reset?",
-      "a": "Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed. Never for oneself."
+      "a": "Platform Support (no elevation needed, since it only asks) or a Platform Super Admin with a live elevation, for an active admin or owner of a company that is not closed, or an active member who belongs to more than one company (whatever their roles; a membership that can come back counts: active or suspended, in a company that is not closed), for a company they are active in. Never for oneself."
     },
     {
       "q": "What identity checks are required?",
@@ -166,11 +166,11 @@
     },
     {
       "q": "What happens to the account?",
-      "a": "On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the company's own log record mfa.reset.approved. Password and memberships are unchanged."
+      "a": "On approval: the person's authenticators (Supabase), passkeys and recovery codes are removed and every session in every company ends; they get an in-app notice and an email and must enrol a new authenticator at their next sign-in. The platform log and the logs of the company it was asked for and of every company where the person has a privileged role record mfa.reset.approved, each naming only that company, and those companies' admins are told. Password and memberships are unchanged."
     },
     {
       "q": "Can company admins reset MFA?",
-      "a": "Not in this module. Members are reset by their own company in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session."
+      "a": "Not in this module. Members of one company are reset by it in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session."
     }
   ],
   "demoDifferences": [
@@ -193,19 +193,19 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Names and emails of every company's admins and owners (no other members) with MFA status, requests and history.",
+        "super": "Names and emails of every company's admins and owners, and of members of more than one company (no other members), with MFA status, requests and history.",
         "support": "Same."
       },
       "sources": [
         {
           "file": "front-end/src/server/admin8.ts",
           "find": "const mfaData = staff(async (d, _r, c) => {",
-          "what": "admins, owners, requests"
+          "what": "admins, owners, members of more than one company, requests"
         },
         {
-          "file": "supabase/migrations/0010_platform_records.sql",
-          "find": "create or replace function public.platform_company_admins()",
-          "what": "database: platform staff only, admins and owners only"
+          "file": "supabase/migrations/0050_owner_keeps_admin_and_mfa_people.sql",
+          "find": "create or replace function public.platform_mfa_reset_people()",
+          "what": "database: platform staff only; admins, owners and members of more than one company only"
         },
         {
           "file": "front-end/src/server/core.ts",

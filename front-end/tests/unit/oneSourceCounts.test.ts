@@ -16,7 +16,7 @@ import { registerApprovalHandler } from "@/lib/approvalKit";
 import { recordAck, taskSummary, tasksFor, toAcknowledge } from "@/lib/me";
 import { pickFocus } from "@/features/overview/FocusCard";
 import { calendarTracks } from "@/features/overview/ComplianceCalendar";
-import { boardPackHTML } from "@/features/overview/lib/boardPack";
+import { boardPackHTML, demoBoardItems } from "@/features/overview/lib/boardPack";
 
 /* UI review v0.4, item B1 "One source for every count" (findings A2-3, B2-1, B2-11, B2-15, B2-16, C2-36, A2-10). Each count is computed in one
    place (lib/metrics.ts, lib/approvalsWaiting.ts, lib/me.ts) and these tests check that every place that shows it gets the same value. */
@@ -43,7 +43,7 @@ describe("risks above appetite: normalised when the data loads, one count everyw
     expect(metrics().aboveAppetite).toBe(n);
     const cause = postureBrief(() => true).facts.find((f) => /above appetite/.test(f));
     expect(cause).toContain(`, ${n} above appetite`);
-    expect(boardPackHTML("file")).toContain(`Open risks, ${n} above appetite (watch level)`);
+    expect(boardPackHTML("file", demoBoardItems(() => true))).toContain(`Open risks, ${n} above appetite (watch level)`);
     expect(src("features/risk/RiskDash.tsx")).toContain("risksAboveAppetite().length");
     expect(src("features/risk/RiskDash.tsx")).not.toMatch(/sCur\(r\) >= 11/);
   });

@@ -53,7 +53,7 @@ export type Template =
   | { t: "sso-linked"; company: string; when: string; device: string; link: string }
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
-  | { t: "mfa-reset"; link: string }
+  | { t: "mfa-reset"; /** who did it: "Selvara support", or the admins of a named company */ by: string; link: string }
   /* BP-030: a sign-in from a browser and system the account has not used before. Only their names and the time: never the address. */
   | { t: "new-device"; when: string; device: string; link: string }
   /** AUTH-30: a single-use sign-in link, to its own owner. */
@@ -106,7 +106,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       return { subject: `Your invitation to ${company} is still open`, lines: [`${why} Your invitation to join ${company} was not accepted.`, "Open the link in the invitation again and choose a different password. It works until the invitation expires."], link: "", button: "" };
     }
     case "magic-link": return { subject: "Your Selvara sign-in link", lines: [`Use this link to sign in to Selvara. It works once, for ${m.minutes} minutes, and you will still confirm with your authenticator app or passkey.`, "Nobody from Selvara will ask you for this link. If you did not ask for it, ignore this message: nobody can sign in with it without your second step, and your password has not changed."], link: m.link, button: "Sign in to Selvara" };
-    case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: ["Your multi-factor authentication was reset after an identity check, and your sessions were ended.", "Sign in again and set up a new authenticator. If you did not ask for this, contact your company admin at once."], link: m.link, button: "Sign in" };
+    case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: [`Your multi-factor authentication was reset by ${m.by} after an identity check, and your sessions were ended.`, `Sign in again and set up a new authenticator. If you did not ask for this, contact ${m.by} at once.`], link: m.link, button: "Sign in" };
     case "new-device": return { subject: "New sign-in to your Selvara account", lines: [`Your account signed in from a browser or device it has not used before: ${clip(m.device, 80)}, ${clip(m.when, 40)}.`, "If this was you, there is nothing to do.", NOT_YOU], link: m.link, button: "Open Your account" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };

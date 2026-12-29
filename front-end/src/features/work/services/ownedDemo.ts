@@ -16,7 +16,8 @@ import { getApproval, requestApproval, sweepExpired, withdraw as engineWithdraw 
 import { modAllowed } from "@/lib/rbac";
 import { getActor, isSamePerson, SodError, type Actor } from "@/lib/sod";
 import { guard, isoDay } from "@/lib/grcSod";
-import { ISSUE_CLOSE_TTL_H, ownerPathBlock, riskClosedBlock } from "@/lib/rulesWs";
+import { aiDescribeStale, type AiDescription } from "@/lib/actionable";
+import { ISSUE_CLOSE_TTL_H, STALE_COPY, ownerPathBlock, riskClosedBlock } from "@/lib/rulesWs";
 import { riskLog, riskNorm, todayIso } from "@/lib/risk";
 import { aiSignalsOf, demoSignalId } from "@/lib/aiSignals";
 import { nextId } from "@/services/audits";
@@ -130,10 +131,14 @@ function mySystem(id: unknown): { a: any; me: Actor } {
   if (a.status === "Archived") refuse("This AI system is archived and read-only.");
   return { a, me };
 }
-/** The system's name, purpose and basis (the server's aiDescribeIn): an empty name keeps the old one. */
-export function describeAiSystemDemo(id: string, f: { name?: unknown; purpose?: unknown; basis?: unknown }): true {
+/** The system's name, purpose and basis (the server's aiDescribeIn): a field that is not sent stays, an empty name keeps the old one, and a
+ *  field that is no longer what the person started from (`was`) is refused. */
+export function describeAiSystemDemo(id: string, f: AiDescription & { was?: AiDescription }): true {
   const { a } = mySystem(id); const old = String(a.name);
-  a.name = txt(f.name, 120) || a.name; a.purpose = txt(f.purpose, 200); a.basis = txt(f.basis, 200);
+  if (aiDescribeStale(a, { ...f })) refuse(STALE_COPY);
+  if (f.name !== undefined) a.name = txt(f.name, 120) || a.name;
+  if (f.purpose !== undefined) a.purpose = txt(f.purpose, 200);
+  if (f.basis !== undefined) a.basis = txt(f.basis, 200);
   wsLog("ai.updated", `${a.id} ${old}${old !== a.name ? ` → ${a.name}` : ""}; ${OWNER_VIA}`, AI_CAT);
   return true;
 }

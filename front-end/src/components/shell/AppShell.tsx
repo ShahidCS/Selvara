@@ -1,5 +1,6 @@
 import { SETTINGS_KEYS, SettingsFrame } from "./SettingsMenu";
 import { ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { useKeepFocus } from "@/hooks/useKeepFocus";
 import { useRouter } from "next/router";
 import Head from "next/head";
 import { installTabKeys } from "@/lib/tabKeys";
@@ -7,12 +8,13 @@ import { appStore, loadPersisted, persist, setModState, useApp, useData } from "
 import { restoreSession, signOut } from "@/lib/session";
 import { acct } from "@/lib/accountSecurity";
 import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, snapshot } from "@/lib/sessionEnd";
-import { loadWorkspace, wsMeta } from "@/services/ws";
+import { loadWorkspace, openWorkspace, wsMeta } from "@/services/ws";
+import { companyChange } from "@/lib/pageCompany";
 import { IdentityHost, StepUpHost } from "@/components/kit/StepUp";
 import { ClosingBanner } from "@/components/kit/ClosingBanner";
 import { DelegationBanners } from "@/components/kit/DelegationBanners";
 import { accountLabel } from "@/lib/accountSections";
-import { confirmSession } from "@/services/authApi";
+import { confirmSession, watchCompany } from "@/services/authApi";
 import { loadDemoZones } from "@/services/timeZone";
 import { API_MODE, onSessionEnded } from "@/services/http";
 import { getWelcome, welcomeText } from "@/lib/accountSecurity";
@@ -32,6 +34,7 @@ import { loadTourPrefs, resetTourPrefs, shouldAutoStart, useTourPrefs } from "@/
 import { useLargeText } from "@/hooks/useLargeText";
 import { useOnline } from "@/hooks/useOnline";
 import { PageBoundary } from "./PageBoundary";
+import { CompanyChanged } from "./CompanyChanged";
 import { canUseAi } from "@/lib/aiUse";
 
 /** Demo: the browser checks its session (expiry, ended elsewhere) when the frame mounts and every 30 seconds. A8: the page and any open form
@@ -53,7 +56,15 @@ function Frame({ children }: { children: ReactNode }) {
   const s = useApp((x) => x);
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
   const wsLoading = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().loading, () => false);
+  const wsReady = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().ready, () => false);
   const route = parseRoute(router.asPath);
+  // production: only the first load of a company and role replaces the page with its skeleton. A refresh after a change keeps the page as it is
+  // (an answer, what is typed, the tab and the scroll position stay), but nothing in it can be used until the records are the new ones. A page
+  // opened while a refresh runs waits for it, so it never starts from the old records.
+  const address = router.asPath.split(/[?#]/)[0]; const [shown, setShown] = useState(address);
+  if (!wsLoading && shown !== address) setShown(address);
+  const loading = API_MODE === "http" && route.space === "ws" && wsLoading; const waiting = loading && (!wsReady || shown !== address); const refreshing = loading && !waiting;
+  useKeepFocus(refreshing);
   const online = useOnline();
 
   // hydrate persisted role/theme/collapsed once on the client
@@ -102,7 +113,12 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => { if (answered && s.hydrated && !s.signedIn) router.replace("/login"); }, [answered, s.hydrated, s.signedIn, router]);
   // Production: load the company's workspace records once signed in, and again whenever the company or role changes (company switch).
   const companyRef = s.company?.ref ?? null;
-  useEffect(() => { if (API_MODE === "http" && confirmed && s.hydrated && s.signedIn) void loadWorkspace(); }, [confirmed, s.hydrated, s.signedIn, s.role, companyRef]);
+  useEffect(() => { if (API_MODE === "http" && confirmed && s.hydrated && s.signedIn) void openWorkspace(); }, [confirmed, s.hydrated, s.signedIn, s.role, companyRef]);
+  // production: another tab moved the session to another company (ACC-13): the page says so (CompanyChanged) and keeps what it shows. When the
+  // session comes back to this page's company before its first records had loaded, they load now.
+  useEffect(() => watchCompany(), []);
+  const moved = useSyncExternalStore(companyChange.subscribe, () => !!companyChange.get().now, () => false);
+  useEffect(() => { if (!moved && wsMeta.get().loading && !wsMeta.get().ready) void loadWorkspace(); }, [moved]);
   // guided tours: the person's preference (their account in production), then a module's tour starts by itself on its main page when the
   // preference says so. Not under browser automation (end-to-end tests), unless a test opts in.
   const tours = useTourPrefs();
@@ -158,11 +174,13 @@ function Frame({ children }: { children: ReactNode }) {
     appStore.set({ mobOpen: false });
     const m = document.getElementById("content"); if (m) { m.scrollTop = 0; m.focus({ preventScroll: true }); }
   }, [router.asPath]);
+  // whether the person may open this page now: by their role, or by a duty while it lasts
+  const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
   // RBAC guard: redirect disallowed space/module to the role's landing page
   useEffect(() => {
     if (!confirmed || !s.hydrated || !s.signedIn || route.space === "auth") return;
     if (!TITLE[route.mod] && route.mod !== "billing") return; // renders Not Found
-    if (!allowedSpaces(s.role).includes(route.space) || !modAllowed(s.role, route.space, route.mod)) {
+    if (!allowed) {
       const land = landingPath(s.role, route.space);
       if (router.asPath.replace(/\/$/, "") !== land) {
         // say why instead of moving silently (the route guard is display only: every service refuses on its own)
@@ -171,7 +189,7 @@ function Frame({ children }: { children: ReactNode }) {
         router.replace(land);
       }
     }
-  }, [confirmed, s.hydrated, s.signedIn, s.role, route.space, route.mod, router, L]);
+  }, [confirmed, s.hydrated, s.signedIn, s.role, allowed, route.space, route.mod, router, L]);
   // global shortcuts: Cmd/Ctrl+K palette, +J AI Assistant, +B collapse, +/ shortcut list, Escape closes mobile sidebar
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -190,7 +208,6 @@ function Frame({ children }: { children: ReactNode }) {
   // "Page not found" goes back to the role's own landing page (an Admin Console role cannot open the workspace overview)
   const home = landingPath(s.role, route.space);
   const homeLabel = (TITLE[home.split("/")[2] ?? ""] || ["your start page"])[0];
-  const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
   // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
   const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
   const paramName = route.mod === "auth" ? accountLabel(route.param) : route.param; // WS1: Your account's section by its name
@@ -201,7 +218,7 @@ function Frame({ children }: { children: ReactNode }) {
       <a href="#content" className="vh skip" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>
       <Sidebar />
       <Topbar />
-      <main id="content" tabIndex={-1}>
+      <main id="content" tabIndex={-1} inert={refreshing} aria-busy={loading || undefined}>
         {/* production: a module whose records could not be loaded says so, instead of looking empty */}
         {API_MODE === "http" && loadError && route.space === "ws" ? (
           <div className="banner warn load-error" role="alert"><Icon name="alert" aria-hidden="true" /><span>{loadError}</span>
@@ -219,7 +236,7 @@ function Frame({ children }: { children: ReactNode }) {
         {!known ? (
           <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go(home)}>Back to {homeLabel}</button>}>That route doesn&apos;t exist or has moved.</Empty></div>
         ) : !confirmed || (s.hydrated && !allowed) ? null
-          : API_MODE === "http" && route.space === "ws" && wsLoading ? <PageSkeleton kind={route.param ? "record" : "register"} label="Loading your records" />
+          : waiting ? <PageSkeleton kind={route.param ? "record" : "register"} label="Loading your records" />
           : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod} section={route.mod === "auth" ? route.param : null}>{children}</SettingsFrame> : children}</PageBoundary>}
       </main>
       <TabBar />
@@ -252,5 +269,5 @@ export function AppShell({ children }: { children: ReactNode }) {
     // body is overflow:hidden in the portal CSS, so the standalone container scrolls itself (#standalone in portal.css)
     return <LayerProvider><StandaloneTheme pathname={pathname} /><div id="standalone">{client ? children : null}</div></LayerProvider>;
   }
-  return <LayerProvider><Frame>{children}</Frame><IdentityHost />{API_MODE === "http" ? <StepUpHost /> : null}</LayerProvider>;
+  return <LayerProvider><Frame>{children}</Frame><IdentityHost />{API_MODE === "http" ? <><StepUpHost /><CompanyChanged /></> : null}</LayerProvider>;
 }

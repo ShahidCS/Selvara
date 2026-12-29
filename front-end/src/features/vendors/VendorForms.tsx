@@ -1,4 +1,5 @@
-import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { RECORD_TITLE_MAX, vendorGateStands } from "@/lib/rulesWs";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -98,14 +99,14 @@ export function ReassessFormPage({ id }: { id: string }) {
   const L = useLayer(); const go = useGo();
   vInitAll(); const v = vFind(id);
   const score0 = String(v?.score ?? ""); const by0 = getMe().name;
-  const [score, setScore] = useState(score0); const [out, setOut] = useState(REASSESS_OUTCOMES[0]); const [by, setBy] = useState(by0);
+  const [score, setScore] = useRecordField(v, score0); const [out, setOut] = useState(REASSESS_OUTCOMES[0]); const [by, setBy] = useState(by0);
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const dirty = !busy && (score !== score0 || out !== REASSESS_OUTCOMES[0] || by !== by0);
   const { allowLeave } = useUnsavedGuard(dirty, L);
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const rec = `${LIST}/${encodeURIComponent(id)}`; const back = { href: rec, label: v?.name ? String(v.name) : "Vendor" };
   const submit = useSubmit({ run: () => svc.reassess(id, { score, outcome: out, by }), allowLeave, setErr, setBusy,
-    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed" + (r.status === "In review" ? (v?.gate === "Approved" ? ". It stays in review." : ". It stays in review until its gate is approved.") : "")); bumpData(); go(rec); } });
+    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed" + (r.status === "In review" ? (vendorGateStands(v ?? {}) ? ". It stays in review." : ". It stays in review until its gate is approved.") : "")); bumpData(); go(rec); } });
   if (!v) return <Missing />;
   if (!vendorCanAssess(role)) return <Denied title="Reassess vendor" back={back} text="Only a risk analyst, admin or owner can assess vendors." />;
   return (

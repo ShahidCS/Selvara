@@ -2,7 +2,7 @@
    with the server (POST /api/me/reauth) and lets the change go through once. The password is sent only to the server, never kept. */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Icon } from "@/components/ui";
-import { ACCESS_STEP_UP_COPY, APPROVE_STEP_UP_COPY, StepUpForm } from "@/components/kit/StepUpPrompt";
+import { copyFor, StepUpForm } from "@/components/kit/StepUpPrompt";
 import { onStepUpNeeded } from "@/services/http";
 import { reauthenticate } from "@/services/authApi";
 import { apiMessage } from "@/components/kit/serverRequests";
@@ -46,7 +46,7 @@ export function IdentityHost() {
     <div style={OVER}>
       <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="ih-title" className="card" style={{ ...BOX, width: "min(440px, 100%)" }}>
         <h3 id="ih-title" style={{ margin: "0 0 8px" }}>Confirm it&apos;s you</h3>
-        <StepUpForm key={ask.purpose} purpose={ask.purpose} copy={ask.purpose.startsWith("approve:") ? APPROVE_STEP_UP_COPY : ACCESS_STEP_UP_COPY} done={done} gone={() => ask.answer(null)} Foot={InlineFoot} />
+        <StepUpForm key={ask.purpose} purpose={ask.purpose} copy={copyFor(ask.purpose)} done={done} gone={() => ask.answer(null)} Foot={InlineFoot} />
       </div>
     </div>
   );

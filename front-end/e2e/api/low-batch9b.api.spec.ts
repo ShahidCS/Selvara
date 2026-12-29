@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, settle } from "./apiServer";
+import { acceptStored } from "../../tests/unit/evidenceFixtures";
 
 /* Low findings, batch 9b (owner decision 13), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the
    in-memory stand-ins (apiServer.ts). GAP-071: a Company Admin shares a period of the audit log on the engagement's "Shared with the auditor"
@@ -47,6 +48,9 @@ test("GAP-071: a Company Admin shares a period of the audit log; an Owner cannot
     .toEqual([`Jordan Avery: ${id} ISO 27001 surveillance: audit log ${from} to ${to} by Jordan Avery`]);
   expect(a.errors).toEqual([]); await a.close();
 
+  const other = String((await ok(api, "POST", "ws/audits", { name: "SOC 2 readiness", fw: "SOC 2" }, jordan.cookie)).id);
+  await ok(api, "POST", `ws/audits/${other}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie); await ok(api, "POST", `ws/audits/${other}/log-share`, { from: day(-3), to }, jordan.cookie);
+
   // an Owner sees the period but has no way to share or stop it
   const o = await as(browser, api, owen.cookie, `/ws/audits/${id}`);
   await sharedTab(o.page).click();
@@ -55,6 +59,9 @@ test("GAP-071: a Company Admin shares a period of the audit log; an Owner cannot
   await expect(o.page.getByLabel("First day")).toHaveCount(0); await expect(o.page.getByRole("button", { name: "Stop sharing" })).toHaveCount(0);
   expect(o.errors).toEqual([]); await o.close();
 
+  await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, jordan.cookie);
+  const ev = String((await ok(api, "POST", "ws/evidence", { name: "Q3 board minutes", type: "Record", controls: ["GOV-1"] }, owen.cookie)).id);
+  acceptStored(api.d.ws!, ev); await ok(api, "POST", `ws/audits/${id}/shared`, { kind: "evidence", id: ev, on: true }, jordan.cookie);
   // the auditor reads nothing until they ask; then the entries show and the read is recorded under their name
   const m = await as(browser, api, mo.cookie, `/ws/audits/${id}`);
   await sharedTab(m.page).click();
@@ -65,5 +72,21 @@ test("GAP-071: a Company Admin shares a period of the audit log; an Owner cannot
   const table = m.page.getByRole("table", { name: `Audit log, ${from} to ${to}` });
   await expect(table.getByText("audit.auditor.access.granted")).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.store.auditLog.filter((x) => x.action === "audit.log.read").map((x) => x.actor)).toEqual(["Morgan Blake"]);
+  // the entries belong to one period: when it changes, or is no longer shared, the next load of the records clears them. A verdict loads the records
+  // again; `share` is management's change just before that load
+  const verdict = async (what: string, share?: Record<string, unknown>) => {
+    if (share) await m.page.route("**/api/ws/members", async (r) => { await ok(api, "POST", `ws/audits/${id}/log-share`, share, jordan.cookie); await r.fallback(); }, { times: 1 });
+    await m.page.getByRole("button", { name: `Verdict on ${ev}` }).click(); await m.page.getByRole("dialog").getByRole("textbox").fill(what); await m.page.getByRole("button", { name: "Record verdict" }).click(); await expect(m.page.getByRole("cell", { name: what })).toBeVisible({ timeout: 30_000 });
+  };
+  const entries = m.page.getByText("audit.auditor.access.granted"); const later = day(-1);
+  await verdict("Signed copy seen"); await expect(entries.first()).toBeVisible(); // the same period: they stay
+  await verdict("Signed copy checked", { from: later, to });
+  await expect(m.page.getByText(`Shared: ${later} to ${to}`)).toBeVisible(); await expect(entries).toHaveCount(0); await expect(show).toBeEnabled();
+  await show.click(); await expect(entries.first()).toBeVisible({ timeout: 30_000 });
+  await verdict("Signed copy filed", { on: false });
+  await expect(m.page.getByText("Not shared", { exact: true })).toBeVisible(); await expect(entries).toHaveCount(0);
+  // and to one engagement: the next engagement starts without them, and reads its own on request
+  await push(m.page, `/ws/audits/${other}`); await sharedTab(m.page).click(); await expect(m.page.getByRole("heading", { level: 1 })).toContainText("SOC 2 readiness");
+  await expect(show).toBeEnabled({ timeout: 30_000 }); await expect(m.page.getByText("audit.auditor.access.granted")).toHaveCount(0);
   expect(m.errors).toEqual([]); await m.close();
 });

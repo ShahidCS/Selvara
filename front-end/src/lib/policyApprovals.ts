@@ -1,29 +1,35 @@
 /* Policy approvals in the approvals queue, in the demonstration build (owner decision 2026-12-06, item 7; SOD_MATRIX section 5). Submitting a
    version for review opens one `policy.approve` request addressed to the named approver, expiring after the company's policy approval window
    (services/policyWindow.ts; the expiry is stored on the request); the decision runs
-   the queue's checks (lib/approvals.ts `whyCannotApprove`, the shared rule: not the requester, not a forbidden person, an approver role, not
+   the queue's checks (lib/decisionWhy.ts, the shared rule: not the requester, not a forbidden person, an approver role, not
    expired, one vote) on top of every policy rule, and the version record keeps the outcome. Shared by the policies store
    (features/policies/services/policies.ts), which opens, decides and closes the requests, and the one inbox (lib/approvalsWaiting.ts: My Work
    and the notifications panel), which lists them and may not import a feature. The server does the same (server/ws/policies.ts).
    A version in review without a request (submitted before this change) is decided on its record with the policy rules alone, as before. */
 import { DATA } from "./data";
-import { approvals, getApproval, whyCannotApprove as engineWhy, type Approval } from "./approvals";
+import { approvals, getApproval, type Approval } from "./approvals";
+import { decisionWhy } from "./decisionWhy";
 import { actsAs, onBehalfOf } from "./delegation";
 import { baseRole, getActor, personKey } from "./sod";
 import { approvalBlock } from "./rules";
 import { modAllowed } from "./rbac";
 import { iAm, roleReason, samePerson, selfReason } from "./grcSod";
-import { POLICY_APPROVE_KIND, policyReviewExpired, requestWindowH } from "./rulesWs";
+import { POLICY_APPROVE_KIND, policyPublisherBlock, policyReviewExpired, requestWindowH } from "./rulesWs";
+import type { EmergencyPublisher } from "./policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A working version as far as its review goes. */
-export interface ReviewVersion { status: string; ver: string; name: string; approver?: string; author: string; lastEditor: string; editors: string[]; requestId?: string }
+export interface ReviewVersion { status: string; ver: string; name: string; approver?: string; author: string; lastEditor: string; editors: string[]; requestId?: string; emergencyPublisher?: EmergencyPublisher }
 const WORKING = ["Draft", "In review", "Approved"];
 const workOf = (p: any): ReviewVersion | undefined => ((p?.versions || []) as ReviewVersion[]).find((v) => WORKING.includes(v.status));
 export const editorsOf = (w: ReviewVersion) => [w.author, w.lastEditor, ...w.editors];
-/** As on the server: the owner never approves or publishes their own policy, however they became the owner. */
+/** Everyone who never decides on the version: its author and editors and, on a normal approval of an emergency change's text, its publisher. */
+export const excludedFrom = (w: ReviewVersion) => [...editorsOf(w), ...(w.emergencyPublisher ? [w.emergencyPublisher.by] : [])];
+export const isPublisher = (w: ReviewVersion, name: string | undefined) => !!name && !!w.emergencyPublisher && samePerson(w.emergencyPublisher.by, name);
+/** As on the server: the owner never approves or publishes their own policy, however they became the owner; nor does the person who published
+ *  the version's text as an emergency change, on the normal approval of that text. */
 export const ownerReason = (p: any, w: ReviewVersion, what: string): string | null => (iAm(p.owner) || (w.approver && samePerson(w.approver, p.owner))
-  ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : null);
+  ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : policyPublisherBlock(isPublisher(w, getActor().name) || isPublisher(w, w.approver)));
 /** The approval request of a version in review (undefined: it has none). */
 export const reviewRequestOf = (w: ReviewVersion | undefined): Approval | undefined => (w?.status === "In review" && w.requestId ? getApproval(w.requestId) : undefined);
 const expired = (a: Approval, now: number) => a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= now);
@@ -34,7 +40,7 @@ const expired = (a: Approval, now: number) => a.status === "Expired" || (a.statu
 export function queueReason(w: ReviewVersion | undefined, changes = false): string | null {
   if (!w?.requestId || w.status !== "In review") return null;
   const a = getApproval(w.requestId); if (!a) return "The approval request of this version was not found.";
-  const why = changes ? changesWhy(a) : engineWhy(a);
+  const why = changes ? changesWhy(a) : decisionWhy(a);
   return why && expired(a, Date.now()) ? policyReviewExpired(requestWindowH(a)) : why;
 }
 function changesWhy(a: Approval): string | null {

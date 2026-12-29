@@ -229,7 +229,7 @@
     "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
     "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
     "Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.",
-    "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409).",
+    "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409). The Company Owner keeps the admin role: a request that would take it, whenever it was made, is refused and closed when it is approved, and an applied transfer closes the open role and offboarding requests about the new owner (SOD_MATRIX section 23).",
     "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
     "Only the requester withdraws a pending request.",
     "Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.",
@@ -1576,7 +1576,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it."
+        "admin": "Removing a role applies at once (export.permission.narrowed); adding one is a request a different company admin approves (export.permission.widened); the requester never approves; company admins always keep it. The permission also decides reports: the packs and their schedules, the board pack, the engagement report and the documents of Controls and Frameworks. Removing a role holds the report schedules set up by people who may no longer export the data; the answer and the audit entry name them."
       },
       "sources": [
         {
@@ -1668,7 +1668,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once)."
+        "admin": "Phase 3c-1c (owner decision 1): an export holding a secret-looking value is refused and flagged (export-flag record, export.secret.flagged, a notice and a My Work decision for every other company admin; never the value). A company admin other than the person who asked decides, never their own flag: allow once (the same dataset and filters, once within 24 hours, values included; export.secret.allowed, export.secret.used), refuse, block this person or block for the whole company (their or everyone's flagged exports then refused at once). While the company is closing, only allow once and refuse are open."
       },
       "sources": [
         {

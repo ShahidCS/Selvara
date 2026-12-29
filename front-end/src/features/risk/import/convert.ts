@@ -5,10 +5,10 @@ import { hashStr } from "@/lib/audit";
 import { nowStamp, } from "@/lib/format";
 import { clampText } from "@/lib/security";
 import { personKey } from "@/lib/sod";
-import { riskReviewResets } from "@/lib/rulesWs";
-import { importChanges, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
+import { riskAcceptPendingBlock, riskReviewResets } from "@/lib/rulesWs";
+import { IMPORT_WAITING_NOTE, importChanges, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
 import type { Grid } from "./parse";
-import { riskCancelPending, riskLog as riskLogShared, riskNorm, riskOpenActions, riskResetReview, riskRevalidateAcceptance, riskScoreEffect, riskScoresOf } from "@/lib/risk";
+import { riskLog as riskLogShared, riskNorm, riskOpenActions, riskResetReview, riskRevalidateAcceptance, riskScoreEffect, riskScoresOf } from "@/lib/risk";
 const riskLog = riskLogShared;
 
 export const CATS = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"];
@@ -129,8 +129,8 @@ function importedRisk(a: Apply, editor: string | undefined, fn: string, today: s
   if (editor) r.lastEditedBy = editor; riskNorm(r); r.review = "Draft"; r.status = st; riskLog(r, "Imported from " + fn);
   return r;
 }
-export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: string, t: string, c?: string) => unknown, editor?: string): { nNew: number; nUpd: number } {
-  let nNew = 0, nUpd = 0, nClosed = 0; const fn = clampText(fileName, 120);
+export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: string, t: string, c?: string) => unknown, editor?: string): { nNew: number; nUpd: number; nWaiting?: number } {
+  let nNew = 0, nUpd = 0, nClosed = 0, nWaiting = 0; const fn = clampText(fileName, 120);
   const today = () => nowStamp().slice(0, 10);
   parsed.filter((p) => p.result !== "Skip").forEach((p) => {
     const a = p._apply as Apply;
@@ -138,18 +138,18 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
     if (a.mode === "Update") {
       const r = found; if (!r) return; // source: silently skipped when the id is gone
       if (r.status === "Closed") { nClosed++; return; } // GAP-030: a closed risk is final, an import leaves it as it is
+      if (riskAcceptPendingBlock(r)) { nWaiting++; return; } // left as it is until the acceptance is decided
       importInto(r, a, editor, today());
       riskLog(r, "Updated by import (" + fn + ")"); nUpd++;
       riskResetReview(r, "content (import " + fn + ")");
       riskRevalidateAcceptance(r);
-      if (r.pendingAcceptance && r.rl * r.ri !== r.pendingAcceptance.score) riskCancelPending(r, "residual score changed by import");
     } else {
       if (found) return; // never overwrite or duplicate an id that appeared after the preview was computed
       DATA.risks.push(importedRisk(a, editor, fn, today())); nNew++;
     }
   });
-  wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : ""), "Risk");
-  return { nNew, nUpd };
+  wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : "") + (nWaiting ? "; " + nWaiting + " risk" + (nWaiting === 1 ? "" : "s") + " with an acceptance awaiting a decision left unchanged" : ""), "Risk");
+  return { nNew, nUpd, ...(nWaiting ? { nWaiting } : {}) };
 }
 
 /** A risk's fingerprint, the demonstration's stand-in for the server's record version: staged with an import (`before`), compared by its diff. */
@@ -173,6 +173,7 @@ export function importDiffRows(parsed: Parsed[], before: Record<string, string> 
     if (a.mode === "New" && real) return { ...row, title: a.title, kind: "skipped", notes: ["The row is skipped: an import never replaces an existing risk with a new one."] };
     if (a.mode === "Update" && !cur) return { ...row, title: a.title, kind: "skipped", notes: ["The row is skipped."] };
     if (a.mode === "Update" && cur.status === "Closed") return { ...row, title: String(cur.title ?? ""), kind: "closed", notes: ["Closed risks are final: the import leaves this one unchanged."] };
+    if (a.mode === "Update" && riskAcceptPendingBlock(cur)) return { ...row, title: String(cur.title ?? ""), kind: "waiting", notes: [IMPORT_WAITING_NOTE] };
     if (a.mode === "Update") { // a repeated id (compute() makes it an update) changes the risk as the earlier row leaves it
       const next = JSON.parse(JSON.stringify(cur)); const h0 = (next.history ?? []).length;
       importInto(next, a, editor, today);
@@ -180,7 +181,6 @@ export function importDiffRows(parsed: Parsed[], before: Record<string, string> 
       if (riskReviewResets(next.review)) next.review = "Draft"; // GAP-030 (riskResetReview): shown as the Review field's change
       const eff = riskScoreEffect(next, riskScoresOf(next));
       if (eff.withdraws) { next.status = "Open"; next.treat = "Mitigate"; notes.push(`The acceptance no longer holds (${eff.withdraws}), so the risk becomes Open.`); }
-      if (eff.cancelsPending) notes.push("The acceptance waiting for its Board evidence to be verified is cancelled: the residual score changes.");
       work.set(a.id, next);
       return { ...row, title: a.title, kind: "update", ...importChanges(shown(cur), shown(next)), notes };
     }

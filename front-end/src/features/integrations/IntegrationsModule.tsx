@@ -12,7 +12,7 @@ import { useTableExport } from "@/components/kit/TableExport";
 export default function IntegrationsModule() {
   const { param } = useRoute();
   if (API_ON) return <ProdIntegrations id={param} />; // production: the real read-only connectors (server/ws/integrations.ts)
-  if (param) return <ConnectorDetail name={param} />;
+  if (param) return <ConnectorDetail key={param} name={param} />;
   return <IntegrationsList />;
 }
 

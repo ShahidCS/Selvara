@@ -8,12 +8,15 @@
      owns with open signals is one when their role cannot open AI governance ("ai-signal", GAP-045); there and for issues and treatment
      actions in a module the role cannot open, the task carries `own` and `owned` holds what the owner path from My Work needs (production
      and, since the owner decision of 2026-12-06, the demonstration).
+     For a company admin, a policy whose emergency change is in force although it was rejected or not approved in time is one
+     ("policy-unapproved"), until one of them decided what happens to it: again when the normal approval they started went back to draft or
+     no longer has that text. The policy's owner has the draft of that approval until they submit it ("policy-submit").
      BP-025: a vendor whose reassessment is overdue is one for the company admins and for whoever requested it ("vendor-review").
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
-export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review";
+export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -30,12 +33,21 @@ export interface OwnedIssue { id: string; title: string; sev: string; status: st
 export interface OwnedAction { riskId: string; n: number; text: string; due: string; notes: OwnedNote[] }
 /** `at`: an instant (production) or the demonstration's relative text ("2d ago"). */
 export interface OwnedAiSignal { id: string; at: number | string; sev: string; source: string; text: string; rec: string }
+/** An AI system's description, field by field: what its owner changes from My Work. */
+export interface AiDescription { name?: string; purpose?: string; basis?: string }
+export const AI_DESCRIPTION = ["name", "purpose", "basis"] as const;
+/** Whether a field being changed no longer says what the person started from (`was`): it was changed meanwhile, so the change is refused. */
+export const aiDescribeStale = (now: AiDescription, f: Record<string, unknown>): boolean => {
+  const was = f.was && typeof f.was === "object" ? (f.was as Record<string, unknown>) : {};
+  return AI_DESCRIPTION.some((k) => f[k] !== undefined && was[k] !== undefined && was[k] !== (now[k] ?? ""));
+};
 export interface OwnedAi { id: string; name: string; purpose: string; basis: string; status: string; signals: OwnedAiSignal[] }
 /** BP-003: a request the person decides by their Compliance Lead duty although their role does not open its module: what it changes (`was`:
  *  the value now), `ref`, the entry on the record it concerns (an exception's id), and `seen`, the version of the record the facts were read
- *  from, when the decision is refused if the record changed since (evidence deletion). Production only: the demonstration has no duties. */
+ *  from, when the decision is refused if the record changed since (evidence deletion).
+ *  `approveBlock`: why it can only be rejected now (a risk acceptance whose review is not Approved). Production only: the demonstration has no duties. */
 export interface RequestFact { label: string; value: string; was?: string }
-export interface OwnedRequest { id: string; kind: string; title: string; subject: string; ref?: string; seen?: number; requestedBy: string; expiresAt: number; facts: RequestFact[] }
+export interface OwnedRequest { id: string; kind: string; title: string; subject: string; ref?: string; seen?: number; approveBlock?: string; requestedBy: string; expiresAt: number; facts: RequestFact[] }
 export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
@@ -43,7 +55,7 @@ export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: Acti
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", approval: "Approval", "access-request": "Access request",
-  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
+  "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-unapproved": "Policy decision", "policy-submit": "Policy to submit", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

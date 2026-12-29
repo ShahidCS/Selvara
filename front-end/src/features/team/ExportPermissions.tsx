@@ -6,7 +6,7 @@ import { EXPORT_ROLE_LABEL, exportChange, rolesText } from "@/lib/exportPolicy";
 import { FLAG_DECISIONS, FLAG_STATUS_TEXT, OWN_FLAG, locationsText, type FlagDecision, type FlagStatus } from "@/lib/exportFlags";
 import { stepUpChange, stepUpLabels } from "@/lib/exportDatasets";
 import { REASON_MIN } from "@/lib/rules";
-import { useData } from "@/lib/store";
+import { useApp, useData } from "@/lib/store";
 import * as svc from "@/services/exports";
 
 /* WS3 (owner decision D8): who may export each module's tables, in Team & Rules. A company admin always may. Removing a role applies at once
@@ -25,14 +25,14 @@ export function ExportPermissions({ manage }: { manage: boolean }) {
   return (
     <div data-testid="export-permissions">
       <div className="sectitle" style={{ marginTop: 0 }}>Export permissions</div>
-      <p className="field help" style={{ margin: "0 0 12px" }}>Who may use Export on each module&apos;s tables. Company admins always can. Removing a role applies at once; adding one needs a second company admin&apos;s approval. The exports chosen under Step-up before export also ask for a code from the person&apos;s authenticator app or a passkey. Every export is recorded in the audit log.</p>
+      <p className="field help" style={{ margin: "0 0 12px" }}>Who may take each module&apos;s data out: the Export on its tables, and every document and report that names its records (the packs on Reports and their schedules, the board pack, the engagement report, and the documents of Controls and Frameworks). A person needs the permission of every module a report draws records from; in the board pack, the other modules stay as totals. Company admins always can. Removing a role applies at once, and holds the report schedules set up by people who may no longer export the data; adding one needs a second company admin&apos;s approval. The exports chosen under Step-up before export also ask for a code from the person&apos;s authenticator app or a passkey. Every export is recorded in the audit log.</p>
       <DataTable<svc.ExportModuleRow> id="export-permissions" label="Export permissions" rows={cur.modules} rowKey={(m) => m.id} sizes={[25]} columns={[
         { key: "name", header: "Module", locked: true, grow: false, width: 240, value: (m) => m.label, render: (m) => <span className="strong">{m.label}</span> },
-        { key: "roles", header: "May export", grow: true, value: (m) => rolesText(m.roles), render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
+        { key: "roles", header: "May export", grow: true, value: (m) => rolesText(m.roles), sub: (m) => m.note ?? "", render: (m) => <>{rolesText(m.roles)}{pending.some((r) => r.module === m.id) ? <> <Chip cls="warn" icon="clock">Widening waits for approval</Chip></> : null}</> },
         ...(manage ? [{ key: "act", header: "Actions", render: (m: svc.ExportModuleRow) => <IconAction icon="edit" label="Change" sm name={`Change who may export ${m.label}`} onClick={() => L.openModal(`Who may export ${m.label}`, (close) => <EditRoles m={m} close={close} />)} /> }] : []),
       ]} />
       <div className="sectitle" style={{ marginTop: 20 }}>Step-up before export</div>
-      <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
+      <p className="field help" style={{ margin: "0 0 12px" }}>These exports ask for a fresh code from the person&apos;s authenticator app or a passkey, every time. A report or document that holds the same data asks for it too. By default: personal data and the workspace&apos;s own configuration. Adding an export applies at once; taking one off needs a second company admin&apos;s approval.</p>
       <DataTable<svc.StepUpRow> id="export-step-up" label="Step-up before export" rows={cur.stepUp} rowKey={(x) => x.id} sizes={[50, 100]} searchText={(x) => `${x.label} ${x.moduleLabel}`}
         tabs={[{ key: "on", label: "Step-up needed", match: (x: svc.StepUpRow) => x.on }, { key: "off", label: "No step-up", match: (x: svc.StepUpRow) => !x.on }]}
         columns={[
@@ -78,11 +78,13 @@ const FLAG_CHIP: Record<FlagStatus, [string, string]> = {
 };
 const FlagChip = ({ s }: { s: FlagStatus }) => <Chip cls={FLAG_CHIP[s][0]} icon={FLAG_CHIP[s][1]}>{FLAG_STATUS_TEXT[s]}</Chip>;
 const DECISIONS: FlagDecision[] = ["allow", "refuse", "block-person", "block-company"];
+/** While the company is closing one export is allowed or refused, and no block is set or lifted (the server's rule, server/closure.ts closingMay). */
+const CLOSING_DECISIONS: FlagDecision[] = ["allow", "refuse"];
 const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
 const valuesText = (n: number) => `${n} value${n === 1 ? "" : "s"}`;
 
 function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: boolean }) {
-  const L = useLayer();
+  const L = useLayer(); const closing = !!useApp((s) => s.closing); const decisions = closing ? CLOSING_DECISIONS : DECISIONS;
   const b = cur.blocks;
   const lift = (scope: "person" | "company", p?: svc.BlockedPerson) => L.openModal(scope === "company" ? "Lift the company-wide block" : `Lift the block on ${p!.name}`, (close) => <LiftBlock scope={scope} p={p} close={close} />);
   return (
@@ -107,14 +109,14 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
           { key: "allowedUntil", header: "Allowed until", nowrap: true, defaultHidden: true, value: (f) => (f.status === "Allowed" && f.allowedUntil ? f.allowedUntil : 0), emptyWhen: (f) => !(f.status === "Allowed" && f.allowedUntil), render: (f) => (f.status === "Allowed" && f.allowedUntil ? <span className="num">{utcMin(f.allowedUntil)}</span> : DASH) },
           { key: "note", header: "Note", defaultHidden: true, value: (f) => (f.decidedBy ? f.note ?? "" : ""), emptyWhen: (f) => !(f.decidedBy && f.note), render: (f) => (f.decidedBy && f.note) || DASH },
           ...(manage ? [{ key: "act", header: "Actions", render: (f: svc.FlagRow) => (f.status !== "Pending" ? null : f.mine ? <span className="field help" style={{ margin: 0 }}>{OWN_FLAG}</span>
-            : <RowActions of={f.id} actions={DECISIONS.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
+            : <RowActions of={f.id} actions={decisions.map((k) => ({ label: FLAG_DECISIONS[k].label, name: `${FLAG_DECISIONS[k].label}: ${f.id}`, icon: k === "allow" ? "check" : "x", run: () => L.openModal(`${FLAG_DECISIONS[k].label}: ${f.id}`, (close) => <DecideFlag f={f} decision={k} close={close} />) }))} />) }] : []),
         ]} />
       <div className="sectitle" style={{ marginTop: 16 }}>Blocks on exports with secret-looking values</div>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }} data-testid="export-company-block">
         <span>Whole company:</span>
         {b.company ? <Chip cls="bad" icon="x">Blocked</Chip> : <Chip cls="ok" icon="check">Not blocked</Chip>}
         {b.company ? <span className="field help" style={{ margin: 0 }}>by {b.company.by}, {utcMin(b.company.at)}{b.company.note ? `; ${b.company.note}` : ""}</span> : null}
-        {b.company && manage ? (b.company.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip>
+        {b.company && manage && (b.company.liftPending || !closing) ? (b.company.liftPending ? <Chip cls="warn" icon="clock">Lifting waits for approval</Chip>
           : <button type="button" className="btn btn-secondary sm" onClick={() => lift("company")}><Icon name="unlock" />Lift block</button>) : null}
       </div>
       <DataTable<svc.BlockedPerson> id="export-flag-blocks" label="People blocked from exports with secret-looking values" rows={b.people} rowKey={(p) => p.id} sizes={[10, 25]}
@@ -125,7 +127,7 @@ function FlaggedExports({ cur, manage }: { cur: svc.ExportSettingsView; manage: 
           { key: "by", header: "Blocked by", value: (p) => p.by, render: (p) => p.by },
           { key: "blockedOn", header: "Blocked on", nowrap: true, value: (p) => p.at, render: (p) => <span className="num">{utcMin(p.at)}</span> },
           { key: "note", header: "Note", value: (p) => p.note ?? "", render: (p) => p.note || DASH },
-          ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
+          ...(manage ? [{ key: "act", header: "Actions", render: (p: svc.BlockedPerson) => (p.liftPending || closing ? null : p.self ? <span className="field help" style={{ margin: 0 }}>This block is on your own exports: another company admin asks.</span>
             : <button type="button" className="btn btn-ghost sm" aria-label={`Lift block on ${p.name}`} onClick={() => lift("person", p)}><Icon name="unlock" />Lift block</button>) }] : []),
         ]} />
     </>
@@ -193,13 +195,13 @@ function EditRoles({ m, close }: { m: svc.ExportModuleRow; close: () => void }) 
     setBusy(true);
     try {
       const out = await svc.setExportRoles(m.id, roles, reason.trim()); close();
-      L.toast(out.pending ? `Sent for approval: a second company admin decides${removed.length ? "; the removal applies now" : ""}` : `${m.label}: ${rolesText(out.roles)} may export`);
+      L.toast(`${out.pending ? `Sent for approval: a second company admin decides${removed.length ? "; the removal applies now" : ""}` : `${m.label}: ${rolesText(out.roles)} may export`}${out.held.length ? `. Report schedules now held: ${out.held.join(", ")}` : ""}`);
     } catch (e) { setErr(apiMessage(e, "Could not change who may export")); setBusy(false); }
   };
   return (
     <div>
       <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className="field help" style={{ marginBottom: 8 }}>Roles that may export {m.label}. Default: {rolesText(m.defaults)}.</legend>
+        <legend className="field help" style={{ marginBottom: 8 }}>Roles that may export {m.label}. Default: {rolesText(m.defaults)}.{m.note ? ` ${m.note}` : ""}</legend>
         {m.choices.map((r) => (
           <label key={r} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
             <input type="checkbox" checked={r === "admin" || roles.includes(r)} disabled={r === "admin"} onChange={(e) => { setErr(""); setRoles(e.target.checked ? [...roles, r] : roles.filter((x) => x !== r)); }} />

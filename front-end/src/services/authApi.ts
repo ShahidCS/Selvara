@@ -8,7 +8,9 @@ import { acct, activeSessions, issueChallenge, MFA, noticesFor, solveChallenge }
 import { appStore as store } from "@/lib/store";
 import { createPasskey } from "@/lib/webauthn";
 import { THROTTLED_MSG } from "@/lib/credentials";
-import { API_BASE, API_MODE, ApiError, apiFetch } from "./http";
+import { API_BASE, API_MODE, ApiError, apiFetch, onCompanyMoved } from "./http";
+import { companyTag } from "@/lib/companyHeader";
+import { companyChange, pageCompany, sessionCompanyIs } from "@/lib/pageCompany";
 import { setZones } from "@/lib/timeZone";
 import { setDutyMods } from "@/lib/rbac";
 import { AUDITOR_READ_MODS } from "@/lib/duties";
@@ -43,6 +45,34 @@ export const sessionAsked = (): boolean => asked;
 let confirmedHere = false;
 export const sessionConfirmed = (): boolean => confirmedHere;
 
+/* ACC-13: the tabs of a browser share one session, so switching company, or signing in again, in one of them moves them all. The tab that did it
+   tells the others, which then say so and ask to be reloaded (components/shell/CompanyChanged.tsx); the server refuses their requests anyway. */
+interface CompanyMessage { ref: string | null; name: string | null; roleId: string | null }
+let channel: BroadcastChannel | null = null;
+const tabs = () => { if (!channel && typeof BroadcastChannel !== "undefined") channel = new BroadcastChannel("selvara-company"); return channel; };
+const tellTabs = (company: Company | null | undefined, roleId: string) => { try { tabs()?.postMessage({ ref: company?.ref ?? null, name: company?.name ?? null, roleId } satisfies CompanyMessage); } catch { /* the server still refuses, and the tab then asks */ } };
+/** This tab is switching company itself: a refusal of a request already on its way is expected, and the page reloads next. */
+let switching = false;
+let checking: Promise<void> | null = null; let checkedAt = 0;
+/** Asks the server where the session is now (the name for the message, or that the page is current again). */
+function checkCompany(): Promise<void> {
+  if (!confirmedHere || switching) return Promise.resolve();
+  checkedAt = Date.now();
+  return checking ??= apiFetch<{ roleId: string; company?: Company | null }>("/auth/session")
+    .then((r) => { if (!switching) sessionCompanyIs(r.company?.ref ?? null, r.company?.name ?? null, r.roleId); }, () => undefined) // no answer: what is on screen stays
+    .finally(() => { checking = null; });
+}
+const CHECK_EVERY_MS = 10_000;
+/** The shell watches while it is open: the other tabs' messages, the server's refusals, and coming back to this tab. Returns the clean-up. */
+export function watchCompany(): () => void {
+  if (API_MODE !== "http" || typeof window === "undefined") return () => undefined;
+  const t = tabs(); const onMessage = (e: MessageEvent<CompanyMessage>) => { const m = e.data; if (confirmedHere && m && typeof m === "object") sessionCompanyIs(m.ref ?? null, m.name ?? null, m.roleId ?? null); };
+  const back = () => { if (document.visibilityState === "visible" && Date.now() - checkedAt > CHECK_EVERY_MS) void checkCompany(); };
+  t?.addEventListener("message", onMessage); document.addEventListener("visibilitychange", back); window.addEventListener("pageshow", back);
+  onCompanyMoved(() => { if (switching || !confirmedHere) return; if (!companyChange.get().now) companyChange.set({ now: { name: null, roleId: null } }); void checkCompany(); });
+  return () => { t?.removeEventListener("message", onMessage); document.removeEventListener("visibilitychange", back); window.removeEventListener("pageshow", back); onCompanyMoved(null); };
+}
+
 /** The proof-of-work check. Production: the server issues the seed and verifies the answer. */
 export async function solveSignInChallenge(): Promise<{ seed: string; nonce: number }> {
   const c = await mode(() => issueChallenge(), () => call(() => post<{ seed: string; digits: number }>("/auth/challenge", {})));
@@ -53,7 +83,7 @@ export const signIn = (email: string, password: string, challenge?: { seed: stri
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
     const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
-    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return r; // the shell then confirms the session, which also lists the companies
+    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // the shell then confirms the session, which also lists the companies
   });
 }
 /** Passkey step (super admins), or a passkey used instead of the code (everyone else, GAP-076). Production: POST /auth/sign-in/passkey; the
@@ -64,7 +94,7 @@ export async function completePasskey(ticket: string, p: Parameters<typeof local
   return mode(() => local.completePasskey(ticket, p), async () => {
     const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/passkey", { ticket, ...p }));
     if ("step" in r) return r;
-    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); return r; // a member may be in a closing company (GAP-077)
+    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // a member may be in a closing company (GAP-077)
   });
 }
 /** SSO phase S2b: single sign-on is a production service (the server talks to the company's identity provider); the demonstration has none. */
@@ -84,7 +114,7 @@ export async function ssoCallback(query: string): Promise<SsoOutcome> {
   try { r = await post<typeof r>("/auth/sso/callback", { query }); } catch (e) { return ssoMessage(e, "Could not finish single sign-on."); }
   if ("test" in r) return { kind: "test", test: r.test };
   if ("step" in r) return { kind: "step", step: r };
-  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); return { kind: "signedIn" };
+  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return { kind: "signedIn" };
 }
 /* ---------- email-first sign-in, sign-in links and the invitation page's context (CONTROLS AUTH-30, AUTH-31) ---------- */
 /** Which first step the page shows for this address: the company's single sign-on or the password. The server decides by the address's
@@ -127,6 +157,20 @@ export async function signOut(): Promise<void> {
   });
   confirmedHere = false; local.signOut();
 }
+/** The server's answer about this session (GET auth/session). */
+interface SessionInfo { roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
+function applySession(r: SessionInfo) {
+  setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
+  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
+  setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+}
+/** Production: the server refused a module this page's role opens. When the person's role in this company has changed, the page takes the new
+ *  role (services/ws.ts then loads the records it opens). No answer, or another company's: the role stays, and the server still refuses. */
+export async function refreshRole(): Promise<void> {
+  if (!confirmedHere || switching) return; const at = signIns;
+  const r = await apiFetch<SessionInfo>("/auth/session").catch(() => null);
+  if (r && r.roleId !== store.get().role && at === signIns && confirmedHere && !switching && companyTag(r.company?.ref) === pageCompany()) applySession(r);
+}
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
  *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
  *  its limit, or ended elsewhere), so the sign-in page can say why. A network error, a time-out or any other answer is no such evidence and
@@ -136,11 +180,11 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
   return mode(() => true, async () => {
     const at = signIns; asked = true;
     try {
-      const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }>("/auth/session");
+      const r = await apiFetch<SessionInfo>("/auth/session");
       if (at !== signIns) return store.get().signedIn;
-      setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
-      local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
-      setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+      // the frame mounted again (back from a page outside it) and the session has moved meanwhile: this page's records are another company's
+      if (confirmedHere && pageCompany() !== null && pageCompany() !== companyTag(r.company?.ref)) { sessionCompanyIs(r.company?.ref ?? null, r.company?.name ?? null, r.roleId); return true; }
+      applySession(r);
       confirmedHere = true;
       return true;
     }
@@ -157,8 +201,11 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
 /** Production: moves this session to another company the person is an active member of. The server checks the membership again and returns the
  *  role there; the page then reloads so nothing from the previous company stays on screen. */
 export async function switchCompany(ref: string): Promise<void> {
-  const r = await apiFetch<{ roleId: string; company: Company }>("/auth/company", { method: "POST", body: JSON.stringify({ company: ref }) });
-  local.applyServerSession(r.roleId, store.get().who, r.company);
+  switching = true;
+  try {
+    const r = await apiFetch<{ roleId: string; company: Company }>("/auth/company", { method: "POST", body: JSON.stringify({ company: ref }) });
+    local.applyServerSession(r.roleId, store.get().who, r.company); tellTabs(r.company, r.roleId);
+  } finally { switching = false; }
 }
 
 /** What the account page shows. Production: GET /me/security. */
@@ -173,8 +220,10 @@ export interface AccountView {
   /** Authenticator apps (at most `authenticatorsMax`). The set-up key is never part of this view. */
   authenticators: { id: string; label: string; addedAt: number }[];
   authenticatorsMax: number;
-  /** BP-029: signed in with single sign-on. `fresh`: within 5 minutes of it, so the first authenticator app, or a passkey, needs no password. */
-  sso?: { fresh: boolean };
+  /** BP-029: signed in with single sign-on. `fresh`: within 5 minutes of it, so the first authenticator app, or a passkey, needs no password.
+   *  `ownPassword`: single sign-on does not stand in for the password here, so recovery codes and passkeys ask for it with a second step
+   *  (server/core.ts accountGate; the "Confirm it's you" prompt opens when the server asks). */
+  sso?: { fresh: boolean; ownPassword?: boolean };
 }
 export function accountView(): Promise<AccountView | null> {
   return mode<AccountView | null>(() => {

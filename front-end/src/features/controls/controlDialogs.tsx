@@ -3,7 +3,7 @@ import { DATA, FW_SHORT } from "@/lib/data";
 import { bumpData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { getActor } from "@/lib/sod";
-import { downloadText } from "@/lib/format";
+import { saveDocument } from "@/components/kit/TableExport";
 import { BusyButton, StatusChip, SelectList } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import * as svc from "@/features/controls/services/controls";
@@ -20,14 +20,7 @@ export async function ctrlJira(L: LayerApi, id: string) {
     L.toast("Created Tasklane ticket " + key + " (demo)");
   } catch (e) { L.toast(uiMessage(e), false); }
 }
-export async function ctrlWorkpaper(L: LayerApi, id: string) {
-  try {
-    const txt = await svc.exportWorkpaper(id);
-    downloadText(id + "-workpaper.txt", txt);
-    wsLog("control.workpaper.exported", id, "Control");
-    L.toast("Workpaper exported");
-  } catch (e) { L.toast(uiMessage(e), false); }
-}
+export const ctrlWorkpaper = (L: LayerApi, id: string) => saveDocument(L, "control.workpaper.exported", (token) => svc.exportWorkpaper(id, token), "Workpaper exported");
 
 /* ---------------- attestation modal ---------------- */
 function AttestBody({ h, c }: { h: FormHandle; c: any }) {

@@ -19,7 +19,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
   const exportAud = useTableExport("audits"); // phase 3c-1 (an external auditor: their live engagements only, as the list)
   const param = propParam ?? routeParam;
   if (param === "new") return <AuditFormPage />;
-  if (param) return <AuditDetail id={param} />;
+  if (param) return <AuditDetail key={param} id={param} />;
 
   const auditorView = role === "auditor";
   const pool = auditorView ? visibleAudits() : DATA.audits; // an auditor: only the engagements they lead or are assigned to, while access is live

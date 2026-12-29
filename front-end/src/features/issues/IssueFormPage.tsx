@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormSection, Icon, Page, Person, SeverityBars, Select } from "@/components/ui";
 import { DATA } from "@/lib/data";
@@ -29,7 +30,7 @@ export function IssueFormPage({ id }: { id?: string }) {
   const init = API_ON
     ? { title: i ? String(i.title) : "", sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.ownerId || "") : myMemberId(members), due: i ? String(i.dueDate || "") : isoIn(14) }
     : { title: i ? String(i.title) : "", sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.owner) : getActor().name, due: i ? relToIso(String(i.due)) : isoIn(14) };
-  const [title, setTitle] = useState(init.title); const [sev, setSev] = useState(init.sev); const [owner, setOwner] = useState(init.owner); const [due, setDue] = useState(init.due);
+  const [title, setTitle] = useRecordField(i, init.title); const [sev, setSev] = useRecordField(i, init.sev); const [owner, setOwner] = useRecordField(i, init.owner); const [due, setDue] = useRecordField(i, init.due);
   const [err, setErr] = useState(""); const [errAt, setErrAt] = useState<"title" | "due">("title"); const [busy, setBusy] = useState(false);
   const dirty = !busy && (title !== init.title || sev !== init.sev || owner !== init.owner || due !== init.due);
   const { allowLeave } = useUnsavedGuard(dirty, L);

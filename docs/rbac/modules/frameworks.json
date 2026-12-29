@@ -142,7 +142,7 @@
     },
     {
       "event": "framework.gap.exported",
-      "when": "A gap assessment CSV is exported in the browser",
+      "when": "A gap assessment CSV is generated, with its rows and data areas",
       "fields": "actor, time, target '<name>, <n> gaps' as sent by the browser, IP <IP>"
     }
   ],
@@ -515,7 +515,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is still built in the browser and recorded, and the server refuses to record it without the company's Frameworks export permission (the same check as the toolbar Export); the entry's framework name and gap count are the server's, from its own records (GAP-004).",
+        "admin": "Export in the table toolbar (phase 3c-1): the server builds the file from the module's list (filters applied), audited data.exported; no step-up by default (a company admin may add one at once). The Frameworks table and, on a framework, Export requirements (status, search and group as shown). The gap assessment CSV is built by the server from its own records after the same checks as the Framework requirements export: the Frameworks permission, the company's confirmation, secret-looking values; the entry has the framework, the gap count and the data (GAP-004).",
         "owner": "As Company Admin (default; a company admin may remove it at once).",
         "auditor": "Only within a live engagement: the engagement's frameworks, and requirement mappings that name only the controls shared with them; the gap CSV lists only controls shared with them. The recorded gap count uses only the controls shared with them; a framework outside their scope answers as a missing one."
       },
@@ -582,13 +582,13 @@
         },
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "\"framework.gap.exported\": \"frameworks\"",
-          "what": "the gap-assessment export is recorded for any role that may open Frameworks"
+          "find": "case \"framework.gap.exported\": {",
+          "what": "the gap assessment, built from the server's records within the person's scope"
         },
         {
           "file": "front-end/src/features/frameworks/FwDetail.tsx",
-          "find": "await fw.logGapExport(f.id, f.name, body.length)",
-          "what": "the gap CSV is built in the browser, then recorded by framework id (the server counts the gaps, GAP-004)"
+          "find": "fw.exportGapAssessment(f.id, f.name, reqRows(), token)",
+          "what": "the screen asks for the confirmation and shows a refusal; the server builds the file by framework id (GAP-004)"
         },
         {
           "file": "front-end/src/components/ui/DataTable.tsx",
@@ -973,12 +973,12 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/routes.ts",
-          "find": "const g = await gapReportOf(t, txt(r.body.fw, 60)); if (!g) missing(\"Framework\");",
+          "find": "const rows = await frameworkRequirementsOf(t, fw); if (!rows.length) missing(\"Framework\");",
           "what": "the browser sends only the framework id"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
-          "find": "export async function gapReportOf(t: WsTx, fwId: string)",
+          "find": "export async function frameworkRequirementsOf(t: WsTx, fwId: string)",
           "what": "name and gap count from the server's lists, within an auditor's scope"
         }
       ],

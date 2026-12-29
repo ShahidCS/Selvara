@@ -32,7 +32,7 @@
   "steps": [
     "**Any member with Overview** opens it → the server sends figures-only data for each module the role cannot open (the role's own modules supply full detail) → the page shows KPIs and lists only items whose module the role can open.",
     "**External Auditor** opens it → the server returns no company figures → the page lists their engagements with live access.",
-    "**Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds."
+    "**Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server gives the named risks, issues and audits of the areas the person may export (after the company's confirmation and value check) and records `overview.boardpack.exported` → the browser builds the printable pack from them and from the totals the Overview already shows."
   ],
   "sod": [
     "Not applicable: no approvals or changes."
@@ -51,7 +51,7 @@
     {
       "event": "overview.boardpack.exported",
       "when": "board pack exported",
-      "fields": "actor, time, target \"Board & executive pack\", category System, <IP> (the pack's content is not recorded)"
+      "fields": "actor, time, target \"Board & executive pack: n rows; data: areas; totals only for areas\", category System (Security after a step-up or an allowance), <IP> (never the pack's content)"
     }
   ],
   "edgeCases": [
@@ -83,12 +83,12 @@
     },
     {
       "q": "Who can export the board pack?",
-      "a": "Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened."
+      "a": "Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). Risks above appetite, open issues and audits in progress are named only where the person's role opens the module and the company lets it export that module (Team & Rules › Export permissions); otherwise the pack gives the total and says why. With the default permission a Risk Analyst's and a Member's pack holds totals only."
     }
   ],
   "demoDifferences": [
     "The demonstration shows month-on-month deltas and a demo trend series; production shows current figures only (no stored history).",
-    "The demonstration does not record the board pack export on a server."
+    "The demonstration applies the same export permission, confirmation and value check to its own data and records the export in its in-browser log."
   ],
   "actions": [
     {
@@ -120,13 +120,13 @@
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "c.actor.role === \"auditor\" ? {} : await tx(d, c, (t) => overview(t, c.actor.role))",
+          "find": "c.actor.role === \"auditor\" ? {} : await tx(d, c, (t) => overview(t, c.actor))",
           "what": "auditors get no figures"
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
-          "find": "if (!modAllowed(role, \"risk\")) out.risks =",
-          "what": "figures only for modules the role cannot open"
+          "find": "if (!readsModule(me, \"risk\")) out.risks =",
+          "what": "figures only for modules neither the role nor a duty in force opens"
         },
         {
           "file": "front-end/src/features/overview/OverviewModule.tsx",
@@ -322,14 +322,15 @@
         "billing": "N"
       },
       "notes": {
-        "analyst": "Board pack built in the browser from what the role may see (figures only for modules it cannot open).",
-        "employee": "As analyst: figures only for every source module."
+        "owner": "Named items only for the areas the company lets Owners export (all by default).",
+        "analyst": "Totals only by default; named items of Risk and Issues once the company lets the role export them.",
+        "employee": "Totals only: the role opens none of the modules behind the pack."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/insight.ts",
           "find": "\"POST ws/overview/board-pack\": boardPack",
-          "what": "export record route"
+          "what": "the server's items and record"
         },
         {
           "file": "front-end/src/server/ws/insight.ts",
@@ -338,8 +339,28 @@
         },
         {
           "file": "front-end/src/features/overview/lib/boardPack.ts",
-          "find": "apiFetch(\"/ws/overview/board-pack\"",
-          "what": "browser records, then builds the pack"
+          "find": "apiFetch<BoardPackItems>(\"/ws/overview/board-pack\"",
+          "what": "the browser asks for the items, then builds the pack"
+        },
+        {
+          "file": "front-end/src/lib/reportPacks.ts",
+          "find": "export const BOARD_PACK: ReportPack",
+          "what": "the areas the pack holds"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "const { may, not } = packAreas(pack, settings, me.role, tier);",
+          "what": "named items only for the areas the person may export"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "if (need && !(await consumeStepUp(d, c, exportPurpose(pack.id), r.body.stepUp, sha256Hex)))",
+          "what": "a fresh confirmation when the company's step-up list holds one of those exports (STEP_UP_REQUIRED)"
+        },
+        {
+          "file": "front-end/src/server/ws/packs.ts",
+          "find": "const found = packSecrets(rows, { label: pack.label, rest });",
+          "what": "a secret-looking value refuses the report for a company admin's review, never shown"
         }
       ]
     },

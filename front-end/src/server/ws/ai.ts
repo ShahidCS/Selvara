@@ -17,13 +17,14 @@
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
 import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewAgain, aiReviewEvidenceBlock, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
+import { aiDescribeStale } from "@/lib/actionable";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import { createRiskIn, workOwner, workOwnerIn } from "./risk";
-import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
+import { STALE_COPY, WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 export const AI_TIERS = ["High", "Medium", "Low"];
 export const AI_AUTONOMY = ["Suggests only", "Human-approved actions", "Human-in-the-loop", "Autonomous"];
@@ -151,7 +152,10 @@ registerFourEyes("ai.archive", { mod: "ai", apply: async (_d, t, ap: ApprovalRow
 /** The description fields of a system (name, purpose, basis): the module's edit, and its owner from My Work (GAP-045, `via`). */
 export async function aiDescribeIn(t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, via?: string) {
   const a = rec.data; const old = a.name;
-  a.name = txt(b.name, 120) || a.name; a.purpose = txt(b.purpose, 200); a.basis = txt(b.basis, 200);
+  if (aiDescribeStale(a, b)) throw new WsConflict(STALE_COPY);
+  if (b.name !== undefined) a.name = txt(b.name, 120) || a.name;
+  if (b.purpose !== undefined) a.purpose = txt(b.purpose, 200);
+  if (b.basis !== undefined) a.basis = txt(b.basis, 200);
   await t.update("ai-system", rec.id, a, rec.version); await t.audit("ai.updated", `${a.id} ${old}${old !== a.name ? ` → ${a.name}` : ""}${via ? `; ${via}` : ""}`, CAT);
 }
 /** Triages an open signal: a draft risk or an issue owned by the system's owner, or dismissed with a reason. The system's owner must be an

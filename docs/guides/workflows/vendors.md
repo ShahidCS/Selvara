@@ -74,8 +74,8 @@ The company's third-party (vendor) inventory: onboarding requests, tiering, the 
 | Request Approved / Rejected | Decided; kept with its outcome and the requester is told. |
 | Needs evidence | A new vendor (gate Pending). |
 | In review | A questionnaire was sent, the gate was blocked or reopened, a reassessment escalated, or the vendor was assessed before its gate was approved (BP-026). |
-| Active | The gate is Approved, and the latest assessment does not escalate (BP-026). |
-| Gate Pending / Approved / Blocked | The onboarding (procurement) gate, separate from the status. |
+| Active | The gate is Approved, or was approved and is being approved again after the vendor was raised to Critical (marked Awaiting gate approval), and the latest assessment does not escalate (BP-026). |
+| Gate Pending / Approved / Blocked | The onboarding (procurement) gate, separate from the status. Raising a vendor whose gate is Approved to Critical returns the gate to Pending; the status does not change, so an Active vendor stays in use until it is decided. |
 | Certificate Valid / Expiring / Expired / Waived | Worked out each day from the expiry date (Expiring within 60 days); Waived until the waiver's end date. |
 
 ```mermaid
@@ -94,30 +94,36 @@ stateDiagram-v2
     state "Gate Approved (status Active if it was Needs evidence)" as s10
     state "Gate any" as s11
     state "Gate Blocked (status In review)" as s12
-    state "any status" as s13
-    state "tier X" as s14
-    state "tier Y (next review reset from the company's cadence, the next questionnaire takes the new tier's preset)" as s15
-    state "Finding Open" as s16
-    state "Finding Closed" as s17
-    state "Questionnaire Sent or Reopened" as s18
-    state "Questionnaire Cancelled (kept, with who, when and why, the vendor can be sent another)" as s19
-    state "Questionnaire Sent or Reopened (contact A)" as s20
-    state "the same status (contact B)" as s21
-    state "Gate Blocked" as s22
-    state "Gate Pending (status In review)" as s23
+    state "Gate Approved, tier below Critical" as s13
+    state "Gate Pending, status unchanged (in use, marked Awaiting gate approval)" as s14
+    state "Gate Pending after a raise to Critical (in use)" as s15
+    state "Gate Blocked (status In review, the rejection's reason)" as s16
+    state "any status" as s17
+    state "tier X" as s18
+    state "tier Y (next review reset from the company's cadence, the next questionnaire takes the new tier's preset)" as s19
+    state "Finding Open" as s20
+    state "Finding Closed" as s21
+    state "Questionnaire Sent or Reopened" as s22
+    state "Questionnaire Cancelled (kept, with who, when and why, the vendor can be sent another)" as s23
+    state "Questionnaire Sent or Reopened (contact A)" as s24
+    state "the same status (contact B)" as s25
+    state "Gate Blocked" as s26
+    state "Gate Pending (status In review)" as s27
     s0 --> s7 : Approve request (an Admin or Owner who is not the requester, Critical tier,…)
     s0 --> s8 : Dismiss (reason) (an Admin or Owner (not while its Critical approval is pendi…)
     s9 --> s10 : Approve gate (an Admin or Owner who did not request, add or assess the ve…)
     s11 --> s12 : Block (reason) (any Admin or Owner, withdraws a pending gate approval)
+    s13 --> s14 : A tier change to Critical is approved (the server, when the tier change is applied, the gate then…)
+    s15 --> s16 : The new gate approval is rejected (an Admin or Owner who may decide it, a withdrawn or expired…)
     s2 --> s3 : Send questionnaire (an Admin, Owner or Risk Analyst)
     s4 --> s3 : Send questionnaire (an Admin, Owner or Risk Analyst)
-    s13 --> s4 : Reassess (an Admin, Owner or Risk Analyst, Active only when the gate…)
-    s13 --> s3 : Reassess (an Admin, Owner or Risk Analyst, Active only when the gate…)
-    s14 --> s15 : Change tier (four-eyes vendor.tier) (requested by an Admin or Owner, approved by a different Adm…)
-    s16 --> s17 : Close finding (reason) (an Admin or Owner)
-    s18 --> s19 : Cancel questionnaire (reason of 10+ characters) (an Admin or Owner)
-    s20 --> s21 : Change contact (an Admin or Owner, a member contact becomes another Vendor-…)
-    s22 --> s23 : Reopen the gate (reason of 10+ characters) (an Admin or Owner, the gate still needs approval (BP-023))
+    s17 --> s4 : Reassess (an Admin, Owner or Risk Analyst, Active only when the gate…)
+    s17 --> s3 : Reassess (an Admin, Owner or Risk Analyst, Active only when the gate…)
+    s18 --> s19 : Change tier (four-eyes vendor.tier) (requested by an Admin or Owner, approved by a different Adm…)
+    s20 --> s21 : Close finding (reason) (an Admin or Owner)
+    s22 --> s23 : Cancel questionnaire (reason of 10+ characters) (an Admin or Owner)
+    s24 --> s25 : Change contact (an Admin or Owner, a member contact becomes another Vendor-…)
+    s26 --> s27 : Reopen the gate (reason of 10+ characters) (an Admin or Owner, the gate still needs approval (BP-023))
 ```
 
 | From | To | Action | Who can do it |
@@ -126,12 +132,14 @@ stateDiagram-v2
 | Request Pending | Request Rejected | Dismiss (reason) | an Admin or Owner (not while its Critical approval is pending) |
 | Gate Pending | Gate Approved (status Active if it was Needs evidence) | Approve gate | an Admin or Owner who did not request, add or assess the vendor; Critical tier: four-eyes with the company's number of people (default 3: the initiator and two other approvers) |
 | Gate any | Gate Blocked (status In review) | Block (reason) | any Admin or Owner; withdraws a pending gate approval |
+| Gate Approved, tier below Critical | Gate Pending, status unchanged (in use, marked Awaiting gate approval) | A tier change to Critical is approved | the server, when the tier change is applied; the gate then takes the company's number of people for a Critical vendor (default 3) |
+| Gate Pending after a raise to Critical (in use) | Gate Blocked (status In review, the rejection's reason) | The new gate approval is rejected | an Admin or Owner who may decide it; a withdrawn or expired request leaves the vendor in use and the gate Pending |
 | Needs evidence or Active | In review | Send questionnaire | an Admin, Owner or Risk Analyst |
-| any status | Active or In review | Reassess | an Admin, Owner or Risk Analyst; Active only when the gate is Approved |
+| any status | Active or In review | Reassess | an Admin, Owner or Risk Analyst; Active only when the gate is Approved, or is being approved again after a raise to Critical |
 | tier X | tier Y (next review reset from the company's cadence; the next questionnaire takes the new tier's preset) | Change tier (four-eyes vendor.tier) | requested by an Admin or Owner, approved by a different Admin or Owner who did not request or add the vendor |
 | Finding Open | Finding Closed | Close finding (reason) | an Admin or Owner |
 | Questionnaire Sent or Reopened | Questionnaire Cancelled (kept, with who, when and why; the vendor can be sent another) | Cancel questionnaire (reason of 10+ characters) | an Admin or Owner |
-| Questionnaire Sent or Reopened (contact A) | the same status (contact B) | Change contact | an Admin or Owner; a member contact becomes another Vendor-role member, an emailed contact another work address |
+| Questionnaire Sent or Reopened (contact A) | the same status (contact B) | Change contact | an Admin or Owner; a member contact becomes another Vendor-role member, an emailed contact another work address, and the colleagues the earlier contact added lose access |
 | Gate Blocked | Gate Pending (status In review) | Reopen the gate (reason of 10+ characters) | an Admin or Owner; the gate still needs approval (BP-023) |
 
 ## 4. Step-by-step workflow
@@ -141,7 +149,7 @@ stateDiagram-v2
 3. An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.
 4. An **Admin or Owner** who did not request, add or assess the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason, and reopen a blocked one with a reason: it goes back to Pending and still needs approval (BP-023).
 5. An **Admin, Owner or Risk Analyst** sends the security questionnaire of the vendor's tier (Critical and High: the full assessment of 40 questions; Medium and Low: the short one of 12) to the vendor's contact (a Vendor-role member, or by email to the vendor portal) → the contact answers and submits → they read the answers and view evidence through the server (audited when served; only an Admin or Owner downloads it or asks for a clarification), and record a reassessment (score, outcome), which sets the next review date from the company's cadence for the tier.
-6. Tier changes and certificate waivers: an **Admin or Owner** requests → a different **Admin or Owner** (not the vendor's requester or adder) approves with a reason within 24 h → applied.
+6. Tier changes and certificate waivers: an **Admin or Owner** requests → a different **Admin or Owner** (not the vendor's requester or adder) approves with a reason within 24 h → applied. A vendor whose gate was approved and that is raised to Critical stays in use, marked Awaiting gate approval, until the company's number of people for a Critical vendor approve its gate again (a rejection blocks it).
 
 ## 5. Permissions
 
@@ -170,7 +178,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Approve onboarding gate * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the vendor's requester or adder, nor anyone who recorded an assessment of it (BP-027); not a blocked gate, which is reopened first (BP-023); not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with). · Control, Policy & Risk Owner: Not the vendor's requester or adder, nor anyone who recorded an assessment of it (BP-027); not a blocked gate, which is reopened first (BP-023); not when already approved or already awaiting approval. Critical tier: this person starts a four-eyes request (72 h) and other admins or owners complete it (the company's number of people, default 3; a request keeps the number it started with). |
 | Block onboarding gate * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate; withdraws a pending gate approval. · Control, Policy & Risk Owner: Reason of 10+ characters; immediate; withdraws a pending gate approval. |
-| Change whether it processes customer data * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049). · Control, Policy & Risk Owner: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. An approved vendor that processes customer data is listed as a sub-processor on the Trust Center, so the change can add it or take it off (GAP-049). |
+| Change whether it processes customer data * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. A vendor that processes customer data is listed as a sub-processor on the Trust Center while its gate is approved, or is being approved again after a raise to Critical, so the change can add it or take it off (GAP-049). · Control, Policy & Risk Owner: Reason of 10+ characters; immediate; refused when unchanged; audited vendor.data.changed. A vendor that processes customer data is listed as a sub-processor on the Trust Center while its gate is approved, or is being approved again after a raise to Critical, so the change can add it or take it off (GAP-049). |
 | Change tier (four-eyes) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Any admin or owner requests; it applies only when a different admin or owner who did not request or add the vendor approves within 24 h. · Control, Policy & Risk Owner: Any admin or owner requests; it applies only when a different admin or owner who did not request or add the vendor approves within 24 h. |
 | Request certificate waiver (four-eyes) * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters, end date in the future and within 12 months; applies when a different admin or owner (not the vendor's requester or adder) approves within 24 h. · Control, Policy & Risk Owner: Reason of 10+ characters, end date in the future and within 12 months; applies when a different admin or owner (not the vendor's requester or adder) approves within 24 h. |
 | Add certificate * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Type and a real expiry date; state is worked out each day. · Control, Policy & Risk Owner: Type and a real expiry date; state is worked out each day. |
@@ -179,7 +187,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Send security questionnaire * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). · Control, Policy & Risk Owner: One open questionnaire per vendor, with a copy of its tier's preset (full for Critical and High, short for Medium and Low), then the company's own questions while the custom vendor questions add-on is on. To a member with the Vendor role, or by email (email set up, a work address, due in 3 to 60 days). · Risk Analyst: As Company Admin (BP-027). |
 | Reopen questionnaire for clarification * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. · Control, Policy & Risk Owner: Only a submitted questionnaire; a note of 10+ characters; portal: chosen questions only, new link emailed. |
 | Cancel open questionnaire * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047). · Control, Policy & Risk Owner: Sent or Reopened only, with a reason of 10+ characters. Kept and marked Cancelled; a portal link and open portal sessions stop, a member contact no longer sees it; another can then be sent (GAP-047). |
-| Change questionnaire contact * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047). · Control, Policy & Risk Owner: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link and the earlier link stops; saved answers stay (GAP-047). |
+| Change questionnaire contact * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link, the earlier link stops and the colleagues the earlier contact added lose access; saved answers stay (GAP-047). · Control, Policy & Risk Owner: Before submission (Sent or Reopened). A member contact: another Vendor-role member. By email: another work address gets a new link, the earlier link stops and the colleagues the earlier contact added lose access; saved answers stay (GAP-047). |
 | Withdraw a four-eyes request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only their own pending request. · Control, Policy & Risk Owner: Only their own pending request. |
 | Reopen a blocked onboarding gate * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Reason of 10+ characters; the gate goes back to Pending and still needs approval; the vendor's history is kept (BP-023). · Control, Policy & Risk Owner: As Company Admin. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Risk Analyst: Refused (403): a vendor's Activity is for admins and owners. |
@@ -189,9 +197,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Vendor request: never approved by its requester (user id). Critical tier: the admin or owner who starts the approval (the initiator) is one of the company's number of people and other, different admins or owners approve until it is reached (four-eyes vendor.request.critical, 72 h). Default 3: the initiator and two other approvers; 2 to 5, set by a Company Admin, a lowering approved by a second Company Admin (Team module). The requester is never one of them, and a request keeps the number it started with.
 - Onboarding gate: never approved by the person who requested or added the vendor, nor by anyone who recorded an assessment of it, at any time and for every tier (BP-027), checked at every vote; Critical tier takes the same number of people (vendor.gate, 72 h), and the request is refused at once when fewer active people than it needs could approve it. Whoever started or voted on an open gate approval cannot record an assessment meanwhile. Blocking is one admin or owner with a reason (safe direction) and withdraws a pending gate approval; a blocked gate is reopened with a reason before it can be approved (BP-023).
 - Tier change (vendor.tier) and certificate waiver (vendor.waiver): approved by an admin or owner who is not the requester and not the vendor's requester or adder, within 24 h, reason of at least 10 characters.
+- A raise to Critical reopens an Approved gate (owner decision of 2026-12-29): it takes the company's number of people for a Critical vendor, under the onboarding gate's own rules; asking for or approving the tier change excludes nobody from the gate. The vendor stays in use meanwhile; rejecting the request, or blocking the gate, blocks the vendor. A gate that was blocked and reopened needs a first approval: the vendor is not in use until then.
 - The four-eyes engine (lib/rules.ts approvalBlock, enforced again by the database trigger approval_vote_guard): not the requester, not a forbidden person, one vote each, approver role admin or owner, not expired; only the requester withdraws.
 - No second person is needed to add a vendor directly, add a certificate, flag or close a finding, record a reassessment (score and outcome), change the logo, send or reopen a questionnaire, or dismiss a request. The person who added or requested a vendor may reassess it. A Risk Analyst may send a questionnaire or a new link, flag a finding and record a reassessment; every other vendor action stays with an Admin or Owner (BP-027; draft for compliance review). A Risk Analyst approves nothing about vendors on either plan, whatever duty they hold as well (owner decision of 2026-12-26).
-- Approval does not lock a vendor: after the gate is approved, certificates, findings, reassessments and the logo still change directly; the tier still needs four-eyes.
+- Approval does not lock a vendor: after the gate is approved, certificates, findings, reassessments and the logo still change directly; the tier still needs four-eyes, and a raise to Critical needs the gate approved again.
 - On the Regulated plan the four-eyes requests of this module (a Critical vendor, the onboarding gate, a tier change, a certificate waiver, a lower number of Critical approvers) may be decided by a Compliance Lead, whatever their company role except Risk Analyst, under the same people rules; an Owner still may where the request lists the role. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25).
 
 ## 7. Delete and retention
@@ -207,6 +216,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | A vendor request is approved or dismissed | the requester | in-app |
 | A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected | its requester | in-app |
+| A vendor whose gate was approved is raised to Critical, so the gate needs approval again | every active Company Admin and Owner | in-app (opens the vendor's page) |
 | A four-eyes request is raised | admins and owners who may decide it | none (it appears in the Vendor approvals panel and the bell's approvals list; no message is sent) |
 | A questionnaire is sent to a Vendor-role member, or reopened for clarification | that member | in-app |
 | A questionnaire is sent by email, a new link is sent, or a clarification is asked (portal) | the vendor contact's work email | email |
@@ -225,8 +235,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | vendor.requested | a request is raised from My Work | actor, time, vendor name and tier, IP &lt;IP&gt; |
 | vendor.request.approved / vendor.request.approval_requested / vendor.request.dismissed | a request is decided or its Critical approval starts | actor, time, vendor, approvers, requester, reason (dismissal), IP &lt;IP&gt; |
 | vendor.added | an admin or owner adds a vendor directly | actor, time, name, tier, whether it processes customer data (GAP-049), IP &lt;IP&gt; |
-| vendor.data.changed | an admin or owner changes whether the vendor processes customer data (GAP-049) | actor, time, vendor, yes → no or no → yes, the Trust Center listing effect when the gate is approved, reason, IP &lt;IP&gt; |
-| vendor.gate.approved / vendor.gate.approval_requested / vendor.gate.blocked | the gate is decided | actor, time, vendor, approvers or block reason, IP &lt;IP&gt; |
+| vendor.data.changed | an admin or owner changes whether the vendor processes customer data (GAP-049) | actor, time, vendor, yes → no or no → yes, the Trust Center listing effect when the gate is approved or is being approved again after a raise to Critical, reason, IP &lt;IP&gt; |
+| vendor.gate.approved / vendor.gate.approval_requested / vendor.gate.blocked / vendor.gate.renewal_required | the gate is decided, or waits for approval again after a raise to Critical | actor, time, vendor, approvers or block reason, IP &lt;IP&gt; |
 | vendor.cert.added / vendor.waiver.requested / vendor.waiver.approved | certificates and waivers | actor, time, type, vendor, expiry, approvers and approval id, IP &lt;IP&gt; |
 | vendor.finding.flagged / vendor.finding.closed | findings | actor, time, title, vendor, closing note, IP &lt;IP&gt; |
 | vendor.reassessed | a reassessment is recorded | actor, time, vendor, score, outcome, IP &lt;IP&gt; |
@@ -234,7 +244,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | vendor.logo.changed / vendor.logo.removed | the logo changes | actor, time, vendor, IP &lt;IP&gt; |
 | vendor.questionnaire.sent / vendor.questionnaire.reopened / vendor.portal.link_sent / file.viewed / file.downloaded | questionnaire actions from the vendor's page | actor, time, vendor, questionnaire id, preset and tier, contact (name or address), clarification note, file name, IP &lt;IP&gt; |
 | approval.&lt;kind&gt;.requested / .approval.recorded / .approved / .rejected / .withdrawn / .expired and &lt;kind&gt;.applied | every four-eyes step (kinds vendor.request.critical, vendor.gate, vendor.tier, vendor.waiver) | actor (System for expiry), time, title, request id, reason, IP &lt;IP&gt; |
-| vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed | an open questionnaire is cancelled, or given another contact (GAP-047) | actor, time, vendor, questionnaire id, its status, the contact (before and after), reason (cancellation), IP &lt;IP&gt; |
+| vendor.questionnaire.cancelled / vendor.questionnaire.contact_changed / vendor.portal.collaborators_ended | an open questionnaire is cancelled, or given another contact, which ends the access of the colleagues the earlier contact added (GAP-047) | actor, time, vendor, questionnaire id, its status, the contact (before and after), reason (cancellation), IP &lt;IP&gt; |
 | vendor.gate.reopened / approval.vendor.gate.excluded / vendor.reassessment.overdue / vendor.reassessment.escalated / vendor.portal.due_reminder | a blocked gate is reopened; someone who assessed the vendor is taken off its open gate request; the weekly overdue notice and its escalation; the contact's reminder (BP-023, BP-025, BP-027) | actor (System for the notices), time, vendor, reason, days overdue, IP &lt;IP&gt; |
 
 ## 10. Edge cases
@@ -243,7 +253,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|
 | Owner leaves the company | Vendors have no owner. The leaver's user id stays in the vendor's requester or adder field, so they stay excluded from its approvals; others decide. Offboarding (people.ts offboardRecords) transfers controls, policies, risks, risk treatment actions, issues and AI systems, and among others RoPA activities, evidence requests and sponsored contractors (BP-019), and changes nothing here. A four-eyes request the leaver raised stays decidable by others until it expires (24 h, or 72 h for Critical); nobody else can withdraw it. A Vendor-role contact who leaves cannot answer; an Admin or Owner gives the open questionnaire to another Vendor-role member, or cancels it with a reason and sends a new one (GAP-047). |
 | Role downgraded mid-workflow | The role is read from the membership on every request, so a downgraded admin or owner loses every vendor action at once (module not open). Requests they raised stay pending and can still be decided by others, but they can no longer withdraw them (the decision route needs the module). The approver's role is checked when they decide, not when the request was raised. |
-| Record reassigned | A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working; the answers saved so far stay). How it was sent stays (GAP-047). |
+| Record reassigned | A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working, for the earlier contact and every colleague they added; the answers saved so far stay). How it was sent stays (GAP-047). |
 | Plan limit reached | No plan limit applies to Third Parties. Fixed caps: 20 pending vendor requests per requester, one pending request per vendor name, one open questionnaire per vendor, one pending tier change, waiver and gate approval per vendor; a list reads at most 5,000 records of a kind (store.ts). |
 | File upload rejected | The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 "The logo must be a PNG image of at most 64 KB." and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal. |
 
@@ -255,7 +265,7 @@ Two ways. (1) Any member with My Work (Company Admin, Owner, Member, Risk Analys
 
 **Tiering and criticality: who sets it?**
 
-There are four tiers: Critical, High, Medium and Low (Owner decision of 2026-12-06). The initial tier is the criticality the requester chose (an unknown value becomes Medium) or the tier the admin or owner chose when adding the vendor directly; nobody reviews the initial tier separately (the approver of the request or the gate sees it). Afterwards an Admin or Owner can only request a tier change; it applies when a different Admin or Owner (not the requester, not the vendor's requester or adder) approves within 24 hours, and the next review date is reset from the company's cadence for the new tier. A questionnaire already sent keeps its questions; the next one takes the new tier's preset.
+There are four tiers: Critical, High, Medium and Low (Owner decision of 2026-12-06). The initial tier is the criticality the requester chose (an unknown value becomes Medium) or the tier the admin or owner chose when adding the vendor directly; nobody reviews the initial tier separately (the approver of the request or the gate sees it). Afterwards an Admin or Owner can only request a tier change; it applies when a different Admin or Owner (not the requester, not the vendor's requester or adder) approves within 24 hours, and the next review date is reset from the company's cadence for the new tier. When it raises a vendor whose gate was approved to Critical, the gate waits for approval again by the company's number of people for a Critical vendor; the vendor stays in use meanwhile, marked Awaiting gate approval, and every Company Admin and Owner is told (Owner decision of 2026-12-29). A questionnaire already sent keeps its questions; the next one takes the new tier's preset.
 
 **Questionnaire send, answer and review: who sends, is there a review before sending, who reviews the answers?**
 

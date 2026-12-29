@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
@@ -19,7 +20,7 @@ export function PolicyFormPage({ id }: { id?: string }) {
   const p = id ? svc.findPolicy(id) : undefined;
   const w = p ? svc.workVersion(p) || svc.liveVersion(p) : undefined;
   const fresh = !!p && !svc.workVersion(p);
-  const [name, setName] = useState(w ? w.name : ""); const [body, setBody] = useState(w ? w.body : ""); const [cycle, setCycle] = useState<number>(w ? w.cycle : 12);
+  const [name, setName] = useRecordField(p, w ? w.name : ""); const [body, setBody] = useRecordField(p, w ? w.body : ""); const [cycle, setCycle] = useRecordField<number>(p, w ? w.cycle : 12);
   const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [errAt, setErrAt] = useState<"name" | "note">("name"); const [busy, setBusy] = useState(false);
   const dirty = !busy && (name !== (w ? w.name : "") || body !== (w ? w.body : "") || cycle !== (w ? w.cycle : 12) || note !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);

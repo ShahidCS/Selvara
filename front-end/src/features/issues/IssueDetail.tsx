@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRecordField } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainIssue } from "@/lib/insights";
 import { Empty, Icon, Page, Stepper, StatusChip, When, IconAction } from "@/components/ui";
@@ -25,7 +25,7 @@ export function IssueDetail({ id }: { id: string }) {
   const L = useLayer(); const go = useGo(); const openRisk = useRiskDrawer();
   const back = { href: "/ws/issues", label: "Issues" };
   const i: any = svc.issFind(id);
-  const [rc, setRc] = useState(() => String(i?.rootCause ?? "")); const [ca, setCa] = useState(() => String(i?.corrective ?? ""));
+  const [rc, setRc, rcSaved] = useRecordField(i, String(i?.rootCause ?? "")); const [ca, setCa, caSaved] = useRecordField(i, String(i?.corrective ?? ""));
   if (!i) return <Page title="Issue not found" back={back}><Empty icon="issues" title="No such issue">There is no issue with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
   svc.issInit(i);
   const doneTasks = i.tasks.filter((t: any) => t.done).length;
@@ -38,7 +38,7 @@ export function IssueDetail({ id }: { id: string }) {
   const delWhy = svc.whyCannotDelete(i);
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const setStatus = (s: string) => attempt(L, async () => { const r = await svc.setIssueStatus(id, s); if (!r) return; L.toast(i.id + " moved to " + s); bumpData(); });
-  const saveRca = () => attempt(L, async () => { await svc.saveRca(id, clampText(rc, 2000), clampText(ca, 2000)); wsLog("issue.rca.saved", i.id, "Control"); L.toast("Root cause saved"); });
+  const saveRca = () => attempt(L, async () => { await svc.saveRca(id, clampText(rc, 2000), clampText(ca, 2000)); rcSaved(); caSaved(); wsLog("issue.rca.saved", i.id, "Control"); L.toast("Root cause saved"); });
   const toggle = (ti: number) => attempt(L, async () => { await svc.toggleTask(id, ti); bumpData(); });
   const step = Math.max(0, svc.ISSUE_STATUSES.indexOf(i.status));
 

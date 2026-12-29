@@ -594,7 +594,7 @@
         },
         {
           "file": "front-end/src/features/auditlog/AuditLogModule.tsx",
-          "find": "exportTable(\"ropa\", role ? { filters: { role } } : {}, ROPA,",
+          "find": "exportTable(\"ropa\", ropaRole ? { filters: { role: ropaRole } } : {}, ROPA,",
           "what": "the RoPA view's Export JSON and Export CSV"
         },
         {

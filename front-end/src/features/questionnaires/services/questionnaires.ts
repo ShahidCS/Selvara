@@ -17,11 +17,12 @@ import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
 import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
   type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
-import { answerVisibilityBlock } from "@/lib/rulesWs";
+import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVisibilityBlock, assigneesStale } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
 import { apiFetch, viaApi } from "@/services/http";
+import { readAgain } from "@/services/readAgain";
 import { wsPost, wsUpload } from "@/services/ws";
-import { API_ON } from "@/lib/rbac";
+import { API_ON, ROLES } from "@/lib/rbac";
 import { roleReason } from "@/lib/grcSod";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT, type QuestionnaireGate } from "@/lib/questionnaireGate";
 
@@ -39,13 +40,17 @@ const qid = (q: any): string => {
   while (DATA.questionnaires.some((x: any) => x !== q && x.qid === id)) id = base + n++;
   q.qid = id; return id;
 };
+/** A person a questionnaire is assigned to, by member id (the server sends the same). */
+export interface Assignee { id: string; name: string }
+/** The demonstration's members to choose from: the workspace personas, by their persona id (production: the company's members). */
+export const demoMembers = (): (Assignee & { role: string })[] => ROLES.filter((r) => r.spaces.includes("ws") && r.tenant).map((r) => ({ id: r.id, name: r.person, role: r.id.replace(/\d+$/, "") }));
 /** Everyone who wrote or changed this questionnaire: they can never be its reviewer. */
 /** Phase 4f: whether the signed-in person sees this questionnaire. A Member sees only those they wrote, edited or were assigned (by name in the
  *  demonstration; in production the server sends only those, so every row it sent is visible). */
 export const qVisible = (q: any): boolean => {
   if (API_ON) return true;
   const a = getActor(); if (a.base !== "employee") return true;
-  return [...qContributors(q), ...(q.assignees || [])].includes(a.name);
+  return [...qContributors(q), ...((q.assignees || []) as Assignee[]).map((x) => x.name)].includes(a.name);
 };
 export const qContributors = (q: any): string[] => [q.author, ...(q.editors || [])].filter(Boolean);
 
@@ -306,16 +311,19 @@ export function setMandatory(i: number, n: number, on: boolean) {
   }, () => wsPost<{ n: number; mandatory: boolean }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/questions/${n}/mandatory`, { mandatory: on }));
 }
 /** Phase 4f (review section 6.4): an admin or owner gives a questionnaire to members (the list is replaced). In production a Member then sees
- *  only the questionnaires they wrote, edited or were given; the server checks each member and records the change. */
-export function assignQuestionnaire(i: number, ids: string[], names: string[]) {
+ *  only the questionnaires they wrote, edited or were given; the server checks each member and records the change. `was`:
+ *  the member ids the person started from; when somebody changed the list meanwhile the change is refused and the records are read again. */
+export function assignQuestionnaire(i: number, people: Assignee[], was?: string[]) {
   return viaApi<{ qid: string; assignees: string[] }>(() => {
     assertRole("assigning questionnaires", "admin", "owner");
     const q = DATA.questionnaires[i]; if (!q) throw new SodError("Questionnaire not found.");
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
-    q.assignees = names.slice(0, 50);
-    wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? q.assignees.join(", ") : "nobody"}`, "Vendor");
-    return { qid: qid(q), assignees: q.assignees };
-  }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids }));
+    if (people.length > QUESTIONNAIRE_ASSIGNEES_MAX) throw new SodError(ASSIGNEES_TOO_MANY);
+    if (assigneesStale(q.assignees, was)) throw new SodError(STALE_COPY);
+    q.assignees = people.map((x) => ({ id: x.id, name: x.name })); const names = people.map((x) => x.name);
+    wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? names.join(", ") : "nobody"}`, "Vendor");
+    return { qid: qid(q), assignees: names };
+  }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids: people.map((x) => x.id), was }).catch(readAgain));
 }
 /** Source "Mark complete" (sent to the customer). Now: submit for review. A reviewer other than the author/editors approves the send. */
 export function requestSend(i: number) {
@@ -345,5 +353,9 @@ export function submitVendorQuestionnaire(answers: string[]) {
 
 /* ---- production only: knowledge-base files and the Vendor-role member's own questionnaires (server/ws/questionnaires.ts, vendors.ts) ---- */
 export const uploadKbDoc = (file: File) => wsUpload<{ id: string; name: string }>("/ws/kb-docs", file);
-export const saveAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/answers`, { answers });
-export const submitAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/submit`, { answers });
+/** The answers this page changed, each with the revision it saw (lib/answerRevisions.ts); a newer one on the server is kept (409). */
+export interface AnswerChange { i: number; a: string; rev: number }
+/** How many required questions still need an answer, and each answer's revision after the save. */
+export interface AnswersSaved { missing: number; revs: number[] }
+export const saveAssigned = (id: string, changes: AnswerChange[]) => wsPost<AnswersSaved>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/answers`, { changes });
+export const submitAssigned = (id: string, changes: AnswerChange[]) => wsPost<AnswersSaved>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/submit`, { changes });

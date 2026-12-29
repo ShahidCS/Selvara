@@ -33,7 +33,7 @@ const useRoomLevel = () => useSyncExternalStore(onResize, roomLevel, () => ROOM.
 export default function FrameworksModule() {
   const { param } = useRoute();
   if (param === "new") return <FwAddPage />;
-  if (param) return <FwDetail fwId={param} />;
+  if (param) return <FwDetail key={param} fwId={param} />;
   return <FrameworksList />;
 }
 

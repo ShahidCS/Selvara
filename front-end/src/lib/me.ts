@@ -42,11 +42,12 @@ export const approvedOn = (id: string): string => {
   if (PRODUCTION) { const p: any = DATA.policies.find((x: any) => x.id === id); const live = p?.versions?.find((v: any) => v.status === "Published"); return live?.approvedAt || live?.publishedAt || p?.approvedAt || "Not recorded"; }
   return (seed.approved as Record<string, string>)[id] || "Not recorded";
 };
-/** An acknowledgement only counts for the version that was acknowledged; a new approved version needs a fresh acknowledgement. */
+/** An acknowledgement only counts for the version and the text that were acknowledged; a new approved version needs a fresh acknowledgement. */
 export function ackOf(user: string, policyId: string): Ack | null {
   const a = ACKS[user]?.[policyId];
   const p = DATA.policies.find((x: any) => x.id === policyId);
-  return a && p && a.ver === p.ver ? a : null;
+  const live = (p?.versions || []).find((v: any) => v.status === "Published");
+  return a && p && a.ver === p.ver && !(a.hash && live?.publishedHash && a.hash !== live.publishedHash) ? a : null;
 }
 /** Records an acknowledgement of the live version (the service checks first that it was read: services/me.ts). A new version's record is
  *  added beside the earlier ones (ACK_LOG); the earlier ones are never changed. */

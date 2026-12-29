@@ -13,7 +13,8 @@ export function ExplainCard({ e, record }: { e: { happened: string; why: string;
           <div><dt>Why it matters</dt><dd>{e.why}</dd></div>
           <div><dt>Suggested next step</dt><dd className="strong">{e.next}</dd></div>
         </dl>
-        <AiWording source="Record summary" label="Write it with AI" facts={e.facts} records={[record]}
+        {/* one per record: a draft, a message or an answer still on its way belongs to the record it was asked for */}
+        <AiWording key={`${record.mod}:${record.id}`} source="Record summary" label="Write it with AI" facts={e.facts} records={[record]}
           ask="Explain this record in three short parts for its owner: what happened, why it matters, and the next step. Use only the facts and the attached record." />
       </div>
     </section>

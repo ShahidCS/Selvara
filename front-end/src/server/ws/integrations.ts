@@ -215,7 +215,7 @@ export function integrationRoutes(h: WsHelpers) {
       const p = providerOf(x.provider)!; const accts = (await t.get<{ accounts: Account[] }>("integration-accounts", x.id))?.data.accounts ?? [];
       const pending = pend.find((a) => a.subject === x.id);
       out.push({
-        id: x.id, provider: x.provider, name: p.name, type: p.type, scope: p.scope, label: x.label, status: pending ? "Pending approval" : x.status === "Pending approval" ? "Not approved" : x.status, approvalId: pending?.id,
+        id: x.id, _v: (x as { _v?: number })._v, provider: x.provider, name: p.name, type: p.type, scope: p.scope, label: x.label, status: pending ? "Pending approval" : x.status === "Pending approval" ? "Not approved" : x.status, approvalId: pending?.id,
         config: x.config, externalId: x.externalId, jwk: x.jwk,
         verify: p.verify && (x.status === "Setting up") && !p.ready(env) ? { label: p.verify.label, url: p.verify.url(env, site, stateOf(x)) } : undefined,
         verified: x.verified ? { at: stamp(x.verified.at), by: x.verified.by, choices: x.verified.choices, config: x.verified.config } : undefined, instructions: p.instructions(env, { ...x.config, ...(x.verified?.config ?? {}), externalId: x.externalId, jwk: x.jwk }, site), fields: p.fields.map((f) => ({ key: f.key, label: f.label, help: f.help, example: f.example })),

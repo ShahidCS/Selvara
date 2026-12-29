@@ -21,7 +21,7 @@ export default function HelpModule() {
   const { param } = useRoute();
   if (param === "ask") return <AskPage />;
   if (param === "questions") return <MyQuestions />;
-  if (param) { const a = articleById(param); return a ? <ArticlePage a={a} /> : <Page title="Article not found" back={HOME}><Empty icon="search" title="No such article">The link may be old. Search the Help centre instead.</Empty></Page>; }
+  if (param) { const a = articleById(param); return a ? <ArticlePage key={param} a={a} /> : <Page title="Article not found" back={HOME}><Empty icon="search" title="No such article">The link may be old. Search the Help centre instead.</Empty></Page>; }
   return <HelpHome />;
 }
 

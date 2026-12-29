@@ -10,6 +10,7 @@ import { MemoryPlatStore } from "@/server/platstore";
 import type { Deps } from "@/server/types";
 import type { AiSystem } from "@/server/ws/ai";
 import { totpAt } from "@/lib/totp";
+import { STALE_COPY } from "@/lib/rulesWs";
 import type { Actionable } from "@/lib/actionable";
 
 /* Low batch 4b (owner decision): the owner path from My Work. GAP-028: a person who owns an issue or a risk treatment action, but whose role
@@ -238,6 +239,17 @@ describe("GAP-045: an AI system's owner whose role cannot open AI governance upd
     expect(a.owned?.issues.map((x) => [x.id, x.sev])).toEqual([[issueId, "Medium"]]);
     const risks = body<{ risks: { id: string; ownerId: string }[] }>(await call("GET", "ws/data/risk", {}, p.ana.cookie)).risks;
     expect(risks.find((x) => x.id === riskId)?.ownerId).toBe(p.priya.id);
+  });
+
+  it("changes only the fields that are sent, and refuses one that somebody else changed since the owner started", async () => {
+    const p = await withSystem(); const now = async () => { const x = (await actionable(p.priya.cookie)).owned!.ai[0]; return [x.name, x.purpose, x.basis]; };
+    const own = (b: Record<string, unknown>) => call("POST", "ws/work/owned/ai/AI-01", b, p.priya.cookie);
+    expect((await call("POST", "ws/ai/systems/AI-01", { name: "Ticket triage model", purpose: "Routes and tags support tickets", basis: "Pending assessment" }, p.jordan.cookie)).status).toBe(200);
+    expect((await own({ basis: "Contract", was: { basis: "Pending assessment" } })).status).toBe(200);
+    expect(await now()).toEqual(["Ticket triage model", "Routes and tags support tickets", "Contract"]);
+    expect(err(await own({ name: "Mine", purpose: "Routes tickets", was: { name: "Ticket triage model", purpose: "Routes support tickets" } }))).toEqual([409, STALE_COPY]);
+    expect(await now()).toEqual(["Ticket triage model", "Routes and tags support tickets", "Contract"]); expect(log("ai.updated")).toHaveLength(2);
+    expect((await own({ purpose: "", was: { purpose: "Routes and tags support tickets" } })).status).toBe(200); expect((await now())[1]).toBe("");
   });
 
   it("refuses another member, an archived system and an analyst-owned system's non-owner; the module refuses a signal when its owner cannot work on it", async () => {

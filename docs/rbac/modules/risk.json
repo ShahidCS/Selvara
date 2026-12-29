@@ -185,7 +185,9 @@
     "Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).",
     "Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.",
     "Approved risks do not lock, but a material change returns the review to Draft (GAP-030, BP-024). A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.",
-    "On the Regulated plan a staged import, a concurrence and a second approval of an acceptance may be decided by a Compliance Lead, whatever their company role, under the same people rules. Risk Committee decisions (Board evidence, and an acceptance sent to the committee) and an acceptance authority the company set stay with the duty they name. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
+    "While an acceptance waits for a decision, nothing it rests on changes: the content, scores, mapped controls, treatment actions (ticking one done is allowed: it is recorded as progress and does not make the person the last editor, and a done one is not opened again), owner and review are refused on every route, and an import leaves that risk as it is and says so. It is decided or withdrawn first. Offboarding the risk's owner still goes through: it cancels the waiting acceptance and tells the person who recorded it and the new owner. When the company requires an Approved review, an acceptance is not approved while the review is not Approved; it is rejected or withdrawn, and recorded again once the review is Approved. My Work lists an acceptance only to a person who may decide it now, and offers only the rejection when it cannot be approved. A person whose duty decides from My Work gets one answer for every risk with nothing for them to decide.",
+    "An acceptance that nobody could decide is refused when it is recorded, naming who is missing. The people who may decide it are told, with a link to where they decide it; when it expires, the person who recorded it is told.",
+    "On the Regulated plan a staged import, a concurrence and a second approval of an acceptance may be decided by a Compliance Lead, whatever their company role, under the same people rules. Risk Committee decisions (Board evidence, and an acceptance sent to the committee) and an acceptance authority the company set stay with the duty they name: on either plan a Risk Committee member decides them whatever their company role, a Member included (owner decision of 2026-12-29). Internal Auditors decide none of the committee's requests, on either plan and whatever their role or other duties: an auditor stays independent of what they audit. They decide it in My Work when their role does not open this module, where they see only the request and the facts of its record. A Company Admin without the duty decides none of them (BP-003, SOD_MATRIX section 25)."
   ],
   "deletion": [
     "No delete, archive or restore route for risks, parties or snapshots. Closed is the end state and is final (no reopen).",
@@ -304,7 +306,7 @@
     },
     {
       "case": "Scores changed while an acceptance is pending or in force",
-      "behaviour": "A pending Board acceptance is cancelled (request withdrawn); an acceptance in force is withdrawn when the residual rises above its band or above 15 without Board evidence. The UI confirms first and offers no Undo for that save."
+      "behaviour": "While an acceptance waits, the scores cannot change: the save is refused until it is decided or withdrawn. An acceptance in force is withdrawn when the residual rises above its band or above 15 without Board evidence; the UI confirms first and offers no Undo for that save."
     }
   ],
   "specific": [
@@ -314,7 +316,7 @@
     },
     {
       "q": "Who rates likelihood and impact (inherent and residual) and how is a score change saved?",
-      "a": "Company Admin, Owner and Risk Analyst. The six scores (inherent, current, residual likelihood and impact, 1 to 5) are set at creation and then changed only with an explicit Save scores (POST ws/risks/:id/scores), which saves them together, writes risk.scored and a history line, and makes the saver the last editor (so they cannot then approve, accept or close it). The toast offers Undo, which sends the previous scores with the expected current ones and is refused (409) if anyone changed them meanwhile (risk.scored.reverted). A save that would withdraw an acceptance or cancel a pending one is confirmed first and has no Undo. A legacy single-score route (POST ws/risks/:id/score) applies the same rules. Import updates can also change scores, after admin approval."
+      "a": "Company Admin, Owner and Risk Analyst. The six scores (inherent, current, residual likelihood and impact, 1 to 5) are set at creation and then changed only with an explicit Save scores (POST ws/risks/:id/scores), which saves them together, writes risk.scored and a history line, and makes the saver the last editor (so they cannot then approve, accept or close it). The toast offers Undo, which sends the previous scores with the expected current ones and is refused (409) if anyone changed them meanwhile (risk.scored.reverted). A save that would withdraw an acceptance is confirmed first and has no Undo; while an acceptance waits for a decision the scores cannot be saved. A legacy single-score route (POST ws/risks/:id/score) applies the same rules. Import updates can also change scores, after admin approval."
     },
     {
       "q": "Who sets the treatment option?",
@@ -322,7 +324,7 @@
     },
     {
       "q": "Who approves risk acceptance and at what risk level?",
-      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. \"Risk owner\" is an authority level, shown as \"Risk owner level (anyone with risk-owner authority except this risk's owner)\": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
+      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. \"Risk owner\" is an authority level, shown as \"Risk owner level (anyone with risk-owner authority except this risk's owner)\": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner, or a Risk Committee member whatever their role (on the Regulated plan only a Risk Committee member; never the recorder, owner, last editor or submitter), verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
     },
     {
       "q": "What are the risk appetite and the Board threshold?",
@@ -1087,9 +1089,10 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Phase 4d: an acceptance from the band of risk.fourEyesFrom; not the person who recorded it, the owner, an editor or the submitter; a reason of at least 10 characters. A High residual is a Risk Committee request: a Risk Committee member decides it whatever their role, and on the Regulated plan only they do.",
+        "admin": "Phase 4d: an acceptance from the band of risk.fourEyesFrom; not the person who recorded it, the owner, an editor or the submitter; a reason of at least 10 characters. A High residual is a Risk Committee request: a Risk Committee member decides it whatever their role, and on the Regulated plan only they do. When the company requires an Approved review, it is not approved while the review is not Approved (it may be rejected). The buttons follow the server's answer for the reader.",
         "owner": "As Company Admin.",
-        "analyst": "Only with the Risk Committee duty, for a High residual."
+        "analyst": "Only with the Risk Committee duty, for a High residual.",
+        "employee": "Only with the Risk Committee duty, for a High residual, in My Work: the request and the facts of that risk, never the module (owner decision of 2026-12-29). Never while the Internal Auditor duty is in force."
       },
       "sources": [
         {
@@ -1099,7 +1102,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "refuse([p!.recordedById, x.ownerId, x.lastEditedById, x.submittedById].includes(me.id) ? \"Segregation of duties: you recorded, own, edited or submitted this risk, so you cannot approve its acceptance.\" : null);",
+          "find": "const never = [p.recordedById, r.ownerId, r.lastEditedById, r.submittedById].includes(me.id) ? DECIDE_SOD[w]",
           "what": "segregation"
         },
         {
@@ -1135,7 +1138,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "kind: \"risk.board-evidence\", title:",
+          "find": "...ASKS.board, title:",
           "what": "verification request, forbid owner, last editor, submitter"
         },
         {
@@ -1161,13 +1164,14 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. A residual change before verification cancels it.",
-        "owner": "As Company Admin."
+        "admin": "Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. The risk's scores do not change while it waits. On the Regulated plan only a Risk Committee member.",
+        "owner": "As Company Admin.",
+        "employee": "Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29)."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "refuse(roleBlock(me.role, \"verifying Board evidence\", \"admin\", \"owner\"));",
+          "find": "board: { kind: \"risk.board-evidence\", approverRoles: [\"admin\", \"owner\"] }",
           "what": "verifier roles"
         },
         {
@@ -1184,7 +1188,7 @@
       "extra": true
     },
     {
-      "action": "Withdraw Board evidence",
+      "action": "Withdraw an acceptance that waits (Board evidence, second approval, concurrence)",
       "cells": {
         "super": "N",
         "support": "N",
@@ -1199,7 +1203,7 @@
       },
       "notes": {
         "admin": "Only the person who recorded it.",
-        "owner": "Only the person who recorded it (always an admin when recorded); possible here only if their role changed afterwards.",
+        "owner": "Only the person who recorded it.",
         "analyst": "As Owner."
       },
       "sources": [

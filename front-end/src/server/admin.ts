@@ -6,7 +6,7 @@ import { credentialVerdicts } from "@/lib/credentialStorage";
 import { approvalSeatRefusal } from "./seats";
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
-import { approvalBlock, companyBlock, elevationBlock, reasonBlock } from "@/lib/rules";
+import { approvalBlock, companyBlock, elevationBlock, OWNER_KEEPS_ADMIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/governance";
 import type { Ctx, Req, Res } from "./core";
@@ -289,6 +289,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
+    if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
+      return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4

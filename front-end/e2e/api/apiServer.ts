@@ -13,6 +13,7 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { approvePurpose } from "@/lib/privilegedRequests";
+import { COMPANY_HEADER } from "@/lib/companyHeader";
 
 export const PW = "Lantern-orbit-Quince-71";
 export interface Failure { method: string; path: string; status: number; error: string }
@@ -55,8 +56,8 @@ export class ApiServer {
     this.d = { auth: this.auth, store: this.store, dir: this.dir, plat, sup: new MemorySupport(this.store, this.dir, plat), ws: new MemoryWsStore(this.store), files: new MemoryFileStore(),
       site: { origin, rpId: host }, secret: "e2e-harness-secret-not-a-real-one-0123456789", now: () => Date.now(), mail: null, payments: null, cronSecret: null };
   }
-  async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}, extra: Record<string, string> = {}) {
-    const r: Req = { method, path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), query: queryOf(path), body, ip: "198.51.100.7", cookies: { ...extra, ...(cookie ? { [COOKIE]: cookie } : {}) },
+  async call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, headers: Record<string, string> = {}, extra: Record<string, string> = {}, company?: string | null) {
+    const r: Req = { method, ...(company === undefined ? {} : { company }), path: path.split("?")[0].split("/").filter(Boolean).map(decodeURIComponent), query: queryOf(path), body, ip: "198.51.100.7", cookies: { ...extra, ...(cookie ? { [COOKIE]: cookie } : {}) },
       headers: { origin: this.origin, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140", ...headers } };
     return handle(this.d, r);
   }
@@ -92,7 +93,8 @@ export class ApiServer {
       const raw = req.postData();
       if (raw) { try { const v = JSON.parse(raw); body = v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { body = {}; } }
       const h = await req.allHeaders();
-      const out = await this.call(req.method(), path, body, jar, { "content-type": h["content-type"] ?? "application/json", ...(h["x-time-zone"] ? { "x-time-zone": h["x-time-zone"] } : {}) }, path.startsWith("auth/sso/") ? others : {});
+      const out = await this.call(req.method(), path, body, jar, { "content-type": h["content-type"] ?? "application/json", ...(h["x-time-zone"] ? { "x-time-zone": h["x-time-zone"] } : {}), ...(h["x-record-version"] ? { "x-record-version": h["x-record-version"] } : {}) }, path.startsWith("auth/sso/") ? others : {},
+        h[COMPANY_HEADER.toLowerCase()] ?? null); // the company the page was loaded for, as the API route passes it on (pages/api/[...path].ts)
       for (const c of out.cookies ?? []) {
         const m = c.match(new RegExp(`^${COOKIE}=([^;]*)`)); if (m) { jar = m[1]; continue; }
         const o = c.match(/^([A-Za-z_]+)=([^;]*)/); if (o) { if (o[2] && !/Max-Age=0\b/.test(c)) others[o[1]] = o[2]; else delete others[o[1]]; }

@@ -78,13 +78,15 @@ When a company's contract ends: export offered for 30 days (data portability), t
 are deleted, except what the law requires Selvara to keep (billing). Deletion is confirmed to the customer in writing.
 
 Built (GAP-077, migration 0022, control ACC-15): two platform super admins close the company (four eyes); it is suspended at once and its
-admins and owners may read and export for 30 days (a cancellation in that time, also four eyes, restores it); then the daily purge job has
-the database delete the workspace records, files named in them, settings, memberships, invitations, requests and the company's audit chain,
-after a platform audit entry, keeping the company's code and name and its billing records. The written confirmation to the customer is
-still sent by a person. During the 30 days nothing outside the workspace serves the company's data any more: its vendor portal, public
-Trust Center, Trust Center documents for members outside administration, API keys and webhook deliveries are not available, and no new
-invoice or payment link is issued; invoices already issued are kept as billing records (`server/closing.ts`, `server/billing.ts`).
-Cancelling the closure gives all of it back.
+admins and owners may read and export for 30 days (a cancellation in that time, also four eyes, restores it); a company admin also decides a
+flagged export another person asked for, allow once or refuse, so that the data can leave; a block on exports with secret-looking values
+that was in force when the closure started stays in force, so an export it covers is refused at once; then the daily purge job has the
+database delete the workspace records, files named in them, settings, memberships, invitations, requests and the company's audit chain,
+after a platform audit entry, keeping the company's code and name and its billing records. The written confirmation to the customer is still
+sent by a person. During the 30 days nothing outside the workspace serves the company's data any more: its vendor portal, public Trust
+Center, Trust Center documents for members outside administration, API keys and webhook deliveries are not available, and no new invoice or
+payment link is issued; invoices already issued are kept as billing records (`server/closing.ts`, `server/billing.ts`). Cancelling the
+closure gives all of it back.
 
 A legal hold stops all of this (BP-010, migration 0047, controls GOV-04 and ACC-15). While any kind of the company's records is under a hold,
 the request to close and its approval are refused, and the database refuses the deletion on the day. During the 30 days a company admin may

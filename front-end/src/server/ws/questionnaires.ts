@@ -33,14 +33,14 @@
 import { createHash } from "node:crypto";
 import { answerShown, answerBlock, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsOf, questionsPlan, withQuestions,
   type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
-import { answerVerifyBlock, answerVisibilityBlock, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock, recordTitleBlock } from "@/lib/rulesWs";
+import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVerifyBlock, answerVisibilityBlock, assigneesStale, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
 import type { Deps } from "../types";
 import { approvalsView, approversAmong, noApproverText, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
-import { WsRefused, type Actor, type Rec, type WsTx } from "./store";
+import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 import type { VendorQuestionnaire } from "./vendors";
@@ -352,17 +352,21 @@ export function questionnaireRoutes(h: WsHelpers) {
       return ok({ id, name: f.name });
     });
   });
-  /** Phase 4f: an admin or owner gives a questionnaire to members (replacing the list); each must be an active member who works on questionnaires. */
+  /** Phase 4f: an admin or owner gives a questionnaire to members (replacing the list). Each must be an active member who works on
+   *  questionnaires, or already be on the list: someone who cannot work on them now stays until they are taken off. `was`: the member ids the
+   *  person started from; when the list is no longer that one the change is refused. */
   const assign = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireAssignBlock(c.actor.role));
-    const ids = [...new Set((Array.isArray(r.body.ids) ? r.body.ids : []).slice(0, 50).map((x) => str(x, 64)).filter(Boolean))];
+    const ids = [...new Set((Array.isArray(r.body.ids) ? r.body.ids : []).map((x) => str(x, 64)).filter(Boolean))]; if (ids.length > QUESTIONNAIRE_ASSIGNEES_MAX) invalid(ASSIGNEES_TOO_MANY);
     const members = await membersOf(d, c.actor); // before the unit of work (connGuard.ts)
-    const people = ids.map((id) => members.find((m) => m.id === id) ?? invalid("Choose active members of this company."));
-    if (people.some((m) => questionnaireWorkBlock(m.role))) invalid("Only admins, owners and members work on questionnaires.");
     return tx(d, c, async (t) => {
       const rec = await load(t, str(r.path[2], 20)); const q = rec.data;
       if (q.status === "Complete") invalid("This questionnaire has already been sent.");
-      q.assignees = people.map((m) => ({ id: m.id, name: m.name }));
+      if (assigneesStale(q.assignees, r.body.was)) throw new WsConflict(STALE_COPY);
+      q.assignees = ids.map((id) => {
+        const m = members.find((x) => x.id === id); if (m && !questionnaireWorkBlock(m.role)) return { id: m.id, name: m.name };
+        return q.assignees?.find((x) => x.id === id) ?? invalid(m ? "Only admins, owners and members work on questionnaires." : "Choose active members of this company.");
+      });
       await t.update("questionnaire", rec.id, q, rec.version);
       await t.audit("questionnaire.assigned", `${q.name} (${q.qid}) to ${q.assignees.length ? q.assignees.map((x) => x.name).join(", ") : "nobody"}`, "Vendor");
       return ok({ qid: q.qid, assignees: q.assignees.map((x) => x.name) });

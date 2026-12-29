@@ -47,6 +47,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementTestBlock, pickSample, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
+import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
@@ -67,6 +68,7 @@ import { verifyHere } from "../checkpoint";
 import { csvCell } from "@/lib/format";
 import { STEP_UP_AUDITLOG } from "@/lib/exportDatasets";
 import { exportGate } from "./exportSettings";
+import { packCheck, packDone } from "./packs";
 
 export const AUDIT_STAGES = ["Planned", "Fieldwork", "Reporting", "Complete"] as const;
 export const AUDIT_FWS = ["ISO 27001", "SOC 2", "GDPR", "PCI DSS", "NIST CSF", "-"] as const;
@@ -611,20 +613,33 @@ export function auditRoutes(h: WsHelpers) {
     return { id };
   });
   /** The engagement report (draft), for management and the engagement's lead auditor while access is live (owner decision 2026-12-06: the
-   *  report stays with the lead; another assigned auditor is refused and told so; anyone else gets "not found"). */
-  const report = wsRoute(h, "audits", async (d, r, c) => tx(d, c, async (t) => {
-    const rec = await load(t, r.path[2]); const a = rec.data;
-    if (c.actor.role === "auditor" ? !liveFor(a, c.actor.id, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
-    if (c.actor.role === "auditor" && a.access.auditorId !== c.actor.id) refuse(leadOnlyBlock("report", a.access.auditor ?? ""));
-    const lines = [`${a.name} (DRAFT REPORT)`, `Framework: ${a.fw}. Auditor: ${a.auditor}${a.access.auditor ? ` (${a.access.auditor})` : ""}. Stage: ${a.stage}.`, `Scope: ${a.scope}`, "",
-      "Requests (PBC)", ...a.pbc.map((p) => `  ${p.id} ${p.item} — ${p.owner}, ${p.status}`), "", "Information requests", ...a.irs.map((x) => `  ${x.id} ${x.item} — ${x.status}${x.response ? `: ${x.response}` : ""}`),
-      "", "Findings", ...a.findings.filter((f) => f.status !== "Draft").map((f) => `  ${f.id} [${f.sev}] ${f.title} — ${f.status}${f.issue ? `, issue ${f.issue}` : ""}${f.rec ? `. Recommendation: ${f.rec}` : ""}`),
-      "", `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
-    const head = await t.auditHead(); // GAP-069: the company log's head when the report was made, to check the log against later
-    lines.push(`Company audit log chain head: entry ${head.n}, SHA-256 ${head.hash}, recorded ${head.at}. Keep it: an admin can check the log still contains it (Audit log, Chain integrity).`);
-    await t.audit("audit.report.generated", `${a.id} ${a.name}; chain head ${head.n}`, "Audit");
-    return ok({ fileName: `${a.id}-report.txt`, content: lines.join("\n") + "\n" });
-  }));
+   *  report stays with the lead; another assigned auditor is refused and told so; anyone else gets "not found"). It passes the checks of an
+   *  export of Audits (packs.ts). The lead has that permission for it on both plans, until the company takes External Auditor off who may export
+   *  Audits (DECISIONS.md, 26; lib/exportPolicy.ts leadMayReport). */
+  const report = wsRoute(h, "audits", async (d, r, c) => {
+    const lead = c.actor.role === "auditor";
+    const open = async (t: WsTx) => {
+      const { data: a } = await load(t, r.path[2]);
+      if (lead ? !liveFor(a, c.actor.id, isoDayOf(t.now), t.now) : !!manageBlock(c.actor.role)) missing("Audit");
+      if (lead && a.access.auditorId !== c.actor.id) refuse(leadOnlyBlock("report", a.access.auditor ?? ""));
+      return a;
+    };
+    const { id } = await tx(d, c, open); // whether it is theirs at all, before what they may export
+    const pass = await packCheck(d, r, c, ENGAGEMENT_REPORT, { lead }); if ("refused" in pass) return pass.refused;
+    const { a, head, file } = await tx(d, c, async (t) => {
+      const a = await open(t); const { cell, ...p } = packText();
+      const lines = [`${cell(a.id, "Name", a.name)} (DRAFT REPORT)`, `Framework: ${cell(a.id, "Framework", a.fw)}. Auditor: ${cell(a.id, "Auditor", a.auditor)}${a.access.auditor ? ` (${cell(a.id, "Lead auditor", a.access.auditor)})` : ""}. Stage: ${a.stage}.`, `Scope: ${cell(a.id, "Scope", a.scope)}`, "",
+        "Requests (PBC)", ...a.pbc.map((x) => `  ${x.id} ${cell(x.id, "Request", x.item)} — ${cell(x.id, "Owner", x.owner)}, ${x.status}`), "",
+        "Information requests", ...a.irs.map((x) => `  ${x.id} ${cell(x.id, "Information request", x.item)} — ${x.status}${x.response ? `: ${cell(x.id, "Response", x.response)}` : ""}`),
+        "", "Findings", ...a.findings.filter((f) => f.status !== "Draft").map((f) => `  ${f.id} [${f.sev}] ${cell(f.id, "Finding", f.title)} — ${f.status}${f.issue ? `, issue ${f.issue}` : ""}${f.rec ? `. Recommendation: ${cell(f.id, "Recommendation", f.rec)}` : ""}`),
+        "", `Generated ${new Date(t.now).toISOString().slice(0, 16).replace("T", " ")} UTC by ${c.actor.name}. Draft only: requires review by qualified personnel before use.`];
+      const head = await t.auditHead(); // GAP-069: the company log's head when the report was made, to check the log against later
+      lines.push(`Company audit log chain head: entry ${head.n}, SHA-256 ${head.hash}, recorded ${head.at}. Keep it: an admin can check the log still contains it (Audit log, Chain integrity).`);
+      return { a, head, file: p.file(`${a.id}-report.txt`, lines.join("\n") + "\n") };
+    });
+    return packDone(d, r, c, ENGAGEMENT_REPORT, pass, { rows: file.rows, body: { fileName: file.fileName, content: file.content }, rest: file.rest, filter: { q: id } },
+      (t, about, cat) => t.audit("audit.report.generated", `${a.id} ${a.name}; chain head ${head.n}; ${about}`, cat ?? "Audit"));
+  });
   /** A risk register snapshot management shared with this engagement (GAP-021), for its assigned auditors (the lead and the others) while
    *  access is live and, as in Risk, for Company Admins only among management (GAP-022: an Owner reads neither the stored content nor the
    *  taker's id here). */
@@ -687,7 +702,7 @@ export function auditRoutes(h: WsHelpers) {
     });
   });
 
-  /* ----- the company audit log (company admins) ----- */
+  /* ----- the company audit log (company admins; an Internal Auditor reads its entries) ----- */
   const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     // WS3: the log's own exports (with their chain heads) pass the company's export permission for the audit log and a fresh step-up
@@ -697,14 +712,18 @@ export function auditRoutes(h: WsHelpers) {
   /** WS1: `name` turns the delegator's user id (on_behalf_of) into their name for the screen ("X on behalf of Y"); never an id. */
   const shape = (e: CompanyAuditEntry, name?: (id: string) => string) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
     ...(e.v ? { v: e.v } : {}), ...(e.piiHash ? { piiHash: e.piiHash } : {}), ...(e.redacted ? { redacted: true } : {}), ...(e.onBehalfOf && name ? { onBehalfOf: name(e.onBehalfOf) } : {}) });
+  /** Company admins, and the holder of the Internal Auditor duty in force (SOD_MATRIX section 25): the entries only, the reasons for
+   *  suspensions withheld as for any reader who is not an admin; never the packages, the RoPA register or its requests. */
   const logData = wsRoute(h, "auditlog", async (d, _r, c) => {
-    refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
+    const admin = c.actor.role === "admin"; if (!admin && !c.actor.duties?.includes("internal_auditor")) refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     // the company's people by id (every status: an entry made by delegation names its delegator), read before the unit of work (connGuard.ts)
     const names = new Map((await d.dir.members(c.actor.tenantId, c.actor.id)).map((m) => [m.userId, m.person]));
     return tx(d, c, async (t) => {
       const page = await t.auditPage(null, 500);
+      const log = { entries: page.map((e) => shape(admin ? e : withoutSuspensionReason(e), (id) => names.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null };
+      if (!admin) return ok(log);
       return ok({
-        entries: page.map((e) => shape(e, (id) => names.get(id) ?? "Former member")), verification: (await t.get<{ at: string; by: string; firstBad: number | null; entries: number }>("audit-verify", "last"))?.data ?? null,
+        ...log,
         packages: (await t.list<{ id: string; at: string; by: string; entries: number; sha: string }>("audit-package")).map((x) => x.data).reverse(),
         // GAP-072: the RoPA register's requests (ropa.ts), so an approver arriving from My Work sees them on any Audit Logs view
         ropaApprovals: await approvalsView(t, ROPA_KINDS, names),

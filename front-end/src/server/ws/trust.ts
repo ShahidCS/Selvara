@@ -38,7 +38,7 @@
      current viewers must accept again. Those who must are emailed when it takes effect (settleNda). An approved version that has not started
      yet is withdrawn by one admin or owner with a reason (the wording in force stays); a request that would replace it says so. */
 import { createHash, createHmac } from "node:crypto";
-import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock } from "@/lib/rulesWs";
+import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock, vendorGateStands } from "@/lib/rulesWs";
 import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, NOT_GIVEN, privacyHref, privacyLink, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
 import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
@@ -268,7 +268,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null) {
   const cur = ndaCurrent(s, t.now); const ndaIn = ndaOk(mine?.person, cur, t.now); // phase 3c: of the version in force, not lapsed
   const view: PageView = { chatbot: s.chatbot };
   if (sec.faq) view.faq = await publicAnswers(t, s);
-  if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && v.gate === "Approved").map((v) => ({ name: v.name, purpose: v.cat }));
+  if (sec.subprocessors) view.subprocessors = (await t.list<Vendor>("vendor")).map((x) => x.data).filter((v) => v.data && vendorGateStands(v)).map((v) => ({ name: v.name, purpose: v.cat }));
   if (sec.updates) view.updates = docs.filter((r) => r.access === "Public").sort((x, y) => y.at.localeCompare(x.at)).slice(0, 5).map((r) => ({ at: r.at, title: `${r.name} published` }));
   if (sec.controls) {
     const byDomain = new Map<string, { n: number; pass: number }>();

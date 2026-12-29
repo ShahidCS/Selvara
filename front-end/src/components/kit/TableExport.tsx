@@ -9,7 +9,10 @@ import { apiMessage } from "@/components/kit/serverRequests";
 import { askStepUp } from "@/components/kit/StepUpPrompt";
 import { useLayer, LayerFoot, type LayerApi } from "@/hooks/useLayer";
 import { useApp } from "@/lib/store";
-import { EXPORT_TOO_LARGE } from "@/lib/exportPolicy";
+import { EXPORT_TOO_LARGE, STEP_UP_REQUIRED, exportPurpose } from "@/lib/exportPolicy";
+import { DOCUMENT_PACKS, type DocumentAction, type ReportPack } from "@/lib/reportPacks";
+import { downloadText } from "@/lib/format";
+import { safeFileName } from "@/lib/security";
 import { EXPORT_FLAGGED } from "@/lib/exportFlags";
 import { Chip } from "@/components/ui";
 import { ApiError } from "@/services/http";
@@ -40,6 +43,30 @@ export function useTableExport(dataset: string, opts: { extra?: () => Record<str
       }
     },
   };
+}
+
+/** A report's download or schedule (lib/reportPacks.ts): asks the person to confirm when the server wants it, then tries once more with the
+ *  token; a refusal for secret-looking values is explained in the same dialog as a table's. Null: cancelled or explained; any other refusal is
+ *  thrown for the caller to show with its reason. */
+export async function runPack<T>(L: LayerApi, pack: ReportPack, act: (token?: string) => Promise<T>): Promise<T | null> {
+  try {
+    try { return await act(); }
+    catch (e) {
+      if (!(e instanceof ApiError && e.code === STEP_UP_REQUIRED)) throw e;
+      const token = await askStepUp(L, exportPurpose(pack.id)); return token ? await act(token) : null;
+    }
+  } catch (e) {
+    if (e instanceof ApiError && e.code === EXPORT_FLAGGED) { showExportOutcome(L, "flagged", e.message); return null; }
+    throw e;
+  }
+}
+
+/** Saves a document of Controls or Frameworks (lib/reportPacks.ts DOCUMENT_PACKS): the confirmation and the refusals as `runPack`, then the file. */
+export async function saveDocument(L: LayerApi, action: DocumentAction, make: (token?: string) => Promise<{ fileName: string; type: string; content: string }>, done: string): Promise<void> {
+  try {
+    const f = await runPack(L, DOCUMENT_PACKS[action], make); if (!f) return;
+    const ok = downloadText(safeFileName(f.fileName, "export.txt"), f.content, f.type); L.toast(ok ? done : "Download not available in this view", ok);
+  } catch (e) { L.toast(apiMessage(e, "The export could not be made. Try again."), false); }
 }
 
 /** What the person must read after a refused export, in a dialog that stays until closed: it held secret-looking values (sent to a company

@@ -61,7 +61,7 @@ export function SecuritySection() {
   const w = getWelcome();
   const others = view.sessions.filter((x) => !x.current).length;
   const out = async () => { try { const n = await signOutOthers(); L.toast(n ? `${n} other session${n === 1 ? "" : "s"} signed out` : "No other sessions"); } catch (e) { L.toast(msg(e, "Could not sign out other sessions"), false); } };
-  const codes = () => L.openModal("New recovery codes", (close) => <CodesFlow close={close} />);
+  const codes = () => L.openModal("New recovery codes", (close) => <CodesFlow close={close} sso={view.sso} />);
   return (
     <>
       {view.demo ? (
@@ -207,13 +207,14 @@ function ChangePassword() {
   );
 }
 
-/** Confirm the password (unless confirmed in the last 5 minutes), then show new codes once. Codes live only in this component's state. */
-function CodesFlow({ close }: { close: () => void }) {
+/** Confirm the password (unless confirmed in the last 5 minutes), then show new codes once. Codes live only in this component's state.
+ *  `sso.ownPassword`: the server asks for the password with a second step instead ("Confirm it's you" opens over this dialog). */
+function CodesFlow({ close, sso }: { close: () => void; sso?: auth.AccountView["sso"] }) {
   const L = useLayer();
-  const [ok, setOk] = useState(hasRecentAuth()); const [pw, setPw] = useState(""); const [err, setErr] = useState("");
+  const [ok, setOk] = useState(hasRecentAuth() || !!sso?.ownPassword); const [pw, setPw] = useState(""); const [err, setErr] = useState("");
   const [list, setList] = useState<string[] | null>(null); const [saved, setSaved] = useState(false);
   const confirm = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.reauthenticate(pw); setPw(""); setOk(true); } catch (x) { setErr(msg(x, "Could not confirm your password.")); } };
-  const gen = async () => { try { setList(await auth.regenerateRecoveryCodes()); } catch (x) { setErr(msg(x, "Could not generate codes.")); setOk(false); } };
+  const gen = async () => { try { setList(await auth.regenerateRecoveryCodes()); } catch (x) { setErr(msg(x, "Could not generate codes.")); if (!sso?.ownPassword) setOk(false); } };
   if (!ok) return (
     <form onSubmit={confirm} noValidate>
       <p style={{ margin: "0 0 10px", fontSize: "var(--type-body-sm-size)" }}>Confirm your password to continue. It stays confirmed for {REAUTH_MS / 60_000} minutes.</p>
@@ -244,7 +245,7 @@ function Passkeys({ view }: { view: auth.AccountView }) {
   const L = useLayer();
   const needsApp = !view.passkeyRequired && !view.authenticators.length;
   const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" sso={view.sso} run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
-  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
+  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" sso={view.sso} danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk" data-tour="account-passkeys"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--type-body-sm-size)" }}>
@@ -336,9 +337,10 @@ function RemoveAppFlow({ close, app }: { close: () => void; app: { id: string; l
   );
 }
 
-/** Confirm the password (unless confirmed in the last 5 minutes), then run a sensitive change. */
+/** Confirm the password (unless confirmed in the last 5 minutes), then run a sensitive change. `sso.ownPassword`: the server asks for the
+ *  password with a second step instead ("Confirm it's you" opens over this dialog). */
 function ConfirmThen({ close, label, run, danger, sso }: { close: () => void; label: string; run: () => Promise<void>; danger?: boolean; /** BP-029: a single sign-on in the last 5 minutes counts as the confirmation */ sso?: auth.AccountView["sso"] }) {
-  const [ok, setOk] = useState(hasRecentAuth() || !!sso?.fresh); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [ok, setOk] = useState(hasRecentAuth() || !!sso?.fresh || !!sso?.ownPassword); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const confirm = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.reauthenticate(pw); setPw(""); setOk(true); } catch (x) { setErr(msg(x, "Could not confirm your password.")); } };
   const go = async () => { setBusy(true); setErr(""); try { await run(); close(); } catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out." : msg(x, "Could not complete the change.")); if (sso && /^Confirm your password/.test(msg(x, ""))) setOk(false); } setBusy(false); };
   if (!ok) return (

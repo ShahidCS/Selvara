@@ -2,6 +2,7 @@
  * Authority actions (submit / approve / accept) are gated by riskCanEdit / riskCanApprove exactly as in the source; the services re-check
  * the role, but the real API must enforce it and must also enforce segregation of duties (see docs/guides/checklist/risk.md). */
 import { useState } from "react";
+import { useHeldVersion } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
 import { Chip, Icon, StatusChip, Stepper, Empty, When, RecordStamps, Select, IconAction } from "@/components/ui";
@@ -12,7 +13,7 @@ import { useLayer } from "@/components/shell/LayerProvider";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import {
-  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskCanApprove, riskCanEdit, riskCtrl, riskCtrlArchived, riskFindR, riskMapped, riskOpen, riskPriority,
+  ACCEPT_AUTH, Ib, Lb, RISK_PARTIES, RISK_SCORE_FIELDS, expiresSoon, isoInDays, rband, riskAcceptState, riskAcceptWaits, riskCanApprove, riskCanEdit, riskCtrl, riskCtrlArchived, riskFindR, riskMapped, riskOpen, riskPriority,
   riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
 import { askReason } from "@/components/kit/ReasonDialog";
@@ -46,7 +47,7 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
     const res = await svc.acceptRisk(id, { why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
     if (!res.ok) { setErr(res.msg || ""); return; }
     setErr("");
-    L.toast(res.pending ? "Board evidence recorded. Awaiting evidence verification by a second person (" + res.approvalId + ")." : "Risk " + id + " accepted"); onDone();
+    L.toast(res.pending ? (board ? "Board evidence recorded. Awaiting evidence verification by a second person (" : "Acceptance recorded. Awaiting a second person's decision (") + res.approvalId + ")." : "Risk " + id + " accepted"); onDone();
   });
   const off = !!block;
   return (
@@ -81,100 +82,81 @@ function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAu
   );
 }
 
+/** The two decision buttons, their reasons for being off, and Withdraw for the person who recorded the acceptance. What may be done comes from
+ *  the service (in production: the server's answer for this person). */
+function DecideAcceptance({ r, field, approve, reject, onDecide }: { r: any; field: string; approve: string; reject: string; onDecide: (d: "approve" | "reject", reason: string) => Promise<svc.Res & { done: string }> }) {
+  const L = useLayer(); const [reason, setReason] = useState("");
+  const why = svc.acceptanceBlocks(r); const mine = isMe(r.pendingAcceptance.recordedBy);
+  const fail = (res: svc.Res) => L.toast(res.msg || "Something went wrong. Please try again.", false);
+  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
+    const res = await onDecide(d, reason); if (!res.ok) { fail(res); return; }
+    L.toast(res.done); setReason(""); bumpData();
+  });
+  const withdraw = () => attemptR(L, async () => {
+    const res = await svc.withdrawBoardEvidence(r.id); if (!res.ok) { fail(res); return; }
+    L.toast(r.pendingAcceptance?.board ? "Board evidence withdrawn" : "Acceptance withdrawn"); bumpData();
+  });
+  const off = !!why.approve && !!why.reject; const texts = [...new Set([why.approve, why.reject].filter(Boolean))];
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id={field} maxLength={300} disabled={off} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+        <button className="btn btn-primary btn-decide sm" disabled={!!why.approve} title={why.approve || undefined} onClick={() => decide("approve")}>{approve}</button>
+        <button className="btn btn-secondary sm" disabled={!!why.reject} title={why.reject || undefined} onClick={() => decide("reject")}>{reject}</button>
+        {mine ? <button className="btn btn-ghost sm" onClick={withdraw}>Withdraw</button> : null}
+      </div>
+      {texts.map((t) => <div key={t} style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{t}</div>)}
+    </>
+  );
+}
+
 /** Governance (0035): an acceptance the risk's owner recorded, waiting for a second-line person to concur. The server checks every rule. */
 function ConcurBox({ r }: { r: any }) {
-  const L = useLayer(); const role = useApp((x) => x.role);
-  const [reason, setReason] = useState("");
   const p = r.pendingAcceptance;
-  const block = sodReason("you recorded, own or edited this risk, so you cannot concur with its acceptance", p.recordedBy, r.owner, r.lastEditedBy, r.submittedBy)
-    || (hasRole(role, "admin", "analyst") ? null : "A Company Admin or Risk Analyst concurs.");
-  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
-    const res = await svc.decideConcurrence(r.id, d, reason);
-    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
-    L.toast(d === "approve" ? "You concurred. Risk " + r.id + " accepted." : "You did not concur. The acceptance did not take effect."); setReason(""); bumpData();
-  });
+  const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideConcurrence(r.id, d, reason)), done: d === "approve" ? "You concurred. Risk " + r.id + " accepted." : "You did not concur. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">Awaiting second-line concurrence</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">Accepted by its owner, {p.by}</div>
       <div>Rationale: {p.note}</div>
-      <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a Company Admin or Risk Analyst who did not own, edit or submit it concurs. It is not effective until then.</div>
-      {hasRole(role, "admin", "analyst") ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-cc-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-          <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Concur</button>
-          <button className="btn btn-secondary sm" disabled={!!block} title={block || undefined} onClick={() => decide("reject")}>Do not concur</button>
-        </div>
-      ) : null}
-      {block ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{block}</div> : null}
+      <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company lets the risk owner record its acceptance when a second-line person who did not own, edit or submit it concurs. It is not effective until then.</div>
+      <DecideAcceptance r={r} field="rk-cc-reason" approve="Concur" reject="Do not concur" onDecide={decide} />
     </div>
   );
 }
 
+/** The decision on a waiting acceptance. A reason typed for one request belongs to it: the box starts again for another risk or request. */
 function VerifyBox({ r }: { r: any }) {
-  return r.pendingAcceptance?.second ? <SecondBox r={r} /> : r.pendingAcceptance?.ownerAccepted === "concurrence" ? <ConcurBox r={r} /> : <BoardVerifyBox r={r} />;
+  const p = r.pendingAcceptance; const Box = p.second ? SecondBox : p.ownerAccepted === "concurrence" ? ConcurBox : BoardVerifyBox;
+  return <Box key={`${r.id}:${p.approvalId}`} r={r} />;
 }
 
 /** Phase 4d: an acceptance waiting for a second person (a Risk Committee member for a High residual). */
 function SecondBox({ r }: { r: any }) {
-  const L = useLayer(); const role = useApp((x) => x.role);
-  const [reason, setReason] = useState("");
   const p = r.pendingAcceptance; const committee = p.second === "committee";
-  const block = sodReason("you recorded, own, edited or submitted this risk, so you cannot approve its acceptance", p.recordedBy, r.owner, r.lastEditedBy, r.submittedBy)
-    || (hasRole(role, "admin", "owner") ? null : "A Company Admin or Process Owner approves it (a Risk Committee member, whatever their role, for a High residual).");
-  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
-    const res = await svc.decideSecondApproval(r.id, d, reason);
-    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
-    L.toast(d === "approve" ? "Approved. Risk " + r.id + " accepted." : "Not approved. The acceptance did not take effect."); setReason(""); bumpData();
-  });
+  const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideSecondApproval(r.id, d, reason)), done: d === "approve" ? "Approved. Risk " + r.id + " accepted." : "Not approved. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">{committee ? "Awaiting the Risk Committee" : "Awaiting a second approval"}</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">Accepted by {p.by}</div>
       <div>Rationale: {p.note}</div>
       <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Valid until {p.until} · request {p.approvalId}. Your company asks a second person who did not own, edit, submit or record the risk to approve acceptances from this residual band{committee ? "; a High residual goes to the Risk Committee (on the Regulated plan, only its members decide)" : ""}. It is not effective until then.</div>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-        <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-sa-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-        <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Approve</button>
-        <button className="btn btn-secondary sm" disabled={!!block} title={block || undefined} onClick={() => decide("reject")}>Do not approve</button>
-      </div>
-      {block ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{block}</div> : null}
+      <DecideAcceptance r={r} field="rk-sa-reason" approve="Approve" reject="Do not approve" onDecide={decide} />
     </div>
   );
 }
 
 function BoardVerifyBox({ r }: { r: any }) {
-  const L = useLayer(); const role = useApp((x) => x.role);
-  const [reason, setReason] = useState("");
   const p = r.pendingAcceptance; const ev = p.board;
-  const block = svc.boardVerifyBlock(r) || sodReason("you recorded, own or last edited this risk, so you cannot verify its Board evidence", p.recordedBy, r.owner, r.lastEditedBy);
-  const mine = isMe(p.recordedBy);
-  const decide = (d: "approve" | "reject") => attemptR(L, async () => {
-    const res = await svc.decideBoardEvidence(r.id, d, reason);
-    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
-    L.toast(d === "approve" ? "Evidence verified. Risk " + r.id + " accepted." : "Evidence rejected. The acceptance did not take effect."); setReason(""); bumpData();
-  });
-  const withdraw = () => attemptR(L, async () => {
-    const res = await svc.withdrawBoardEvidence(r.id);
-    if (!res.ok) { L.toast(res.msg || "Something went wrong. Please try again.", false); return; }
-    L.toast("Board evidence withdrawn"); bumpData();
-  });
+  const decide = async (d: "approve" | "reject", reason: string) => ({ ...(await svc.decideBoardEvidence(r.id, d, reason)), done: d === "approve" ? "Evidence verified. Risk " + r.id + " accepted." : "Evidence rejected. The acceptance did not take effect." });
   return (
     <div style={{ background: "var(--warn-bg)", borderRadius: 12, padding: 12, fontSize: "var(--type-body-sm-size)", display: "flex", flexDirection: "column", gap: 6 }}>
-      <div><Chip cls="warn" icon="clock">Awaiting evidence verification</Chip></div>
+      <div><Chip cls="warn" icon="clock">{riskAcceptWaits(p)}</Chip></div>
       <div className="strong">{ev.body} decision {ev.ref} · {ev.date}</div>
       <div>Minutes: {ev.minutes}</div>
       <div>Reason: {p.note}</div>
       <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Recorded by {p.recordedBy} · valid until {p.until} · request {p.approvalId}. The acceptance is not effective until a second person verifies the evidence.</div>
-      {mine || hasRole(role, "admin", "owner") ? (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <label className="field" style={{ flex: "1 1 220px", margin: 0 }}><span className="flab">Reason (at least 10 characters)</span><input className="input" id="rk-bd-reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-          <button className="btn btn-primary btn-decide sm" disabled={!!block} title={block || undefined} onClick={() => decide("approve")}>Verify evidence</button>
-          <button className="btn btn-secondary sm" disabled={!!block} title={block || undefined} onClick={() => decide("reject")}>Reject evidence</button>
-          {mine ? <button className="btn btn-ghost sm" onClick={withdraw}>Withdraw</button> : null}
-        </div>
-      ) : null}
-      {block ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{block}</div> : null}
+      <DecideAcceptance r={r} field="rk-bd-reason" approve="Verify evidence" reject="Reject evidence" onDecide={decide} />
     </div>
   );
 }
@@ -208,13 +190,18 @@ export default function RiskDetail({ id }: { id: string }) {
   const role = useApp((s) => s.role);
   const openCtrl = useOpenControl();
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
+  // what is chosen or typed for one risk is not carried to the next one opened
+  const [forId, setForId] = useState(id); if (forId !== id) { setForId(id); setMapSel(""); setRevNote(""); setCloseWhy(""); }
   const r = riskFindR(id);
   /* the score draft belongs to one risk: opening another risk starts clean */
-  const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores> }>({ id, s: {} });
+  const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores>; from?: RiskScores; version?: number | null }>({ id, s: {} });
   const saved = r ? riskScoresOf(r) : null;
   const next: RiskScores | null = saved ? { ...saved, ...(draft.id === id ? draft.s : {}) } : null;
   const dirty = !!saved && !!next && RISK_SCORE_FIELDS.some((f) => next[f as keyof RiskScores] !== saved[f as keyof RiskScores]);
   useUnsavedGuard(dirty, L);
+  // a score chosen here that somebody else changed meanwhile: saving is refused as a stale copy (hooks/useRecordField.ts)
+  const behind = !!saved && draft.id === id && !!draft.from && (Object.keys(draft.s) as (keyof RiskScores)[]).some((f) => draft.from![f] !== saved[f] && draft.s[f] !== saved[f]);
+  useHeldVersion(r, behind, draft.version ?? null);
   const closePanel = () => setModState<string | null>(K_SEL, null);
   if (!r) {
     return <section className="card"><div className="c-body" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
@@ -242,7 +229,7 @@ export default function RiskDetail({ id }: { id: string }) {
     ok(res); bumpData();
   });
   const sv = saved as RiskScores, nx = next as RiskScores;
-  const setScore = (f: string, v: number) => setDraft((d) => ({ id, s: { ...(d.id === id ? d.s : {}), [f]: v } }));
+  const setScore = (f: string, v: number) => setDraft((d) => { const own = d.id === id && d.from ? d : { s: {}, from: sv, version: typeof r._v === "number" ? r._v : null }; return { ...own, id, s: { ...own.s, [f]: v } }; });
   const discard = () => setDraft({ id, s: {} });
   const effect = riskScoreEffect(r, nx);
   const lockNote = isMe(r.lastEditedBy) ? null : "Saving makes you this risk's last editor, so a different person must then approve it, record its acceptance and close it.";
@@ -262,17 +249,16 @@ export default function RiskDetail({ id }: { id: string }) {
   };
   const saveScores = () => {
     const changes = scoreChanges(sv, nx);
-    if (effect.withdraws || effect.cancelsPending) {
-      askReason(L, { title: `Save scores and ${effect.withdraws ? "withdraw the acceptance" : "cancel the pending acceptance"}?`, label: "", danger: true, focusCancel: true,
-        confirm: effect.withdraws ? "Save and withdraw acceptance" : "Save and cancel acceptance",
+    if (effect.withdraws) {
+      askReason(L, { title: "Save scores and withdraw the acceptance?", label: "", danger: true, focusCancel: true,
+        confirm: "Save and withdraw acceptance",
         intro: <>
           <ul style={{ margin: "0 0 8px", paddingLeft: 18 }}>{changes.map((c) => <li key={c}>{c}</li>)}</ul>
-          {effect.withdraws ? <p style={{ margin: "0 0 8px" }}>The acceptance recorded by {r.acceptance?.by} is withdrawn because the {effect.withdraws}. The risk becomes Open again and a new acceptance has to be recorded.</p> : null}
-          {effect.cancelsPending ? <p style={{ margin: "0 0 8px" }}>The acceptance waiting for Board evidence verification is cancelled, and its request is withdrawn.</p> : null}
+          <p style={{ margin: "0 0 8px" }}>The acceptance recorded by {r.acceptance?.by} is withdrawn because the {effect.withdraws}. The risk becomes Open again and a new acceptance has to be recorded.</p>
           {lockNote ? <p style={{ margin: "0 0 8px" }}>{lockNote}</p> : null}
           <p style={{ margin: 0 }}><strong>This cannot be undone.</strong></p>
         </>,
-        run: async () => { const res = await sendScores(); return "Scores saved for " + r.id + (effect.withdraws ? ". The acceptance was withdrawn and the risk is Open again." : ". The pending acceptance was cancelled.") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""); } });
+        run: async () => { const res = await sendScores(); return "Scores saved for " + r.id + ". The acceptance was withdrawn and the risk is Open again." + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""); } });
       return;
     }
     attemptR(L, async () => {
@@ -298,6 +284,8 @@ export default function RiskDetail({ id }: { id: string }) {
   const ownerBlock = svc.ownerChangeBlock(r);
   /* BP-024: refused while the review or an acceptance waits for a decision (the button says why) */
   const contentBlock = riskContentBlock(r);
+  /* while an acceptance waits for a decision, nothing it is decided on changes (the service refuses it; the buttons say why) */
+  const waits = svc.acceptPendingBlock(r); const canChange = canEdit && !waits;
   const editContent = () => L.openModal("Edit risk", (close) => <EditRiskForm risk={r} close={close} />);
   const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
@@ -347,7 +335,7 @@ export default function RiskDetail({ id }: { id: string }) {
   else if (r.status === "Expired" && (r.review === "Draft" || r.review === "Changes requested")) {
     wf = <p className="field help" style={{ margin: 0 }}>{RISK_EXPIRED_SUBMIT}</p>; // GAP-033
   } else if (r.review === "Draft" || r.review === "Changes requested") {
-    wf = canEdit ? <button className="btn btn-primary sm" onClick={submit}>Submit for approval</button> : <p className="field help" style={{ margin: 0 }}>Read-only: your role cannot submit risks for approval.</p>;
+    wf = canEdit ? <button className="btn btn-primary sm" disabled={!!waits} title={waits ?? undefined} onClick={submit}>Submit for approval</button> : <p className="field help" style={{ margin: 0 }}>Read-only: your role cannot submit risks for approval.</p>;
   } else if (r.review === "Submitted") {
     wf = canApprove ? (
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", background: "var(--surface-2)", borderRadius: 12, padding: 12 }}>
@@ -365,13 +353,13 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{r.id} · {r.cat} · {r.register}{r.parent ? " · " + r.parent.id + " " + r.parent.title : ""}</div>
           <h2 style={{ margin: "2px 0 8px", fontSize: "var(--type-headline-md-size)", fontWeight: 400 }}>{r.title}</h2>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{acState === "Awaiting evidence verification" ? <Chip cls="warn" icon="clock">Awaiting evidence verification</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
+            <Chip cls={reviewTone}>{r.review}</Chip><RiskStatusChip s={r.status} />{acState === "Effective" && r.acceptance?.board ? <Chip cls="ok" icon="check">Board approved · {r.acceptance.board.ref} · {r.acceptance.board.date}</Chip> : null}{r.pendingAcceptance ? <Chip cls="warn" icon="clock">{acState}</Chip> : null}<BandPill score={scInh} label="Inherent" /><BandPill score={scCur} label="Current" /><BandPill score={scRes} label="Residual" /><span className="tag">Priority {riskPriority(r)}</span>
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
           {canEdit ? <IconAction icon="edit" label="Edit risk" sm disabled={!!contentBlock} title={contentBlock ?? undefined} onClick={editContent} /> : null}
-          {!ownerBlock ? <IconAction icon="people" label="Change owner" sm onClick={changeOwner} /> : null}
+          {!ownerBlock ? <IconAction icon="people" label="Change owner" sm disabled={!!waits} title={waits ?? undefined} onClick={changeOwner} /> : null}
           {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>
@@ -383,11 +371,12 @@ export default function RiskDetail({ id }: { id: string }) {
       {checks.length ? <div style={{ background: "var(--warn-bg)", color: "var(--warn-ink)", borderRadius: 10, padding: "10px 14px", fontSize: "var(--type-body-sm-size)" }}><strong>Data quality:</strong> {checks.join("; ")}.</div> : null}
       {closed ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="check" /> This risk is closed, so it can no longer be changed. Its history stays.</p>
         : r.review === "Approved" && riskCanEdit(role) ? <p className="field help" role="note" style={{ margin: 0 }}>Approved{r.approvedBy ? " by " + r.approvedBy : ""}. Changing its title, description, category, treatment, scores, mapped controls, treatment actions or owner sends the review back to Draft for approval again.</p> : null}
+      {waits && canEdit ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="clock" /> {waits} Until then its scores, mapped controls, treatment actions and owner stay as they are.</p> : null}
       {wf ? <div>{wf}</div> : null}
       <ExplainCard e={explainRisk(r)} record={{ mod: "risk", id: r.id }} />
       <div className="rgrid3">
         {GROUPS.map((g) => <ScoreCard key={g.name} id={r.id} label={g.name === "Inherent" ? "Inherent (before controls)" : g.name === "Current" ? "Current (with controls)" : "Residual (after treatment)"}
-          lk={nx[g.l]} ik={nx[g.i]} was={{ lk: sv[g.l], ik: sv[g.i] }} fl={g.l} fi={g.i} canEdit={canEdit} onSet={setScore} />)}
+          lk={nx[g.l]} ik={nx[g.i]} was={{ lk: sv[g.l], ik: sv[g.i] }} fl={g.l} fi={g.i} canEdit={canChange} onSet={setScore} />)}
       </div>
       {dirty ? (
         <div role="group" aria-label="Unsaved score changes" style={{ ...box, borderColor: "var(--accent)" }}>
@@ -395,7 +384,6 @@ export default function RiskDetail({ id }: { id: string }) {
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--type-body-sm-size)" }}>{scoreChanges(sv, nx).map((c) => <li key={c}>{c}</li>)}</ul>
           {lockNote ? <div style={{ fontSize: "var(--type-caption-size)", color: "var(--ink-2)" }}>{lockNote}</div> : null}
           {effect.withdraws ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving withdraws the acceptance: the {effect.withdraws}.</div> : null}
-          {effect.cancelsPending ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--warn-ink)", fontWeight: 600 }}>Saving cancels the acceptance waiting for Board evidence verification.</div> : null}
           <div className="btngrp"><button className="btn btn-primary sm" onClick={saveScores}>Save scores</button><button className="btn btn-ghost sm" onClick={discard}>Discard changes</button></div>
         </div>
       ) : null}
@@ -407,16 +395,16 @@ export default function RiskDetail({ id }: { id: string }) {
               <button className="linkbtn" disabled={!x.c && !x.old} onClick={() => (x.c || x.old) && openCtrl(x.cid)} style={{ font: "inherit", background: "none", border: 0, textAlign: "left", cursor: x.c || x.old ? "pointer" : "default", color: "var(--ink)", minWidth: 0 }}>
                 <span className="num strong">{x.cid}</span> {x.c || x.old ? (x.c || x.old).title : <span style={{ color: "var(--muted)" }}>external control</span>}
               </button>
-              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{x.c ? <StatusChip s={x.c.status} /> : x.old ? <Chip cls="neutral" icon="archive">Archived</Chip> : <Chip cls="neutral">—</Chip>}{canEdit ? <button className="btn btn-ghost sm" aria-label={`Unmap ${x.cid}`} onClick={() => unmap(x.cid)}>Unmap</button> : null}</span>
+              <span style={{ display: "flex", gap: 6, alignItems: "center" }}>{x.c ? <StatusChip s={x.c.status} /> : x.old ? <Chip cls="neutral" icon="archive">Archived</Chip> : <Chip cls="neutral">—</Chip>}{canEdit ? <button className="btn btn-ghost sm" aria-label={`Unmap ${x.cid}`} disabled={!!waits} title={waits ?? undefined} onClick={() => unmap(x.cid)}>Unmap</button> : null}</span>
             </div>
           )) : <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>No platform control mapped. Map at least one before approval.</div>}
           {links.length && !riskMapped(r).length ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--bad-ink)" }}>Every mapped control is archived. Map a control that is in use before approval.</div> : null}
           {canEdit ? (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
-              <Select id="rk-mapsel" aria-label="Map a control" boxStyle={{ flex: "1 1 220px" }} value={mapSel} onChange={(e) => setMapSel(e.target.value)}>
+              <Select id="rk-mapsel" aria-label="Map a control" boxStyle={{ flex: "1 1 220px" }} value={mapSel} disabled={!!waits} onChange={(e) => setMapSel(e.target.value)}>
                 <option value="">Map a control…</option>{mapOpts.map((c) => <option key={c.id} value={c.id}>{c.id} — {c.title}</option>)}
               </Select>
-              <button className="btn btn-secondary sm" onClick={doMap}>Map control</button>
+              <button className="btn btn-secondary sm" disabled={!!waits} title={waits ?? undefined} onClick={doMap}>Map control</button>
             </div>
           ) : null}
         </div>
@@ -424,15 +412,15 @@ export default function RiskDetail({ id }: { id: string }) {
           <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>When every action is done, exposure moves to the residual score.</div>
           {acts.length ? acts.map((a, ai) => (
             <label key={ai} className="listrow" style={{ border: "1px solid var(--line)", borderRadius: 8, marginBottom: 6, display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", cursor: "pointer" }}>
-              <input type="checkbox" checked={!!a.done} disabled={!canEdit || !!a.cancelled} onChange={() => toggle(ai)} />
+              <input type="checkbox" checked={!!a.done} disabled={!canEdit || !!a.cancelled || (!!waits && !!a.done)} title={(a.done && waits) || undefined} onChange={() => toggle(ai)} />
               <span style={{ flex: 1, minWidth: 0, ...(a.done || a.cancelled ? { textDecoration: "line-through", color: "var(--muted)" } : {}) }}>{a.text}<span style={{ display: "block", fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{a.owner || "Unassigned"}{a.due ? " · due " + a.due : ""}{a.cancelled ? " · cancelled: " + a.cancelReason : ""}</span>
                 {/* GAP-028: the owner's latest progress note from My Work (their role cannot open Risk); all of them are in the history */}
                 {Array.isArray(a.notes) && a.notes.length ? <span style={{ display: "block", fontSize: "var(--type-caption-size)", color: "var(--ink-2)", textDecoration: "none", overflowWrap: "anywhere" }} data-testid="action-latest-note">Latest note ({a.notes.length}): {String(a.notes[a.notes.length - 1].text).slice(0, 200)}</span> : null}</span>
-              {canEdit && !a.done && !a.cancelled ? <button type="button" className="btn btn-ghost sm" aria-label={`Cancel action ${a.text}`} onClick={(e) => { e.preventDefault(); cancelAct(ai, a.text); }}>Cancel</button> : null}
+              {canEdit && !a.done && !a.cancelled ? <button type="button" className="btn btn-ghost sm" aria-label={`Cancel action ${a.text}`} disabled={!!waits} title={waits ?? undefined} onClick={(e) => { e.preventDefault(); cancelAct(ai, a.text); }}>Cancel</button> : null}
             </label>
           )) : <Empty compact icon="risk" title="No treatment actions yet" />}
           {allDone || (acts.length > 0 && openActs.length === 0) ? <div style={{ fontSize: "var(--type-label-md-size)", color: "var(--ok-ink)", fontWeight: 600 }}>All actions complete — exposure at residual.</div> : null}
-          {canEdit ? <span style={{ alignSelf: "flex-start" }}><IconAction icon="plus" label="Add action" sm onClick={addAction} /></span> : null}
+          {canEdit ? <span style={{ alignSelf: "flex-start" }}><IconAction icon="plus" label="Add action" sm disabled={!!waits} title={waits ?? undefined} onClick={addAction} /></span> : null}
         </div>
       </div>
       <div className="rgrid2">

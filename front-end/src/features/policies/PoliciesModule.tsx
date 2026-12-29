@@ -21,8 +21,8 @@ export default function PoliciesModule({ param: propParam }: { param?: string | 
   const route = useRoute();
   const param = propParam ?? route.param;
   if (param === "new") return <PolicyFormPage />;
-  if (param && route.sub === "edit") return <PolicyFormPage id={param} />;
-  if (param) return <PolicyDetail id={param} />;
+  if (param && route.sub === "edit") return <PolicyFormPage key={param} id={param} />;
+  if (param) return <PolicyDetail key={param} id={param} />;
   return <PoliciesList />;
 }
 

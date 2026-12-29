@@ -476,6 +476,11 @@ export function policyEmergencyBlock(role: string, workStatus: string | null): s
   if (workStatus !== "Draft" && workStatus !== "In review") return "An emergency change needs a draft or in-review version.";
   return roleBlock(role, "an emergency change", "admin");
 }
+/** Who decides on an emergency change in force although its retrospective approval was rejected or ran out (lib/policyEmergency.ts). */
+export const policyUnapprovedBlock = (role: string): string | null => roleBlock(role, "deciding on an emergency change in force without an approval", "admin");
+/** A normal approval of an emergency change's text: the person who published that change is never its approver (as in its retrospective approval). */
+export const policyPublisherBlock = (isPublisher: boolean): string | null =>
+  isPublisher ? "Segregation of duties: the person who published this text as an emergency change cannot approve or publish it." : null;
 export function policyDecideExceptionBlock(status: string, role: string, isPublisherOrAuthor: boolean): string | null {
   if (status !== "Pending") return `The exception is already ${status.toLowerCase()}.`;
   return roleBlock(role, "retrospective approval", "admin", "owner") || (isPublisherOrAuthor ? "Segregation of duties: the person who published the emergency change or its authors cannot approve it." : null);
@@ -487,7 +492,12 @@ export function policyEffectiveBlock(eff: string, nowMs: number, tz?: string): s
   return null;
 }
 export const cleanVer = (v: unknown) => { const m = /^(\d+)\.(\d+)/.exec(String(v ?? "")); return m ? `${m[1]}.${m[2]}` : "0.1"; };
-export const bumpMinor = (v: string) => { const m = /^(\d+)\.(\d+)$/.exec(cleanVer(v)) as RegExpExecArray; return `${m[1]}.${Number(m[2]) + 1}`; };
+/** The number of a policy's next draft: a minor step after the highest number any of its versions has, so a number is never used twice (after a
+ *  withdrawn emergency change the version in force is not the highest one). */
+export function nextMinor(used: readonly unknown[]): string {
+  const [a, b] = used.map((v) => cleanVer(v).split(".").map(Number)).reduce((m, x) => (x[0] > m[0] || (x[0] === m[0] && x[1] > m[1]) ? x : m), [0, 0]);
+  return `${a}.${b + 1}`;
+}
 /** `days` business days after `from` (weekends skipped), as YYYY-MM-DD. */
 export function addBusinessDaysIso(fromMs: number, days: number): string {
   const d = new Date(fromMs); let n = 0;
@@ -656,9 +666,19 @@ export const RISK_EDIT_REVIEW_PENDING = "The risk is awaiting approval. Decide t
 export const RISK_EDIT_ACCEPT_PENDING = "An acceptance of this risk is awaiting a decision. Decide or withdraw it first.";
 export const RISK_TREAT_ACCEPT_IN = "Accept is recorded through the acceptance workflow, not by changing the treatment.";
 export const RISK_TREAT_ACCEPT_OUT = "This risk's treatment is Accept, which changes only when the accepted risk is reopened.";
+/** EDGE-18: a change made from an older copy of a record is refused with these words (server/ws/store.ts; the demonstration's owner path). */
+export const STALE_COPY = "This record changed since you opened it. Reload to see the latest version, then make your change again.";
+/** While an acceptance waits for a decision, nothing it is decided on changes: the scores, mapped controls, treatment actions and owner (and
+ *  the content, riskContentBlock). It is decided or withdrawn first; a row of an import for such a risk is left out. */
+export const riskAcceptPendingBlock = (r: { pendingAcceptance?: unknown }): string | null => (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+/** The last check when an acceptance is approved, for a company whose acceptances need an Approved review (risk.acceptNeedsApproved). */
+export const RISK_DECIDE_NOT_APPROVED = "This acceptance cannot be approved now: the risk's review is not Approved. Reject it, or ask the person who recorded it to withdraw it; it can be recorded again once the review is Approved.";
+/** Recording an acceptance that nobody could decide is refused, naming who is missing (`who`: "a Risk Committee member"). */
+export const riskNoDeciderText = (who: string) =>
+  `Nobody could decide this acceptance, so it was not recorded. It needs ${who}, other than you and anyone who owns, last edited or submitted this risk. Add one in Team & Rules first.`;
 /** Why the risk's content cannot be changed at all now, or null. */
 export const riskContentBlock = (r: { status: string; review: string; pendingAcceptance?: unknown }): string | null =>
-  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || riskAcceptPendingBlock(r);
 export const riskTreatLocked = (r: { status: string; treat: string }) => r.treat === "Accept" || r.status === "Accepted" || r.status === RISK_EXPIRED;
 /** Why these values cannot be saved, or null (compared with the current ones). */
 export function riskContentError(cur: RiskContent & { status: string }, next: RiskContent): string | null {
@@ -827,9 +847,26 @@ export const VENDOR_ASSESSOR_GATE = "you recorded an assessment of this vendor, 
 export const VENDOR_APPROVER_ASSESS = "you are approving this vendor's onboarding gate, so a different person must record the assessment";
 /** BP-023: a blocked gate is reopened with a reason before anyone approves it, whatever the tier. */
 export const VENDOR_GATE_BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
-/** BP-026: a vendor is Active after an assessment only when its onboarding gate is Approved and the outcome does not escalate. */
-export const vendorStatusAfterAssessment = (gate: string | undefined, outcome: string): "Active" | "In review" =>
-  (gate === "Approved" && !outcome.startsWith("Escalate") ? "Active" : "In review");
+/** Owner decision of 2026-12-29: a vendor whose gate was approved and that is raised to Critical needs its gate approved again, by the Critical number of
+ *  people. It stays in use meanwhile, marked as awaiting approval; blocking the gate, or rejecting that approval, ends its use as for any
+ *  vendor. `gateRenewal` holds that state until the gate is decided; one older than the gate's last reopening does not count. */
+export interface VendorGateRenewal { at: string; from: string; requestedBy: string; approvedBy: string }
+/** Whether an approved tier change needs the gate approved again. */
+export const vendorGateRenewalNeeded = (gate: string | undefined, from: string, to: string) => to === "Critical" && from !== "Critical" && gate === "Approved";
+export interface VendorGate { gate?: string; gateRenewal?: { at: string }; gateReopened?: { at: string } }
+/** Whether an approved gate is being approved again: a gate reopened since needs a first approval (days, so one of the same day counts). */
+export const vendorGateRenewing = (v: VendorGate): boolean => v.gate === "Pending" && !!v.gateRenewal && !(v.gateReopened && v.gateRenewal.at < v.gateReopened.at);
+/** Whether the vendor may be used: its gate is Approved, or was and is being approved again. */
+export const vendorGateStands = (v: VendorGate): boolean => v.gate === "Approved" || vendorGateRenewing(v);
+/** What happens to the vendor meanwhile: only one that is Active is in use (one in review, after an escalated assessment, stays in review). */
+export const vendorRenewalStatus = (status: string) => (status === "Active" ? "it stays in use meanwhile" : `its status stays ${status}`);
+export const vendorRenewalNotice = (name: string, people: number, status: string) =>
+  `${name} was raised to the Critical tier. ${status === "Active" ? "It stays in use" : `Its status stays ${status}`}, and its onboarding gate must be approved again by ${people} people. Request approval on the vendor's page.`;
+/** The title of that approval, so whoever decides it knows what a rejection does. */
+export const vendorRenewalTitle = (name: string, status: string) => `Approve the onboarding gate again for ${name}, raised to Critical (${status === "Active" ? "in use" : status.toLowerCase()}; a rejection blocks the gate)`;
+/** BP-026: a vendor is Active after an assessment only when its onboarding gate stands (vendorGateStands) and the outcome does not escalate. */
+export const vendorStatusAfterAssessment = (v: VendorGate, outcome: string): "Active" | "In review" =>
+  (vendorGateStands(v) && !outcome.startsWith("Escalate") ? "Active" : "In review");
 /** BP-026: whether approving the gate makes the vendor Active: a new vendor, or one in review that waits for no answers and whose latest
  *  assessment does not escalate (one never assessed only when its gate was blocked and reopened). */
 export function vendorActiveOnApproval(v: { status: string; reassessments?: VendorAssessment[]; gateReopened?: unknown }, waiting: boolean): boolean {
@@ -855,6 +892,13 @@ export const questionnaireWorkBlock = (role: string) => roleBlock(role, "questio
 /** Phase 4f (review section 6.4): a Member sees and works on only the questionnaires they wrote, edited or were given. */
 export const questionnaireAssigneeOnly = (role: string) => role === "employee";
 export const questionnaireAssignBlock = (role: string) => roleBlock(role, "assigning questionnaires", "admin", "owner");
+export const QUESTIONNAIRE_ASSIGNEES_MAX = 50;
+export const ASSIGNEES_TOO_MANY = `Assign a questionnaire to at most ${QUESTIONNAIRE_ASSIGNEES_MAX} people.`;
+/** Whether the people a questionnaire is assigned to are no longer the ones the person started from (`was`, member ids): the change is refused. */
+export const assigneesStale = (now: readonly { id: string }[] | undefined, was: unknown): boolean => {
+  if (!Array.isArray(was)) return false;
+  const a = new Set((now ?? []).map((x) => x.id)), b = new Set(was.map(String)); return a.size !== b.size || [...a].some((id) => !b.has(id));
+};
 /** GAP-057: a vendor questionnaire sent to a member is read and answered by its contact while their role is still Vendor (a contact moved to
  *  another role, such as Member, which also opens Questionnaires, no longer can). */
 export const vendorAnswerBlock = (role: string) => roleBlock(role, "answering a vendor questionnaire", "vendor");
@@ -886,7 +930,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */

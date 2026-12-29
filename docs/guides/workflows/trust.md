@@ -249,7 +249,7 @@ One Company Admin or Owner who is not the requester, not the person who unblocke
 
 **What can the public see without verifying?**
 
-Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (FAQ answers made public, approved sub-processors, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot.
+Only when the anonymous page is on (Public Trust Center module): the company name and the sections the company publishes (FAQ answers made public, sub-processors whose gate is approved or is being approved again after a raise to Critical, recent public documents, the live control status by domain if a second admin approved it, documents: public ones named and openable, ones under NDA only counted) and the chatbot.
 
 **What can a verified visitor do?**
 
@@ -261,7 +261,7 @@ Created automatically when the first request from an email domain is approved: o
 
 **Documents while the company is closing?**
 
-Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records).
+Members outside administration (Trust Center Visitor, Vendor Contact and others who see the page) cannot open documents, request documents, accept the NDA, subscribe or ask during the closure's export window ("not available"). Admins and Owners keep reading (and previewing) as the window allows: read and export only (an admin may also place a legal hold on the company's records, and allow once or refuse a colleague's flagged export).
 
 ## In the demonstration build
 

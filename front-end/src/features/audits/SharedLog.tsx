@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRecordField } from "@/hooks/useRecordField";
 import { Chip, DataTable, Icon, When, type DTColumn } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { entryInstant } from "@/lib/audit";
@@ -19,11 +20,11 @@ const periodChip = (p: svc.LogShare | null) => (p ? <Chip cls="info" icon="check
 /** Management's view: the period shared, and for a Company Admin the dates to share (or change) and Stop sharing. */
 export function LogShareSection({ L, a, editable }: { L: LayerApi; a: any; editable: boolean }) {
   const p = svc.logShareOf(a); const roleWhy = svc.whyCannotShareLog(); const canShare = editable && !roleWhy;
-  const [from, setFrom] = useState(p?.from ?? ""); const [to, setTo] = useState(p?.to ?? "");
+  const [from, setFrom, fromSaved] = useRecordField(a, p?.from ?? ""); const [to, setTo, toSaved] = useRecordField(a, p?.to ?? "");
   const why = from && to ? logPeriodBlock(from, to, isoDay()) : "Choose the first and last day of the period.";
   const same = !!p && p.from === from && p.to === to;
-  const share = () => attempt(L, async () => { await svc.setLogShare(a.id, { from, to }); L.toast(`Audit log ${from} to ${to} shared with the auditor`); bumpData(); });
-  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); setFrom(""); setTo(""); bumpData(); });
+  const share = () => attempt(L, async () => { await svc.setLogShare(a.id, { from, to }); L.toast(`Audit log ${from} to ${to} shared with the auditor`); fromSaved(); toSaved(); bumpData(); });
+  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); fromSaved(); toSaved(); bumpData(); });
   return (
     <section aria-labelledby="sh-h-log" style={{ marginBottom: 18 }}>
       <div className="sectitle" id="sh-h-log" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>Audit log {periodChip(p)}</div>

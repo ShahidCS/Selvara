@@ -62,6 +62,7 @@ function CheckCheckpoint({ can }: { can: boolean }) {
 const short = (h: string) => (h && h.length > 8 ? h.slice(0, 8) + "…" : h);
 
 /** Prototype: wsChainView. The algorithm row says FNV-1a (the source said "SHA-256 (demo)", which was inaccurate; see checklist). */
+/** `can`: a Company Admin. Someone who only reads the log sees the state of the chain, without the checks (each one is recorded in the log). */
 export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => void; can: boolean }) {
   const genesis = WS_AUDIT.length ? (API_ON ? WS_AUDIT[0].prev.slice(0, 16) + "…" : WS_AUDIT[0].prev) : "—";
   return (
@@ -73,12 +74,11 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
             <div style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
             <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", overflowWrap: "anywhere" }}>{WS_AUDIT.length} entries sealed. Anchored head: <span className="num">{wsLastHash()}</span></div>
           </div>
-          <button className="btn btn-primary sm" disabled={!can} onClick={onVerify}><Icon name="check" />Verify chain</button>
+          {can ? <button className="btn btn-primary sm" onClick={onVerify}><Icon name="check" />Verify chain</button> : null}
         </div>
       </div>
-      <p className="field help" style={{ margin: 0, maxWidth: "none" }}>{API_ON ? "The server seals every entry with SHA-256 over its fields and the previous entry's hash, per company, and the database refuses any change or deletion. Verify chain asks the database to recompute the whole chain." : DEMO_HASH_NOTE}</p>
-      <CheckHead can={can} />
-      <CheckCheckpoint can={can} />
+      <p className="field help" style={{ margin: 0, maxWidth: "none" }}>{API_ON ? `The server seals every entry with SHA-256 over its fields and the previous entry's hash, per company, and the database refuses any change or deletion.${can ? " Verify chain asks the database to recompute the whole chain." : ""}` : DEMO_HASH_NOTE}</p>
+      {can ? <><CheckHead can={can} /><CheckCheckpoint can={can} /></> : null}
       <div className="panels" style={{ gridTemplateColumns: "1.5fr 1fr", alignItems: "stretch" }}>
         <div className="card"><div className="c-head"><h2>How the chain of evidence works</h2></div><div className="c-body"><ul style={{ margin: 0, paddingLeft: 18, lineHeight: "var(--type-leading-list)", color: "var(--ink-2)", fontSize: "var(--type-body-sm-size)" }}>
           <li>Each workspace event records the time, actor, action, target and category, and the GDPR Article 30 processing activity it belongs to.</li>

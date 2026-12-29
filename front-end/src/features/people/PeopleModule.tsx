@@ -20,7 +20,7 @@ type Person = any;
 export default function PeopleModule() {
   const { param } = useRoute();
   if (param === "new") return <ContractorFormPage />;
-  if (param) return <PersonDetail id={param} />;
+  if (param) return <PersonDetail key={param} id={param} />;
   return <PeopleList />;
 }
 

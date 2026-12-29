@@ -14,7 +14,9 @@ import { wsPost } from "@/services/ws";
 
 export const IMPORT_KIND = "risk.import";
 /** `nNoOwner` (server only, GAP-035): rows whose named owner was not set, because no single member of that name has a role that can work on risks. */
-export interface ImportResult { nNew: number; nUpd: number; staged?: boolean; approvalId?: string; nNoOwner?: number }
+export interface ImportResult { nNew: number; nUpd: number; staged?: boolean; approvalId?: string; nNoOwner?: number; /** rows left out because an acceptance of their risk waits for a decision */ nWaiting?: number }
+/** The toast's note for risks an import left unchanged because their acceptance waits for a decision. */
+export const waitingNote = (n?: number) => (n ? `. ${n} risk${n === 1 ? "" : "s"} with an acceptance waiting for a decision ${n === 1 ? "was" : "were"} left unchanged` : "");
 /** The toast's note for owners an import did not set (GAP-035). */
 export const noOwnerNote = (n?: number) => (n ? `. ${n} owner${n === 1 ? " was" : "s were"} not set: no single member of that name can work on risks` : "");
 

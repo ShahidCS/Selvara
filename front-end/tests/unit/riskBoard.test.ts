@@ -5,6 +5,8 @@ import { approvals, approve } from "@/lib/approvals";
 import { DATA } from "@/lib/data";
 import { appStore } from "@/lib/store";
 import { getActor } from "@/lib/sod";
+import { EXPORT_DATASETS } from "@/lib/exportDatasets";
+import { riskAcceptState } from "@/lib/risk";
 
 const NOW = new Date("2026-11-08T12:00:00Z");
 const good = { ref: "BRD-2026-04", date: "2026-10-14", body: BOARD_BODIES[0], minutes: "Minutes 2026-10-14 item 5" };
@@ -134,5 +136,16 @@ describe("acceptRisk at the Board threshold", () => {
     const id = risk("RK-T16E", 4, 4);
     appStore.set({ role: "owner" });
     await expect(acceptRisk(id, { why: "Accepting this residual risk deliberately", until: until(), comp: "", board: evidence() })).rejects.toThrow(/Not permitted/);
+  });
+});
+
+describe("the state of an acceptance", () => {
+  it("names what a waiting acceptance waits for, by its kind, on screen and in the export", () => {
+    const column = EXPORT_DATASETS.risks.columns.find((c) => c.header === "Acceptance")!;
+    const cases: [Record<string, unknown>, string][] = [
+      [{ pendingAcceptance: { second: "committee" } }, "Awaiting the Risk Committee"], [{ pendingAcceptance: { second: "second" } }, "Awaiting a second approval"],
+      [{ pendingAcceptance: { ownerAccepted: "concurrence" } }, "Awaiting second-line concurrence"], [{ pendingAcceptance: { board: { ref: "BRD-2026-04" } } }, "Awaiting evidence verification"],
+      [{ acceptance: {}, pendingAcceptance: { second: "second" } }, "Awaiting a second approval"], [{ acceptance: {} }, "Effective"], [{}, ""]];
+    for (const [r, want] of cases) { expect(riskAcceptState(r)).toBe(want); expect(column.value(r)).toBe(want); }
   });
 });

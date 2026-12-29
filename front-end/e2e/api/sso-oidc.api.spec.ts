@@ -98,7 +98,8 @@ test("SSO S2b and S3: the Company Owner sets up OpenID Connect, tests it, turns 
   await expect(j.page.getByText("Break-glass admins: Jordan Avery")).toBeVisible({ timeout: 30_000 });
   expect(j.errors).toEqual([]); await j.close();
 
-  // a member: "Use single sign-on", the provider, then Selvara's second step
+  // a member: "Use single sign-on", the provider, then Selvara's second step. Riley also works in another company
+  const contoso = api.dir.addCompany("contoso", "Contoso Test"); api.dir.addMember(contoso, jordan.id, "admin"); api.dir.addMember(contoso, riley.id, "analyst");
   const r = await open(browser, api, "", idp);
   await r.page.goto("/login");
   await expect(r.page.getByLabel("Work email")).toBeVisible({ timeout: 60_000 });
@@ -111,8 +112,33 @@ test("SSO S2b and S3: the Company Owner sets up OpenID Connect, tests it, turns 
   await expect.poll(() => new URL(r.page.url()).pathname, { timeout: 60_000 }).toMatch(/^\/ws\//);
   expect(api.store.auditLog.filter((x) => x.action === "sso.identity.linked").map((x) => x.actor)).toEqual(["Single sign-on"]);
   expect(api.store.auditLog.filter((x) => x.action === "auth.signed_in").at(-1)?.target).toMatch(/through single sign-on and an authenticator code/);
-  expect(riley.id).toBeTruthy();
-  expect(r.errors).toEqual(["Failed to load resource: the server responded with a status of 401 (Unauthorized)"]); await r.close(); // the sign-in page asks whether this browser is signed in (it is not)
+  // entering the other company needs Riley's Selvara password and their own second step first; cancelled, nothing changes
+  const askToEnter = async () => {
+    await r.page.getByRole("button", { name: /Riley Chen/ }).first().click();
+    await r.page.getByRole("menuitemradio", { name: "Contoso Test" }).click();
+    const box = r.page.getByRole("dialog", { name: "Confirm it's you" }); await expect(box.getByText(/You signed in with single sign-on/)).toBeVisible({ timeout: 30_000 }); return box;
+  };
+  await expect(r.page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
+  // Your account: new recovery codes need the same password and second step, asked once, over the dialog
+  await r.page.goto("/auth/security"); await r.page.getByRole("button", { name: "Generate new recovery codes" }).click({ timeout: 60_000 });
+  const codes = r.page.getByRole("dialog", { name: "New recovery codes" }); await codes.getByRole("button", { name: "Generate codes" }).click();
+  const own = r.page.getByRole("dialog", { name: "Confirm it's you" }); await expect(own.getByText(/This changes how you prove it's you/)).toBeVisible({ timeout: 30_000 });
+  await expect(own.getByText(/Never set a Selvara password\? Sign out and choose Forgot password/)).toBeVisible();
+  await own.getByLabel("Password").fill(PASSWORD); await own.getByLabel("Authentication code").fill(await api.code("riley@northwind.example")); await own.getByRole("button", { name: "Confirm and continue" }).click();
+  await expect(codes.getByRole("list", { name: "New recovery codes" }).getByRole("listitem")).toHaveCount(10, { timeout: 30_000 });
+  await codes.getByRole("checkbox", { name: "I have stored my recovery codes" }).check(); await codes.getByRole("button", { name: "Done" }).click(); await expect(codes).toBeHidden();
+  let box = await askToEnter(); await expect(box.getByLabel("Password")).toBeVisible(); await expect(box.getByLabel("Authentication code")).toBeVisible();
+  await box.getByRole("button", { name: "Cancel" }).click(); await expect(box).toBeHidden();
+  expect(api.store.auditLog.some((x) => x.action === "auth.company.switched")).toBe(false);
+  box = await askToEnter(); await box.getByLabel("Password").fill(PASSWORD); await box.getByLabel("Authentication code").fill(await api.code("riley@northwind.example"));
+  await box.getByRole("button", { name: "Confirm and enter" }).click();
+  await expect.poll(() => api.store.auditLog.filter((x) => x.action === "auth.company.switched").map((x) => x.tenantId), { timeout: 30_000 }).toEqual([contoso]);
+  await r.page.waitForLoadState("domcontentloaded"); await expect(r.page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
+  await r.page.getByRole("button", { name: /Riley Chen/ }).first().click(); await expect(r.page.getByRole("menuitemradio", { name: "Contoso Test" })).toHaveAttribute("aria-checked", "true");
+  // the sign-in page asks whether this browser is signed in (it is not); each request to enter, and the one for new codes, was answered with the confirmation first
+  const refusal = (n: string) => `Failed to load resource: the server responded with a status of ${n}`;
+  expect(r.errors).toEqual([refusal("401 (Unauthorized)"), refusal("403 (Forbidden)"), refusal("403 (Forbidden)"), refusal("403 (Forbidden)")]); await r.close();
+  api.dir.memberships = api.dir.memberships.filter((m) => m.tenantId !== contoso);
 
   // SSO phase S3: once single sign-on is required, the password form says so (the setting is written directly here; its four-eyes route is
   // covered in tests/unit/sso.test.ts)

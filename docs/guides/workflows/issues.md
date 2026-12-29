@@ -153,7 +153,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | Offboarding does not move issues: the issue keeps the departed owner's id and name until an admin or owner reassigns it (allowed unless a closure is pending). |
+| Owner leaves the company | Offboarding moves their issues that are not closed to the successor chosen for it, an admin or owner (GAP-037). A closed issue keeps the departed owner's name. |
 | Role downgraded mid-workflow | Roles are read at every request. A verifier who loses a verifier role (admin, owner, analyst) is refused at decision time; a pending proposal stays and can be withdrawn by the proposer if their role still opens Issues, otherwise it expires after 14 days. |
 | Record reassigned | Admin or owner only, not while a closure is pending; the verifier exclusion uses the current owner and the owner at proposal time (both stored). |
 | Plan limit reached | No plan limit in code; at most 100 tasks per issue and 5,000 issues read per company. |

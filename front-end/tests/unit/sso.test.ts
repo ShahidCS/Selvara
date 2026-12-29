@@ -16,7 +16,8 @@ import { withSetting, type SettingValue } from "@/lib/governance";
 import { issuerBlock, type OidcFetch } from "@/server/sso/oidc";
 import { SSO_COOKIE } from "@/server/sso/connection";
 import { jwtRS256, newKeyPair } from "@/server/integrations/net";
-import { approvePurpose } from "@/lib/privilegedRequests";
+import { approvePurpose, enterCompanyPurpose } from "@/lib/privilegedRequests";
+import { STEP_UP_REQUIRED } from "@/lib/exportPolicy";
 import { testAuthenticator } from "./passkeyHelper";
 
 /* SSO phase S2b: OpenID Connect sign-in (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; server/sso; SOD_MATRIX section 38; CONTROLS
@@ -357,10 +358,185 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     expect((await store.sessionByHash(createHash("sha256").update(c).digest("hex")))!.tenantId).toBe(OTHER);
     const sw = await call("POST", "auth/company", { company: "acme-eu" }, c);
     expect(sw.status).toBe(409); expect(error(sw)).toMatch(/signs in with single sign-on/);
-    // a session that came through the company's connection switches in
-    const s2 = await ssoSession("avery@acme-sso.example", avery);
-    expect((await call("POST", "auth/company", { company: "other-co" }, s2)).status).toBe(200);
-    expect((await call("POST", "auth/company", { company: "acme-eu" }, s2)).status).toBe(200);
+  });
+});
+
+/** The session behind a cookie, as stored. */
+const sessionOf = async (cookie: string) => (await store.sessionByHash(createHash("sha256").update(cookie).digest("hex")))!;
+/** The same request as `call`, without the test helper that confirms step-ups by itself. */
+const plainCall = (method: string, path: string, b: Record<string, unknown>, cookie: string) => raw(d, { method, path: path.split("/").filter(Boolean), body: b, ip: "198.51.100.7", cookies: { [COOKIE]: cookie },
+  headers: { origin: ORIGIN, "content-type": "application/json", "user-agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140" } });
+
+describe("entering another company from a session opened by single sign-on (SOD_MATRIX section 38; CONTROLS AUTH-24)", () => {
+  const ENTER = enterCompanyPurpose("other-co"); const EMAIL = "avery@acme-sso.example";
+  let OTHER = ""; let av = { id: "", cookie: "" }; let jordan = { id: "", cookie: "" };
+  const enter = (cookie: string, stepUp?: string, company = "other-co") => plainCall("POST", "auth/company", { company, ...(stepUp ? { stepUp } : {}) }, cookie);
+  const confirm = (cookie: string, b: Record<string, unknown>, purpose = ENTER) => plainCall("POST", "me/step-up", { purpose, ...b }, cookie);
+  /** Avery is a Risk Analyst of Acme, whose provider's second factor is trusted, and a Company Admin of Other Test Co. */
+  const setup = async () => {
+    jordan = (await ready()).jordan; av = await member(EMAIL, "analyst", "Avery Stone");
+    OTHER = dir.addCompany("other-co", "Other Test Co"); dir.addMember(OTHER, av.id, "admin"); await setting("sso.mfa", "idp"); clock += 60_000;
+  };
+  const viaProvider = async () => { const r = await sso(EMAIL, avery); expect(r.status).toBe(200); return cookieOf(r); };
+
+  it("asks for the Selvara password and the person's own second step first; nothing changes until then", async () => {
+    await setup(); const c = await viaProvider();
+    const no = await enter(c); expect(no.status).toBe(403);
+    expect(no.body).toMatchObject({ code: STEP_UP_REQUIRED, purpose: ENTER, error: expect.stringMatching(/Selvara password/) });
+    expect(await sessionOf(c)).toMatchObject({ tenantId: ACME, authMethod: "sso" });
+    // the ways to confirm say that the password is needed, whichever second step is used
+    expect((await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c)).body).toMatchObject({ totp: true, both: true });
+    expect((await confirm(c, { method: "totp", code: await code(EMAIL) })).status).toBe(400);
+    expect((await confirm(c, { method: "totp", password: "Not-the-password-1", code: await code(EMAIL) })).status).toBe(400);
+    const ok = await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }); expect(ok.status).toBe(200);
+    const token = body<{ token: string }>(ok).token;
+    const done = await enter(c, token); expect(done.status).toBe(200); expect(done.body).toMatchObject({ roleId: "admin", company: { ref: "other-co" } });
+    // from now on it is a session of the person's own password: it no longer counts as Acme's single sign-on
+    expect(await sessionOf(c)).toMatchObject({ tenantId: OTHER, authMethod: "password", ssoConnection: null });
+    expect((await enter(c, token, "acme-eu")).status).toBe(200); // Acme does not require single sign-on
+    // the other company's log has the attempts and how the person confirmed; Acme's log names no other company, also when the person returns
+    expect(log("auth.company.switched").find((x) => x.tenantId === OTHER)!.target).toMatch(/single sign-on.*password.*second step/);
+    expect(log("auth.step_up.refused").map((x) => x.tenantId)).toEqual([OTHER, OTHER]);
+    expect(log("auth.step_up.confirmed").map((x) => x.tenantId)).toEqual([OTHER]);
+    expect(log("auth.company.switched").filter((x) => x.tenantId === ACME).map((x) => x.target)).toEqual(["acme-eu: returned from another company"]);
+    expect(store.auditLog.filter((x) => x.tenantId === ACME && x.at > 0 && /other-co|Other Test Co/.test(x.target))).toEqual([]);
+    expect(store.auditLog.filter((x) => x.tenantId === OTHER && x.at > 0 && /acme-eu|Acme/.test(x.target))).toEqual([]);
+    // from there on, entering another company names only that one
+    expect((await enter(c)).status).toBe(200); expect(log("auth.company.switched").at(-1)).toMatchObject({ tenantId: OTHER, target: "other-co: entered from another company" });
+    expect(store.notices.some((n) => n.userId === av.id && /entered Other Test Co/.test(n.text))).toBe(true);
+  });
+  it("a passkey alone is not enough: the password is asked with it", async () => {
+    await setup(); const key = await testAuthenticator(RP, ORIGIN);
+    const reg = key.register("x"); await store.insertPasskey({ id: reg.id, userId: av.id, publicKey: reg.publicKey, signCount: 0, createdAt: clock, label: "Test key" });
+    clock += 60_000; const c = await viaProvider();
+    const challenge = async () => body<{ challenge: string }>(await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c)).challenge;
+    expect((await confirm(c, { method: "passkey", assertion: await key.assert(await challenge()) })).status).toBe(400);
+    expect((await confirm(c, { method: "passkey", password: "Not-the-password-1", assertion: await key.assert(await challenge()) })).status).toBe(400);
+    const ok = await confirm(c, { method: "passkey", password: PW, assertion: await key.assert(await challenge()) }); expect(ok.status).toBe(200);
+    expect((await enter(c, body<{ token: string }>(ok).token)).status).toBe(200);
+  });
+  it("a confirmation made for something else, or for a company the person is not in, does not open it", async () => {
+    await setup(); const c = await viaProvider(); dir.addCompany("third-co", "Third Test Co");
+    const other = body<{ token: string }>(await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }, "export:access")).token;
+    expect((await enter(c, other)).status).toBe(403); expect((await sessionOf(c)).tenantId).toBe(ACME);
+    expect((await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }, enterCompanyPurpose("third-co"))).status).toBe(400);
+    expect((await enter(c, undefined, "third-co")).status).toBe(404);
+  });
+  it("wrong passwords count against the account; a locked account cannot confirm", async () => {
+    await setup(); const c = await viaProvider(); let last = 0;
+    for (let i = 0; i < 12 && last !== 423 && last !== 403; i++) last = (await confirm(c, { method: "totp", password: "Not-the-password-1", code: "123456" })).status;
+    expect([403, 423]).toContain(last);
+    expect([403, 423]).toContain((await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) })).status);
+    expect((await sessionOf(c)).tenantId).toBe(ACME);
+  });
+  it("a person without a second step of their own signs in with their password instead", async () => {
+    await setup(); const c = await viaProvider(); await auth.resetMfa(av.id);
+    const o = await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c);
+    expect(o.status).toBe(409); expect(error(o)).toMatch(/Sign out, then sign in with your Selvara password/);
+  });
+  it("going back needs the first company's single sign-on when it requires it; the other company's own rule holds first", async () => {
+    await setup(); await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie); await setting("sso.enforce", "domain");
+    const c = await viaProvider();
+    expect((await call("POST", "auth/company", { company: "other-co" }, c)).status).toBe(200); // the helper confirms
+    const back = await call("POST", "auth/company", { company: "acme-eu" }, c); expect(back.status).toBe(409); expect(error(back)).toMatch(/signs in with single sign-on/);
+  });
+  it("a session already in another company than its connection's is ended", async () => {
+    await setup(); const c = await viaProvider(); expect((await call("GET", "auth/session", {}, c)).status).toBe(200);
+    await store.updateSession((await sessionOf(c)).idHash, { tenantId: OTHER });
+    expect((await call("GET", "auth/session", {}, c)).status).toBe(401); expect((await sessionOf(c)).revokedAt).toBeTruthy();
+  });
+  it("a session with no recorded sign-in method confirms too; one opened with the password does not", async () => {
+    await setup(); const c = await passwordSignIn(EMAIL); // the last company used: Acme
+    await call("POST", "auth/company", { company: "acme-eu" }, c);
+    await store.updateSession((await sessionOf(c)).idHash, { authMethod: null }); expect((await enter(c)).status).toBe(403);
+    await store.updateSession((await sessionOf(c)).idHash, { authMethod: "password" }); expect((await enter(c)).status).toBe(200);
+  });
+  /** The three account changes that give a new way to prove who the person is, or take one away, each with its purpose. */
+  const ACCOUNT = (keyId: string) => [["POST", "me/recovery-codes", "account:recovery-codes"], ["POST", "me/passkeys/options", "account:passkey-add"], ["DELETE", `me/passkeys/${keyId}`, "account:passkey-remove"]] as const;
+  const givePasskey = async () => { const key = await testAuthenticator(RP, ORIGIN); const reg = key.register("x"); await store.insertPasskey({ id: reg.id, userId: av.id, publicKey: reg.publicKey, signCount: 0, createdAt: clock, label: "Test key" }); clock += 60_000; return key; };
+  it("for a person in several companies recovery codes and passkeys need the password and a second step they already have, from such a session", async () => {
+    await setup(); const old = await givePasskey(); const c = await viaProvider();
+    expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, c)).sso).toEqual({ fresh: false, ownPassword: true });
+    expect((await plainCall("POST", "me/reauth", { password: PW }, c)).status).toBe(204); // the password on its own is not enough
+    for (const [method, path, purpose] of ACCOUNT(old.id)) {
+      const no = await plainCall(method, path, {}, c); expect(no.status).toBe(403); expect(no.body).toMatchObject({ code: STEP_UP_REQUIRED, purpose, error: expect.stringMatching(/Selvara password and an authenticator app or a passkey/) });
+    }
+    expect((await store.passkeysOf(av.id)).map((k) => k.id)).toEqual([old.id]);
+    for (const [method, path, purpose] of ACCOUNT(old.id)) {
+      expect((await plainCall("POST", "me/step-up/options", { purpose }, c)).body).toMatchObject({ totp: true, passkey: true, both: true });
+      const ok = await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }, purpose); expect(ok.status).toBe(200);
+      const stepUp = body<{ token: string }>(ok).token;
+      expect((await plainCall(method, path, { stepUp }, c)).status).toBeLessThan(300);
+      expect((await plainCall(method, path, { stepUp }, c)).status).toBeGreaterThanOrEqual(403); // used once
+    }
+    expect(log("auth.step_up.confirmed").map((x) => x.tenantId)).toEqual([ACME, ACME, ACME]);
+  });
+  it("the same holds for a session with no recorded sign-in method; a password session and a person in one company keep the password check", async () => {
+    await setup(); const c = await passwordSignIn(EMAIL);
+    expect((await plainCall("POST", "me/recovery-codes", {}, c)).status).toBe(200);
+    await store.updateSession((await sessionOf(c)).idHash, { authMethod: null });
+    expect((await plainCall("POST", "me/recovery-codes", {}, c)).body).toMatchObject({ code: STEP_UP_REQUIRED });
+    // a membership that can come back counts here too
+    const other = dir.memberships.find((m) => m.userId === av.id && m.tenantId === OTHER)!; other.status = "Suspended"; const back = await viaProvider();
+    expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, back)).sso).toEqual({ fresh: false, ownPassword: true });
+    const asked = await plainCall("POST", "me/recovery-codes", {}, back); expect(asked.body).toMatchObject({ code: STEP_UP_REQUIRED }); expect(error(asked)).not.toMatch(/compan|suspend/i);
+    other.status = "Removed"; const one = await viaProvider();
+    expect(body<{ sso: unknown }>(await call("GET", "me/security", {}, one)).sso).toEqual({ fresh: true });
+    expect((await plainCall("POST", "me/recovery-codes", {}, one)).status).toBe(200);
+  });
+  it("a passkey or an app added during the session does not confirm entering another company until the person signs in again", async () => {
+    await setup(); let c = await viaProvider();
+    const stepUp = body<{ token: string }>(await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }, "account:passkey-add")).token;
+    const key = await testAuthenticator(RP, ORIGIN); const reg = body<{ challenge: string }>(await plainCall("POST", "me/passkeys/options", { stepUp }, c));
+    expect((await plainCall("POST", "me/passkeys", key.register(reg.challenge), c)).status).toBe(204);
+    expect((await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c)).body).toMatchObject({ totp: true, passkey: false });
+    expect((await confirm(c, { method: "passkey", password: PW, assertion: await key.assert("x") })).status).toBe(403);
+    // a second app: only the one from before the sign-in counts
+    const add = body<{ secret: string }>(await call("POST", "me/authenticators", { password: PW, code: await code(EMAIL) }, c)); clock += 60_000;
+    expect((await call("POST", "me/authenticators/verify", { code: await totpAt(add.secret, clock) }, c)).status).toBe(200); clock += 60_000;
+    const [first, second] = auth.secretsOf(EMAIL); expect(second).toBe(add.secret);
+    const no = await confirm(c, { method: "totp", password: PW, code: await totpAt(second, clock) }); expect(no.status).toBe(400); expect(error(no)).toMatch(/before you signed in/);
+    expect((await confirm(c, { method: "totp", password: PW, code: await totpAt(first, clock) })).status).toBe(200);
+    // signed in again, everything the account has counts
+    clock += 60_000; c = await viaProvider();
+    expect((await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c)).body).toMatchObject({ totp: true, passkey: true });
+    expect((await confirm(c, { method: "totp", password: PW, code: await totpAt(second, clock) })).status).toBe(200);
+  });
+  it("an app set up with a recovery code during the session does not confirm it either; the answer says to sign in again", async () => {
+    await setup(); const c = await viaProvider(); const stepUp = body<{ token: string }>(await confirm(c, { method: "totp", password: PW, code: await code(EMAIL) }, "account:recovery-codes")).token;
+    const { codes } = body<{ codes: string[] }>(await plainCall("POST", "me/recovery-codes", { stepUp }, c));
+    const s = body<{ secret: string }>(await call("POST", "me/authenticators", { password: PW, code: codes[0], recovery: true }, c)); clock += 60_000;
+    expect((await call("POST", "me/authenticators/verify", { code: await totpAt(s.secret, clock) }, c)).status).toBe(200); clock += 60_000;
+    for (const no of [await plainCall("POST", "me/step-up/options", { purpose: ENTER }, c), await confirm(c, { method: "totp", password: PW, code: await totpAt(s.secret, clock) })]) {
+      expect(no.status).toBe(409); expect(error(no)).toMatch(/added after you signed in.*Sign out, sign in again/);
+    }
+    expect((await sessionOf(c)).tenantId).toBe(ACME);
+  });
+  it("a locked account is refused wherever the password is asked again, also from a network the company trusts", async () => {
+    await setup(); const c = await viaProvider(); dir.nets.set(ACME, [{ net: "198.51.100.0/24" } as never]);
+    let n = 0; while ((await plainCall("POST", "me/reauth", { password: "Not-the-password-1" }, c)).status === 400) n++;
+    expect(n).toBeGreaterThan(2); expect(n).toBeLessThan(11);
+    const id = (await auth.listTotp(av.id))[0].id; const good = { password: PW, code: await code(EMAIL) };
+    for (const [path, b] of [["me/reauth", good], ["me/password", { current: PW, next: "Copper-harbour-Violet-52" }], ["me/authenticators", good], [`me/authenticators/${id}/remove`, good],
+      ["me/step-up", { purpose: ENTER, method: "totp", ...good }], ["me/step-up", { purpose: "export:access", method: "totp", ...good }]] as const) {
+      const no = await plainCall("POST", path, b, c);
+      expect([path, no.status, error(no)]).toEqual([path, 423, "Too many attempts. Wait a few minutes, then try again."]);
+    }
+    clock += 31 * 60_000; const later = await viaProvider(); expect((await plainCall("POST", "me/reauth", { password: PW }, later)).status).toBe(204);
+  });
+  it("signing in through the provider again does not forget the wrong passwords counted; signing in with the password does", async () => {
+    await setup(); const wrong = async (c: string) => (await plainCall("POST", "me/reauth", { password: "Not-the-password-1" }, c)).status; const count = async () => (await store.kvGet<{ n: number }>("lock", EMAIL))?.n ?? 0;
+    for (let i = 0; i < 2; i++) expect(await wrong(await viaProvider())).toBe(400);
+    expect(await count()).toBe(2); await passwordSignIn(EMAIL); expect(await count()).toBe(0);
+  });
+  it("the help for someone who never set a Selvara password names a way that works for them", async () => {
+    await setup(); let c = await viaProvider(); const opts = async (purpose: string) => plainCall("POST", "me/step-up/options", { purpose }, c);
+    expect((await opts("export:access")).body).toMatchObject({ sso: true, ownPassword: true });
+    await givePasskey(); await auth.resetMfa(av.id); c = await viaProvider(); // a passkey and no app: the password is asked with it, and the form is told there is no app
+    expect((await opts("account:passkey-add")).body).toMatchObject({ totp: false, passkey: true, sso: true, both: true });
+    for (const k of await store.passkeysOf(av.id)) await store.deletePasskey(k.id); c = await viaProvider();
+    for (const purpose of [ENTER, "export:access", "approve:r-1"]) { const no = await opts(purpose); expect(no.status).toBe(409); expect(error(no)).toMatch(/Never set a Selvara password\?.*Within 5 minutes.*Forgot password/); expect(error(no)).not.toMatch(/other-co|Other Test Co/); }
+    expect((await call("POST", "me/authenticators", { password: "", code: "" }, c)).status).toBe(200); // the first of those steps
   });
 });
 

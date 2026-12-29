@@ -135,7 +135,7 @@ describe("demonstration: snapshots are shared by choice; frozen populations are 
 
 describe("demonstration: the Controls export is the Control list, not a Statement of Applicability (BP-006)", () => {
   it("names itself on every row and lists every control", async () => {
-    const [head, ...rows] = (await exportControlList()).trim().split(/\r?\n/);
+    const [head, ...rows] = (await exportControlList()).content.trim().split(/\r?\n/);
     expect(head).toMatch(/^"?Doc"?,"?Control"?,/);
     expect(rows).toHaveLength(DATA.controls.length); expect(rows.every((r) => /^"?Control list"?,/.test(r))).toBe(true);
   });

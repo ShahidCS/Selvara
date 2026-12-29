@@ -54,7 +54,7 @@ const demoRequests = (): PolicyWindowRequest[] => approvals.get().list.filter((a
 const view = (hours: number, requests: PolicyWindowRequest[]): PolicyWindowView =>
   ({ hours, defaultHours: POLICY_APPROVE_TTL_H, min: POLICY_WINDOW_MIN_H, max: POLICY_WINDOW_MAX_H, choices: [...POLICY_WINDOW_CHOICES], requests });
 
-type ApiRequest = { id: string; title: string; requestedBy: string; status: string; createdAt: number; expiresAt: number; payload?: Record<string, unknown> };
+type ApiRequest = { id: string; title: string; requestedBy: string; status: string; createdAt: number; expiresAt: number; payload?: Record<string, unknown>; /** why the reader cannot decide it (ws/common.ts approvalsView) */ block?: string | null };
 /** The window, the choices and the requests to lengthen it (company admins). */
 export function getPolicyWindow(): Promise<PolicyWindowView> {
   return viaApi<PolicyWindowView>(() => { settle(); return view(demoHours, demoRequests()); }, async () => {
@@ -63,7 +63,7 @@ export function getPolicyWindow(): Promise<PolicyWindowView> {
     return view(x.hours, x.requests.map((r) => {
       const mine = !!who && r.requestedBy === who;
       return { id: r.id, title: r.title, hours: Number(r.payload?.hours), from: Number(r.payload?.from), reason: String(r.payload?.reason ?? ""), requestedBy: r.requestedBy, status: r.status,
-        createdAt: r.createdAt, expiresAt: r.expiresAt, mine, block: mine ? MINE_TEXT : null };
+        createdAt: r.createdAt, expiresAt: r.expiresAt, mine, block: mine ? MINE_TEXT : r.block ?? null };
     }));
   });
 }

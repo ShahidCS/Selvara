@@ -169,20 +169,20 @@ export function EvidenceRequestPage({ id }: { id: string }) {
 function Upload({ x, why }: { x: EvRequest; why: string | null }) {
   const L = useLayer(); const max = useUploadLimit();
   const configured = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().filesConfigured, () => false);
-  const [file, setFile] = useState<File | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState<File | null>(null); const [added, setAdded] = useState(0); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const accept = x.types.length ? x.types.map((t) => `.${t}`).join(",") : acceptFor("evidence");
   const go = async () => {
     if (busy) return; if (!file) { setErr("Choose a file."); return; }
     const bad = uploadProblem({ name: file.name, size: file.size }, "evidence", max); if (bad) { setErr(bad); return; }
     setBusy(true); setErr("");
-    try { await uploadToRequest(x.id, file); setFile(null); L.toast(`${file.name} added: submit when you are ready`); } catch (e) { setErr(apiMessage(e, "The file could not be uploaded. Try again.")); }
+    try { await uploadToRequest(x.id, file); setFile(null); setAdded((n) => n + 1); L.toast(`${file.name} added: submit when you are ready`); } catch (e) { setErr(apiMessage(e, "The file could not be uploaded. Try again.")); }
     setBusy(false);
   };
   if (API_ON && !configured) return <p className="field help">File uploads aren&apos;t available yet. Contact your platform administrator.</p>;
   return (
     <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
       <div className="field" style={{ margin: 0 }}><label htmlFor="er-file">Add a file</label>
-        <input className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
+        <input key={added} className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
       <UploadHint surface="evidence" id="er-file-help" note={x.types.length ? `This request expects ${x.types.join(", ")} files.` : undefined} />
       <p className="field help errmsg" id="er-file-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
       <div><button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="upload" />{busy ? "Uploading…" : "Upload file"}</button></div>

@@ -169,7 +169,7 @@
   ],
   "sod": [
     "Self-service only: nobody can change another person's password, factors or sessions here. Member MFA resets are People four-eyes requests; admin and owner MFA resets are the platform's requests to a named super admin.",
-    "Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code (the first app of someone who signed in with single sign-on in the last 5 minutes, with a second factor the company trusts, needs no password, BP-029); new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes. Wrong passwords count as failed sign-ins.",
+    "Step-up: changing the password needs the current one; adding, replacing or removing an app needs the password and a current code (the first app of someone who signed in with single sign-on in the last 5 minutes, with a second factor the company trusts, needs no password, BP-029); new recovery codes and adding or removing a passkey need the password confirmed in the last 5 minutes; for a person in several companies (a membership that can come back counts), in a session opened by single sign-on, they need the password with an authenticator code or a passkey the account had before that sign-in. Wrong passwords count as failed sign-ins, and a locked account is refused wherever the password is asked again.",
     "Delegation never adds authority: delegator and delegate must be Admin or Owner; no self-delegation; one live delegation per delegator; no loops; no chains (only the delegator's own slot); it does not cover requests the delegator raised or is excluded from; the delegate keeps their own exclusions; the delegate must still hold Admin or Owner when deciding; every on-behalf decision carries on_behalf_of. WS1: each create, extend and end needs a fresh step-up for that action (owner decision D10)."
   ],
   "deletion": [
@@ -234,7 +234,7 @@
     {
       "event": "session.others.revoked / auth.company.switched",
       "when": "sessions ended or company switched",
-      "fields": "actor, count or companies from → to, device, IP <IP>"
+      "fields": "actor, count, or the company switched to and whether the person entered from or returned from another company (never which), device, IP <IP>"
     },
     {
       "event": "auth.ip.blocked (platform log); security events (function log)",
@@ -952,20 +952,25 @@
       "notes": {
         "super": "Refused: platform staff reach a company only through a support session.",
         "support": "Refused: platform staff reach a company only through a support session.",
-        "admin": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "owner": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "analyst": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "employee": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "auditor": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "vendor": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "viewer": "Only to another company where the person has an active membership; audited in the company switched to.",
-        "billing": "Only to another company where the person has an active membership; audited in the company switched to."
+        "admin": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "owner": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "analyst": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "employee": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "auditor": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "vendor": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "viewer": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step.",
+        "billing": "Only to another company where the person has an active membership; audited in the company switched to. From a session opened by single sign-on, only after confirming with the Selvara password and the person's own second step."
       },
       "sources": [
         {
           "file": "front-end/src/server/core.ts",
           "find": "const switchCompany = signed(",
           "what": "switch route"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const no = await confirmGate(d, r, { s: me, p }, enterCompanyPurpose(to.company.ref), enterCompanyMsg(to.company.name));",
+          "what": "from a single sign-on session: the password and the person's own second step first"
         },
         {
           "file": "front-end/src/server/core.ts",

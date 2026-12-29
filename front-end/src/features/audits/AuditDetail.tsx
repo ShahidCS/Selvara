@@ -10,6 +10,8 @@ import { useLayer } from "@/hooks/useLayer";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
+import { runPack } from "@/components/kit/TableExport";
+import { ENGAGEMENT_REPORT } from "@/lib/reportPacks";
 import { g4Meta } from "@/services/ws";
 import * as svc from "@/services/audits";
 import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaiseIr, openRejectFinding, openRespondIr, openRevokeAccess } from "./AuditModals";
@@ -101,10 +103,10 @@ export function AuditDetail({ id }: { id: string }) {
   const report = () => L.openModal("View audit report", <AuditReportBody id={id} />,
     <>
       <button className="btn btn-primary" onClick={() => attempt(L, async () => {
-        const txt = await svc.exportReport(id);
+        const txt = await runPack(L, ENGAGEMENT_REPORT, (token) => svc.exportReport(id, token)); if (txt === null) return;
         downloadText(safeFileName(a.id + "-report.txt", "audit-report.txt"), txt);
         if (!API_ON) adminLog("audit.report.generated", a.name, { categories: ["Audit"], basis: "Legal obligation" }); // production: the company's log (server)
-        wsLog("audit.report.generated", a.name, "Audit"); L.closeLayer(); L.toast(API_ON ? "Report exported (draft)" : "Report exported (demo)");
+        L.closeLayer(); L.toast(API_ON ? "Report exported (draft)" : "Report exported (demo)");
       })}><Icon name="download" />Export</button>
     </>);
 

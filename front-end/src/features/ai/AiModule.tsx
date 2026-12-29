@@ -25,8 +25,8 @@ type AiSys = any;
 export default function AiModule() {
   const { param, sub } = useRoute();
   if (param === "new") return <AiRegisterPage shadowId={sub} />;
-  if (param && sub === "edit") return <AiEditPage id={param} />;
-  if (param) return <AiDetail id={param} />;
+  if (param && sub === "edit") return <AiEditPage key={param} id={param} />;
+  if (param) return <AiDetail key={param} id={param} />;
   return <AiList />;
 }
 

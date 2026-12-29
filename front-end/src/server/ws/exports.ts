@@ -36,26 +36,28 @@ import { csvCell } from "@/lib/format";
 import { EXPORT_DATASETS, applyExportFilter, exportDataset, filterBlock, filterNames, filterText, type ExportFilter } from "@/lib/exportDatasets";
 import {
   EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_STEPUP_RELAX_KIND, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, EXPORT_WIDEN_KIND, EXPORT_WIDEN_TTL_H, canExportModule,
-  exportChange, exportFileName, exportListTooLongMsg, exportRoleChoices, exportRolesInput, exportRolesOf, exportTooManyBytesMsg, exportTooManyRowsMsg, rolesText, defaultExportRoles,
+  exportChange, exportFileName, exportListTooLongMsg, exportRoleChoices, exportRolesInput, exportRolesOf, exportTooManyBytesMsg, exportTooManyRowsMsg, rolesText, defaultExportRoles, leadMayReport, LEAD_REPORT_NOTE, type ExportSettings,
 } from "@/lib/exportPolicy";
 import { STEP_UP_ITEMS, STEP_UP_IDS, needsStepUp, stepUpChange, stepUpInput, stepUpLabels, stepUpListOf } from "@/lib/exportDatasets";
 import { FILTER_SECRET_MSG, exportFilterKey, filterLooksSecret, findSecretCells, type ExportFlag } from "@/lib/exportFlags";
 import { guardBody } from "../responseGuard";
 import { logSecurityEvent } from "../errors";
 import { reasonBlock } from "@/lib/rules";
+import { scheduleHold } from "@/lib/reportPacks";
+import type { Schedule } from "./reports";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import { approvalsView, err, invalid, membersOf, modAllowed, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { auditorScope } from "./audits";
 import { pendingOf, registerFourEyes } from "./foureyes";
-import { EXPORT_SETTINGS as SETTINGS, exportCheck, exportLabelOf as labelOf, exportSettingsOf, stepUpSettingsOf, writeExportSettings as writeSettings, writeStepUp } from "./exportSettings";
+import { EXPORT_SETTINGS as SETTINGS, exportCheck, exportLabelOf as labelOf, exportSettingsOf, leadReportOff, stepUpSettingsOf, writeExportSettings as writeSettings, writeStepUp } from "./exportSettings";
 import { WS_LIST_LIMIT, type Actor, type WsTx } from "./store";
 import { exportFlagRoutes, flagAdmins, flagCheck, flagsView } from "./exportFlags";
 import { QUERY_DATASETS, exportViewOf, isQueryDataset, queryAll } from "./query";
 
 /** An external auditor exports only while an engagement of theirs is live (the lists are limited to its scope). */
-async function auditorLive(t: WsTx): Promise<boolean> {
+export async function auditorLive(t: WsTx): Promise<boolean> {
   const s = await auditorScope(t); if (!s) return true;
   return s.frameworks.size + s.controls.size + s.evidence.size + s.policies.size > 0;
 }
@@ -198,7 +200,7 @@ export function exportRoutes(h: WsHelpers) {
     const admins = found.count ? await flagAdmins(d, me) : [];
     const done = await tx(d, c, async (t) => {
       let used: ExportFlag | null = null;
-      if (found.count) { const f = await flagCheck(t, me, ds, filter, exportFilterKey(filter), found, admins); if ("refused" in f) return f; used = f.used; }
+      if (found.count) { const f = await flagCheck(t, me, ds, filter, exportFilterKey(filter), found, admins, !!c.a.closing); if ("refused" in f) return f; used = f.used; }
       await t.audit("data.exported", `${ds.label}: ${out.length} of ${total} rows, ${format.toUpperCase()}; filters: ${filterText(filter)}; file ${name}${sensitive ? "; step-up confirmed" : ""}`
         + `${used ? `; ${found.count} secret-looking value${found.count === 1 ? "" : "s"} included as allowed once (${used.id})` : ""}`,
         sensitive || used ? "Security" : "Data", false, { record: null });
@@ -219,9 +221,9 @@ export function exportRoutes(h: WsHelpers) {
     const names = new Map((await membersOf(d, c.actor)).map((m) => [m.id, m.name])); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepApprovals(t, KINDS);
-      const s = await exportSettingsOf(t); const su = await stepUpSettingsOf(t);
+      const s = await exportSettingsOf(t); const lead = leadMayReport(s, await leadReportOff(t), c.actor.tier); const su = await stepUpSettingsOf(t);
       return {
-        modules: EXPORT_MODULES.map((m) => ({ id: m.id, label: m.label, roles: exportRolesOf(s, m.id, c.actor.tier), choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id, c.actor.tier)] }, m.id) })),
+        modules: EXPORT_MODULES.map((m) => { const roles = exportRolesOf(s, m.id, c.actor.tier); return { id: m.id, label: m.label, roles, choices: exportRoleChoices(m.id), defaults: exportRolesOf({ [m.id]: [...defaultExportRoles(m.id, c.actor.tier)] }, m.id), ...(m.id === "audits" && lead && !roles.includes("auditor") ? { note: LEAD_REPORT_NOTE } : {}) }; }),
         stepUp: STEP_UP_ITEMS.map((x) => ({ id: x.id, label: x.label, module: x.module, moduleLabel: labelOf(x.module), on: needsStepUp(su, x.id), byDefault: x.byDefault })),
         requests: (await approvalsView(t, KINDS, names)).reverse(),
         ...(await flagsView(t, c.actor)), // phase 3c-1c: flagged exports and the blocks
@@ -232,24 +234,27 @@ export function exportRoutes(h: WsHelpers) {
     const me = c.actor; refuse(adminOnly(me.role));
     const mod = str(r.body.module, 40); if (!EXPORT_MODULE_IDS.includes(mod)) invalid("Unknown module.");
     const want = exportRolesInput(r.body.roles, mod); if (!want) invalid("Choose the roles that may export.");
-    const others = (await membersOf(d, me)).filter((m) => m.role === "admin" && m.id !== me.id);
+    const ms = await membersOf(d, me); const others = ms.filter((m) => m.role === "admin" && m.id !== me.id);
     return tx(d, c, async (t) => {
       await sweepApprovals(t, KINDS);
       const from = exportRolesOf(await exportSettingsOf(t), mod, t.actor.tier); const { added, removed } = exportChange(from, want!);
       if (!added.length && !removed.length) invalid("Nothing changed.");
-      let now = from;
-      if (removed.length) { // narrowing: at once
-        now = from.filter((x) => !removed.includes(x)); await writeSettings(t, mod, now);
-        await t.audit("export.permission.narrowed", `${labelOf(mod)}: ${rolesText(from)} → ${rolesText(now)} by ${me.name}`, "Security", false, { record: { kind: SETTINGS.kind, id: mod }, changes: { roles: { from, to: now } } });
+      let now = from; let held: string[] = [];
+      if (removed.length) { // narrowing: at once; the report schedules it holds are named (their person may no longer export the data)
+        now = from.filter((x) => !removed.includes(x));
+        const before = await exportSettingsOf(t); await writeSettings(t, mod, now, removed); const after = await exportSettingsOf(t);
+        const heldBy = (x: Schedule, s: ExportSettings) => scheduleHold(x.name, ms.find((m) => m.id === x.byId) ?? null, x.by, s, t.actor.tier);
+        held = (await t.list<Schedule>("report-schedule")).filter((x) => !heldBy(x.data, before) && heldBy(x.data, after)).map((x) => x.data.name);
+        await t.audit("export.permission.narrowed", `${labelOf(mod)}: ${rolesText(from)} → ${rolesText(now)} by ${me.name}${held.length ? `; report schedules held: ${held.join(", ")}` : ""}`, "Security", false, { record: { kind: SETTINGS.kind, id: mod }, changes: { roles: { from, to: now } } });
       }
-      if (!added.length) return ok({ roles: now, pending: null });
+      if (!added.length) return ok({ roles: now, pending: null, held });
       // widening: a second company admin approves (never the requester)
       const reason = txt(r.body.reason, 300); const short = reasonBlock(reason); if (short) invalid(short);
       if (!others.length) invalid("No other company admin can approve this. Invite a second company admin first.");
       if ((await pendingOf(t, [EXPORT_WIDEN_KIND])).some((a) => a.subject === mod)) invalid(`A request to widen who may export ${labelOf(mod)} is already waiting.`);
       const a = await t.request({ kind: EXPORT_WIDEN_KIND, title: `Let ${rolesText(added)} export ${labelOf(mod)}`, subject: mod, payload: { module: mod, added, from: now, reason },
         needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EXPORT_WIDEN_TTL_H * 3600_000 });
-      return { status: 202, body: { roles: now, pending: a.id } };
+      return { status: 202, body: { roles: now, pending: a.id, held } };
     });
   });
 

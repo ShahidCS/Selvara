@@ -7,7 +7,7 @@ import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
 import { ACCESS_REQUESTS } from "@/lib/requests";
-import { riskLog, riskResetReview } from "@/lib/risk";
+import { riskCancelPending, riskLog, riskResetReview } from "@/lib/risk";
 import { iAm, roleReason } from "@/lib/grcSod";
 import { notifyDemo } from "@/lib/demoNotices";
 import { controlsInheritedText } from "@/lib/rulesWs";
@@ -99,6 +99,13 @@ function revokeAllAccess(p: any, why: string): number {
   p.accounts = [];
   return n;
 }
+/** The owner is part of what an acceptance is decided on, so one that waits for a decision is cancelled when the risk moves, and the person who
+ *  recorded it and the new owner are told (server/ws/risk.ts riskOwnerChanged). */
+function cancelWaiting(r: any, leaver: string, to: string) {
+  const by = String(r.pendingAcceptance?.recordedBy ?? ""); const why = `the owner changed (${leaver} offboarded)`; if (!riskCancelPending(r, why)) return;
+  for (const x of new Set([by, to])) if (x && !iAm(x) && !isSamePerson(x, leaver))
+    notifyDemo(x, `The acceptance of risk ${r.id} ${String(r.title).slice(0, 80)} that was waiting for a decision was cancelled: ${why}.`, x === by ? "/ws/risk" : null);
+}
 /** GAP-037: what the leaver owns moves to the successor in the same step (the same scope as server/ws/people.ts): controls, policies, risks
  *  (not a closed one, which is final), open risk treatment actions, open issues and AI systems that are not archived. An approved risk goes
  *  back to Draft for its new owner (GAP-030). */
@@ -111,7 +118,7 @@ function transferOwnership(p: any, to: string): string {
   for (const x of DATA.policies) if (mine(x.owner)) { x.owner = to; policies++; }
   for (const r of DATA.risks) {
     if (r.status === "Closed") continue;
-    if (mine(r.owner)) { const from = r.owner; r.owner = to; riskLog(r, `Owner changed: ${from} → ${to} (${p.name} offboarded)`); if (riskResetReview(r, "owner")) reset++; risks++; }
+    if (mine(r.owner)) { const from = r.owner; r.owner = to; riskLog(r, `Owner changed: ${from} → ${to} (${p.name} offboarded)`); cancelWaiting(r, p.name, to); if (riskResetReview(r, "owner")) reset++; risks++; }
     for (const a of r.actions || []) if (mine(a.owner) && !a.done && !a.cancelled) { a.owner = to; actions++; }
   }
   for (const x of DATA.issues) if (mine(x.owner) && x.status !== "Closed") { x.owner = to; issues++; }

@@ -8,18 +8,22 @@
    of modules it may open. The posture of a module the person cannot open comes as figures only (scores and statuses without titles, owners
    or text), so a person never sees a risk, issue or control they could not open. */
 import { decidesByDuty, isDuty } from "@/lib/duties";
+import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
-import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, accessDecideBlock, fourEyesPath, evidenceReviewBlock, RISK_APPETITE_SCORE, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock } from "@/lib/rulesWs";
 import { actionable, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
 import { erStatusNow } from "@/lib/evidenceRequests";
 import type { Deps } from "../types";
 import type { ApprovalRow } from "../directory";
 import { withoutArchived, type Control, type FwCustom, type FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { appetiteOf } from "@/lib/governance";
+import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, type BoardPackItems } from "@/lib/reportPacks";
+import { packCheck, packDone } from "./packs";
+import { governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
-import type { Risk } from "./risk";
+import { acceptanceDecision, isAcceptanceKind, type Risk } from "./risk";
 import type { AccessRequest } from "./access";
 import { vendorDueText, type Vendor } from "./vendors";
 import type { Audit } from "./audits";
@@ -49,8 +53,9 @@ const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map(
 
 /** WS9 (decision D12): everything waiting for this person, decided here once for every display (lib/actionable.ts). `team` is the company's
  *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. `active`: the
- *  ids of the active members, read then too, for a company admin (empty for anyone else). */
-export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>): Promise<Actionable> {
+ *  ids of the active members, read then too, for a company admin (empty for anyone else). `gov`: the company's governance settings, read then
+ *  too, which a risk acceptance is decided by. */
+export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
   // GAP-028/GAP-045: what the person owns in a module their role cannot open, for the owner path from My Work (only what it needs)
@@ -85,18 +90,26 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   }, { batch: 500 });
   // four-eyes requests the person may decide now (as the named approver's live delegate too), each on its own
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
-  for (const a of await pendingOf(t, kinds)) { // every open request (paging phase 1c), not only those among the newest 200
+  const waiting = await pendingOf(t, kinds); // every open request (paging phase 1c), not only those among the newest 200
+  const asked = new Map((await t.getMany<Risk>("risk", waiting.filter((a) => isAcceptanceKind(a.kind)).map((a) => String(a.payload.riskId ?? "")))).map((x) => [x.id, x.data])); // the risks they name, by id: the list above stops at its limit
+  for (const a of waiting) {
     const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !opensRequest(me, mod, a)) continue;
     if (approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;
     if (isDuty(a.payload.authority) && !(me.duties ?? []).includes(a.payload.authority)) continue; // gap G4: the acceptance authority the company set
+    // a risk acceptance follows its own rule too (the risk's owner, last editor and submitter as they are now); rejecting needs less than approving
+    let approveBlock: string | null = null;
+    if (isAcceptanceKind(a.kind)) {
+      const r = asked.get(String(a.payload.riskId ?? "")); if (!r || r.pendingAcceptance?.approvalId !== a.id) continue;
+      const may = acceptanceDecision(me, r, a, gov, t.now); if (may.reject) continue; approveBlock = may.approve;
+    }
     const named = a.payload.approverId ? String(a.payload.approverId) : null;
     const as = named ? await actsAs(t, me, named, { requestedBy: a.requestedBy, forbid: a.forbid }) : { ok: true, onBehalfOf: null };
     if (named && a.needs < 2 && !as.ok) continue; // only the named approver (or their delegate) decides it
-    // BP-003: a Compliance Lead decides it here, on the request and the facts of its record, when their role does not open the module or the
+    // BP-003: a Compliance Lead (or a Risk Committee member, for the committee's acceptances) decides it here, on the request and the facts of its record, when their role does not open the module or the
     // module's own screen offers the decision to other roles only
     const byDuty = decidesByDuty(role, me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
-    const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a));
+    const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a, approveBlock));
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
       path: own ? null : approvalPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
   }
@@ -124,6 +137,11 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   for (const x of pol.decide) tasks.push({ id: x.requestId ? `approval:${x.requestId}` : `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.${x.expiresAt ? " Open it, read it and decide before the request expires." : ""}` : "Approved and ready to publish.",
     path: `/ws/policies/${x.id}`, due: x.expiresAt ? dayOfMs(x.expiresAt - 1, me.tz) : null, decision: true, sev: "Medium" });
+  // an emergency change in force although it was rejected or ran out: every company admin sees it until one of them decides,
+  // and the policy's owner the draft of its normal approval until they submit it
+  for (const x of pol.unapproved) tasks.push({ id: `policy-unapproved:${x.id}`, kind: "policy-unapproved", title: `Decide on ${x.name} v${x.ver}: in force without an approval`,
+    detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: true, sev: "High" });
+  for (const x of pol.submit) tasks.push({ id: `policy-submit:${x.id}`, kind: "policy-submit", title: `Submit ${x.name} v${x.ver} for review`, detail: x.detail, path: `/ws/policies/${x.id}`, due: null, decision: false, sev: "High" });
   const acks: AckItem[] = acknowledgesPolicies(role) ? pol.acks.map((p) => ({ id: `ack-${p.id}`, policyId: p.id, title: `${p.name} v${p.ver}`, ver: p.ver })) : [];
 
   // WS4: evidence requests assigned to the person, waiting for them
@@ -161,11 +179,11 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
 }
 
 /** Posture for the Overview: full detail of the modules the role may open is loaded by those modules; the others come as figures only. */
-async function overview(t: WsTx, role: string) {
+async function overview(t: WsTx, me: Actor) {
   const out: Record<string, unknown> = {};
-  if (!modAllowed(role, "risk")) out.risks = (await t.list<Risk>("risk")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", status: riskStatusNow(x.data, isoDayOf(t.now)), review: x.data.review, treat: x.data.treat, l: x.data.l, i: x.data.i, cl: x.data.cl, ci: x.data.ci, rl: x.data.rl, ri: x.data.ri }));
-  if (!modAllowed(role, "issues")) out.issues = (await t.list<Issue>("issue")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", sev: x.data.sev, status: x.data.status, due: issueDueText(x.data.dueDate, isoDayOf(t.now)) }));
-  if (!modAllowed(role, "frameworks")) {
+  if (!readsModule(me, "risk")) out.risks = (await t.list<Risk>("risk")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", status: riskStatusNow(x.data, isoDayOf(t.now)), review: x.data.review, treat: x.data.treat, l: x.data.l, i: x.data.i, cl: x.data.cl, ci: x.data.ci, rl: x.data.rl, ri: x.data.ri }));
+  if (!readsModule(me, "issues")) out.issues = (await t.list<Issue>("issue")).map((x, n) => ({ id: `#${n + 1}`, title: "", owner: "", sev: x.data.sev, status: x.data.status, due: issueDueText(x.data.dueDate, isoDayOf(t.now)) }));
+  if (!readsModule(me, "frameworks")) {
     const state: Record<string, FwState> = {}; for (const s of await t.list<FwState>("fw")) state[s.id] = s.data;
     await withoutArchived(t, state); // BP-015
     // only what readiness needs: scope, which requirements are not applicable (no reasons or names) and which controls they map to
@@ -173,9 +191,9 @@ async function overview(t: WsTx, role: string) {
     for (const [id, s] of Object.entries(state)) figures[id] = { scope: s.scope, snooze: s.snooze, na: Object.fromEntries(Object.keys(s.na ?? {}).map((k) => [k, {}])), mod: {}, reqCtrl: s.reqCtrl ?? {} };
     out.frameworks = { library: LIB_FRAMEWORKS, state: figures, custom: (await t.list<FwCustom>("fw-custom")).map((x) => ({ id: x.id, name: x.data.name, short: x.data.short, kind: x.data.kind, region: x.data.region, version: x.data.version, reqs: x.data.reqs.map((q) => [q[0], "", ...q.slice(2)]) })) };
   }
-  if (!modAllowed(role, "vendors")) out.vendors = (await t.list<Vendor>("vendor")).map((x, n) => ({ id: `#${n + 1}`, name: "", cat: "", tier: x.data.tier, status: x.data.status, due: vendorDueText(x.data.nextReview, isoDayOf(t.now)) }));
-  if (!modAllowed(role, "audits")) out.audits = (await t.list<Audit>("audit")).map((x, n) => ({ id: `#${n + 1}`, name: "", fw: "", auditor: "", period: "", stage: x.data.stage, progress: x.data.progress }));
-  if (!modAllowed(role, "controls")) out.controls = (await t.list<Control>("control")).filter((x) => !x.data.archived).map((x) => ({ id: x.data.id, title: "", owner: "", domain: x.data.domain, status: x.data.status, map: x.data.map }));
+  if (!readsModule(me, "vendors")) out.vendors = (await t.list<Vendor>("vendor")).map((x, n) => ({ id: `#${n + 1}`, name: "", cat: "", tier: x.data.tier, status: x.data.status, due: vendorDueText(x.data.nextReview, isoDayOf(t.now)) }));
+  if (!readsModule(me, "audits")) out.audits = (await t.list<Audit>("audit")).map((x, n) => ({ id: `#${n + 1}`, name: "", fw: "", auditor: "", period: "", stage: x.data.stage, progress: x.data.progress, findings: [] }));
+  if (!readsModule(me, "controls")) out.controls = (await t.list<Control>("control")).filter((x) => !x.data.archived).map((x) => ({ id: x.data.id, title: "", owner: "", domain: x.data.domain, status: x.data.status, map: x.data.map }));
   return out;
 }
 
@@ -186,10 +204,11 @@ export function insightRoutes(h: WsHelpers) {
   const actionableData = wsRoute(h, "work", async (d, _r, c) => {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const active = new Set(c.actor.role === "admin" ? (await membersOf(d, c.actor)).map((m) => m.id) : []);
-    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active)));
+    const gov = modAllowed(c.actor.role, "risk") || c.actor.duties?.length ? await governanceIn(d, c.actor) : {};
+    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures
-  const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor.role))));
+  const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));
   const vendorRequest = wsRoute(h, "work", async (d, r, c) => {
     const name = txt(r.body.name, 120); const reason = txt(r.body.reason, 500);
     if (!name || !reason) invalid("Vendor name and purpose are required.");
@@ -204,12 +223,27 @@ export function insightRoutes(h: WsHelpers) {
       return ok({ id });
     });
   });
-  /** The board pack export, recorded in the company's log (the pack is built in the browser from what the person may see). GAP-001: not an
-   *  External Auditor, whose Overview holds no company figures and offers no pack. */
-  const boardPack = wsRoute(h, "overview", async (d, _r, c) => {
+  /** The board pack export (packs.ts, lib/reportPacks.ts BOARD_PACK): the server gives the named items of the areas this person may export,
+   *  checked for secret-looking values, and records the areas and the rows; the browser lays the pack out with the totals its Overview already
+   *  shows. An area they may not export stays a total. GAP-001: not an External Auditor, whose Overview holds no company figures and offers no pack. */
+  const boardPack = wsRoute(h, "overview", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "exporting the board pack", "admin", "owner", "analyst", "employee"));
-    await tx(d, c, (t) => t.audit("overview.boardpack.exported", "Board & executive pack", "System"));
-    return ok();
+    const pass = await packCheck(d, r, c, BOARD_PACK, { partial: true }); if ("refused" in pass) return pass.refused;
+    const appetite = appetiteOf(await governanceIn(d, c.actor)); const may = (mod: string) => pass.areas.some((a) => a.mod === mod); // before the unit of work (connGuard.ts)
+    const items = await tx(d, c, async (t): Promise<BoardPackItems> => {
+      const today = isoDayOf(t.now); const above: (NonNullable<BoardPackItems["risks"]>)[number][] = [];
+      if (may("risk")) await t.scan<Risk>("risk", { status: { not: "Closed" } }, (batch) => { for (const { data: x } of batch) {
+        const score = (x.cl || x.l) * (x.ci || x.i); // an acceptance past its date is open again (GAP-033); phase 4d: the appetite of its category
+        if (riskStatusNow(x, today) !== "Accepted" && score >= (appetite[x.cat] ?? RISK_APPETITE_SCORE)) above.push({ id: x.id, title: x.title, owner: x.owner, treat: x.treat, score });
+      } });
+      return {
+        risks: may("risk") ? above.sort((a, b) => b.score - a.score).slice(0, BOARD_PACK_ITEMS) : null,
+        issues: may("issues") ? (await t.page<Issue>("issue", { status: { not: "Closed" } }, { limit: BOARD_PACK_ITEMS, sort: "desc" })).rows.map(({ data: x }) => ({ id: x.id, title: x.title, sev: x.sev, owner: x.owner, due: issueDueText(x.dueDate, localDayOf(t.now, t.actor.tz)) })) : null,
+        audits: may("audits") ? (await t.list<Audit>("audit")).map((x) => x.data).filter((x) => x.stage !== "Complete").reverse().map((x) => ({ name: x.name, fw: x.fw, auditor: x.auditor, stage: x.stage, progress: x.progress })) : null,
+        left: boardLeft(pass.left, c.actor.role),
+      };
+    });
+    return packDone(d, r, c, BOARD_PACK, pass, { rows: boardRows(items), body: items }, (t, about, cat) => t.audit("overview.boardpack.exported", `${BOARD_PACK.label}: ${about}`, cat ?? "System"));
   });
   return { "GET ws/data/actionable": actionableData, "GET ws/data/overview": overviewData, "POST ws/vendor-requests": vendorRequest, "POST ws/overview/board-pack": boardPack };
 }

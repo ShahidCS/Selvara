@@ -4,6 +4,7 @@ import { DATA } from "@/lib/data";
 import { WS_AUDIT } from "@/lib/audit";
 import { approvals, approve, getApproval, whyCannotApprove } from "@/lib/approvals";
 import { SodError } from "@/lib/sod";
+import { STALE_COPY } from "@/lib/rulesWs";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { NOTES_MAX, OWNER_VIA, addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "@/features/work/services/ownedDemo";
 import { addIssueNote, proposeIssueClosure, triageAiSignal } from "@/features/work/services/owned";
@@ -178,6 +179,11 @@ describe("AI systems: the description and signal triage", () => {
     describeAiSystemDemo("AI-05", { name: "  ", purpose: "", basis: "" });
     expect(ai("AI-05").name).toBe("Solstice Assistant");
     expect(logged("ai.updated").at(-1)).toBe(`Priya Nair: AI-05 Solstice Assistant${VIA}`);
+  });
+  it("changes only the fields that are sent, and refuses one that changed since the person started", () => {
+    const before = { name: ai("AI-05").name, purpose: ai("AI-05").purpose };
+    describeAiSystemDemo("AI-05", { basis: "Contract", was: { basis: ai("AI-05").basis } }); expect(ai("AI-05")).toMatchObject({ ...before, basis: "Contract" });
+    expect(() => describeAiSystemDemo("AI-05", { basis: "Consent", was: { basis: "No customer data" } })).toThrow(STALE_COPY); expect(ai("AI-05").basis).toBe("Contract");
   });
   it("dismisses a signal with a reason, and refuses a short reason, an unknown signal or action, and a second triage", () => {
     expect(() => triageAiSignalDemo("AI-05", "SG-1", "dismiss", "No")).toThrow("Give a reason of at least 10 characters.");

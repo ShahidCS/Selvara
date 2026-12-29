@@ -3,9 +3,10 @@
    1. One asks to close a company, with a reason and a ticket (a platform request, kind platform-company-close).
    2. A different one approves it (four eyes; never the requester). In that decision the database suspends the company
       (platform_close_company: members lose access) and the closure is recorded (platform record company-closure, status Window).
-   3. For 30 days the company's active admins and owners can still sign in, to read and export its data and nothing else
-      (closing_company_access; core.ts lets such a session use reads and the export routes only). BP-010: a company admin may also place
-      a legal hold, which only stops the deletion.
+   3. For 30 days the company's active admins and owners can still sign in, to read and export its data, and little else
+      (closing_company_access; core.ts lets such a session use reads and the routes of CLOSING_WRITES). BP-010: a company admin may also place
+      a legal hold, which only stops the deletion, and allow once or refuse a flagged export another person asked for (closingMay). A block
+      on exports with secret-looking values that was in force before stays in force.
    4. During those 30 days two super admins can cancel the closure (a request one asks and another approves): the company gets back the
       status it had and its people their access.
    5. After them, the daily purge job (cron/purge, purge.ts) deletes the company through the database (close_company_delete), which
@@ -37,9 +38,12 @@ export const EXPORT_WINDOW_MS = 30 * 86_400_000;
 export const CLOSE_SYSTEM: PActor = { id: null, name: "Company closure job", ip: "system", system: "retention-purge" };
 /** Routes a session in a closing company's export window may use besides reads (GET): the exports, recorded in the company's log. */
 export const CLOSING_WRITES = new Set(["POST ws/exports", "POST ws/exports/:dataset", "POST me/step-up/options", "POST me/step-up", "POST ws/auditlog/exports", "POST ws/auditlog/packages", "POST ws/auditlog/verify", "POST ws/auditlog/checkpoint", "POST auth/sign-out", "POST me/reauth"]);
-/** Whether a session in the export window may make this change: the routes above, and placing a legal hold (never releasing one). */
-export const closingMay = (route: string, path: string[]) => CLOSING_WRITES.has(route) || (route === "POST team/retention/:id/:action" && path[3] === "hold");
-export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data; its admins can also place a legal hold.`;
+/** Whether a session in the export window may make this change: the routes above, placing a legal hold (never releasing one), and deciding one
+ *  flagged export, allow once or refuse, so that it can leave (its own rule stays: a company admin other than the person who asked). Blocking
+ *  exports, and lifting a block, stay closed. */
+export const closingMay = (route: string, path: string[]) => CLOSING_WRITES.has(route) || (route === "POST team/retention/:id/:action" && path[3] === "hold")
+  || (route === "POST ws/export-flags/:id/:decision" && (path[3] === "allow" || path[3] === "refuse"));
+export const closingOnly = (until: number) => `This company is closing. Until ${new Date(until).toISOString().slice(0, 16).replace("T", " ")} UTC its admins and owners can only read and export its data; its admins can also decide a flagged export and place a legal hold.`;
 
 export interface ClosureRecord {
   tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted";

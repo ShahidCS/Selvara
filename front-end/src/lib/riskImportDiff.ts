@@ -21,12 +21,12 @@ export interface ImportDiffChange { field: ImportDiffField; label: string; curre
  *  staged before versions were kept. Null for a row that names no risk that existed when it was staged. */
 export type ImportDiffSince = "same" | "changed" | "created" | "removed" | "unknown" | null;
 /** One staged row. `kind`: what approving does with it: `update` an existing risk, `new` a risk, `closed` leave a closed risk as it is,
- *  `skipped` (the demonstration only) nothing. `changes`: for an update the fields that change, for a new risk every value (current empty). */
+ *  `waiting` leave a risk whose acceptance waits for a decision as it is, `skipped` (the demonstration only) nothing. `changes`: for an update the fields that change, for a new risk every value (current empty). */
 export interface ImportDiffRow {
-  n: number; id: string; title: string; kind: "update" | "new" | "closed" | "skipped";
+  n: number; id: string; title: string; kind: "update" | "new" | "closed" | "waiting" | "skipped";
   changes: ImportDiffChange[]; unchanged: number; since: ImportDiffSince; notes: string[];
 }
-export interface ImportDiffCounts { rows: number; update: number; new: number; closed: number; skipped: number; changedSince: number }
+export interface ImportDiffCounts { rows: number; update: number; new: number; closed: number; waiting: number; skipped: number; changedSince: number }
 /** A page of a staged import's diff (rows `from` to `from + IMPORT_DIFF_PAGE`), with the counts of the whole file. `mine`: the reader
  *  staged it (they may withdraw it, never decide it). */
 export interface ImportDiff {
@@ -37,6 +37,7 @@ export interface ImportDiff {
 /** Rows of the diff in one answer: an import holds up to 5,000 rows, and a page stays far under the 4.5 MB an answer may carry. */
 export const IMPORT_DIFF_PAGE = 100;
 export const IMPORT_DIFF_DENY = "Only an admin who may decide this import, or the person who imported it, can see its changes.";
+export const IMPORT_WAITING_NOTE = "An acceptance of this risk is awaiting a decision, so the import leaves it unchanged. Decide or withdraw the acceptance, then import the row again.";
 export const IMPORT_DIFF_GONE = "The staged import is no longer available.";
 
 /** Who may read a staged import's changes: the person who staged it, or someone who could decide it now (approvalBlock: an approver role,
@@ -64,7 +65,7 @@ export function importChanges(before: ImportDiffValues | null, after: ImportDiff
 /** The counts over every row of a diff. */
 export function importDiffCounts(rows: readonly ImportDiffRow[]): ImportDiffCounts {
   const n = (k: ImportDiffRow["kind"]) => rows.filter((r) => r.kind === k).length;
-  return { rows: rows.length, update: n("update"), new: n("new"), closed: n("closed"), skipped: n("skipped"), changedSince: rows.filter((r) => r.since && r.since !== "same").length };
+  return { rows: rows.length, update: n("update"), new: n("new"), closed: n("closed"), waiting: n("waiting"), skipped: n("skipped"), changedSince: rows.filter((r) => r.since && r.since !== "same").length };
 }
 
 /** What the screen says about a row whose risk changed after the import was staged (shown with a warning icon, never colour alone). */

@@ -2260,7 +2260,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
 
     it("succession: the owner leaving makes the deputy owner, else the longest-serving admin; each audited", async () => {
-      expect(await dir.setRole(O, pat, ola, "admin", "employee", now, log(pat)("member.role.changed", "Ola Berg: admin → employee"))).toBe(true);
+      expect(await dir.setRole(O, pat, ola, "admin", "employee", now, log(pat)("member.role.changed", "Ola Berg: admin → employee"))).toBe(false); // the Company Owner keeps admin
+      expect(await des()).toEqual({ owner: ola, deputy: pat }); expect(await entries("member.role.changed")).toEqual([]);
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id = $2", [O, ola]);
       expect(await des()).toEqual({ owner: pat });
       expect((await entries("company.owner.succeeded")).map((e) => [e.actor, e.target])).toEqual([["System", "Pat Lund became Company Owner (Ola Berg left the role; the deputy succeeded)"]]);
       await admin.query("update public.memberships set status = 'Removed' where tenant_id = $1 and user_id = $2", [O, pat]);
@@ -2272,6 +2274,64 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await dir.decideApproval(O, { id: pat, role: "admin" }, t, true, "Agreed at the board meeting", now, log(pat))).toEqual({ ok: true, status: "Approved" });
       expect(await des()).toEqual({ owner: ola });
       expect((await entries("company.owner.transferred")).at(-1)!.target).toBe("Quin Moss → Ola Berg; requested by Quin Moss, approved by Pat Lund");
+    });
+
+    it("0050: the Company Owner keeps admin: a role request about them is refused and closed, and a transfer closes the open ones about the new owner", async () => {
+      const req = (requester: string, kind: string, title: string, subject: string, payload: Record<string, unknown>, forbid: string[]) =>
+        dir.requestApproval(O, requester, { kind: kind as "team-role", title, subject, payload, needs: 1, approverRoles: ["admin"], forbid, ttlMs: 3600_000 }, now, log(requester)(`approval.${kind}.requested`, title));
+      const status = async (id: string) => (await admin.query("select status, decided_reason from public.approvals where id = $1", [id])).rows[0] as { status: string; decided_reason: string | null };
+      const demote = (requester: string, id: string, name: string) => req(requester, "team-role", `Change ${name} from admin to employee`, id, { userId: id, name, from: "admin", to: "employee" }, [id]);
+      // Ola is the owner: refused and closed in the decision, without the approval, its vote or the change
+      const a = await demote(pat, ola, "Ola Berg"); const before = (await entries("approval.team-role.approved")).length;
+      expect(await dir.decideApproval(O, { id: quin, role: "admin" }, a, true, "Agreed at the board meeting", now, log(quin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/Company Owner keeps the admin role.*closed/) });
+      expect(await status(a)).toEqual({ status: "Withdrawn", decided_reason: "closed: the person is now the Company Owner" });
+      expect((await entries("approval.team-role.withdrawn")).at(-1)!.target).toMatch(/Ola Berg.*closed: the person is now the Company Owner/);
+      expect(await entries("approval.team-role.approved")).toHaveLength(before); expect((await admin.query("select 1 from public.approval_votes where approval_id = $1", [a])).rows).toEqual([]);
+      expect((await dir.membership(O, ola))!.role).toBe("admin"); expect((await des()).owner).toBe(ola);
+      // a transfer to Pat closes the role and offboarding requests about Pat, not the one about Quin
+      const role = await demote(ola, pat, "Pat Lund"); const leave = await req(ola, "offboard", "Offboard Pat Lund", pat, { personId: pat, person: "Pat Lund" }, [pat]); const other = await demote(ola, quin, "Quin Moss");
+      const t = await req(ola, "team-owner", "Make Pat Lund owner", "owner", { to: pat, toName: "Pat Lund", fromName: "Ola Berg" }, [pat]);
+      expect(await dir.decideApproval(O, { id: quin, role: "admin" }, t, true, "Agreed at the board meeting", now, log(quin))).toEqual({ ok: true, status: "Approved" });
+      expect((await des()).owner).toBe(pat); expect([await status(role), await status(leave), await status(other)].map((x) => x.status)).toEqual(["Withdrawn", "Withdrawn", "Pending"]);
+      expect((await entries("approval.offboard.withdrawn")).at(-1)!.target).toMatch(/Offboard Pat Lund.*closed: the person is now the Company Owner/);
+      expect(await dir.decideApproval(O, { id: quin, role: "admin" }, role, true, "Agreed at the board meeting", now, log(quin))).toEqual({ ok: false, code: 409, error: "Request is withdrawn." });
+      // a transfer that cannot be applied closes nothing
+      const keep = await demote(pat, ola, "Ola Berg"); const bad = await req(quin, "team-owner", "Make Ola Berg owner", "owner", { to: ola, toName: "Ola Berg", fromName: "Quin Moss" }, [ola]);
+      expect(await dir.decideApproval(O, { id: pat, role: "admin" }, bad, true, "Agreed at the board meeting", now, log(pat))).toMatchObject({ ok: false, code: 409 });
+      expect((await status(keep)).status).toBe("Pending");
+      await admin.query("update public.approvals set status = 'Withdrawn' where tenant_id = $1 and status = 'Pending'", [O]);
+
+      // decided by platform staff: Pat is the owner and the only admin who is not excluded
+      await admin.query("update public.memberships set role = 'employee' where tenant_id = $1 and user_id = $2", [O, quin]);
+      const p = await ask(ola, "team-role", pat, { userId: pat, name: "Pat Lund", from: "admin", to: "employee" }, [pat]);
+      expect(await decide(zed, p, true)).toBe("conflict"); expect((await status(p)).status).toBe("Withdrawn"); expect((await dir.membership(O, pat))!.role).toBe("admin");
+      expect((await entries("approval.team-role.withdrawn")).at(-1)).toMatchObject({ actor: "Platform", target: expect.stringMatching(/closed: the person is now the Company Owner/) });
+      const about = await demote(pat, ola, "Ola Berg"); const back = await ask(pat, "team-owner", "owner", { to: ola, toName: "Ola Berg", fromName: "Pat Lund" }, [ola]);
+      expect(await decide(zed, back, true)).toBe("ok"); expect((await des()).owner).toBe(ola); expect((await status(about)).status).toBe("Withdrawn");
+      await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id = $2", [O, quin]);
+      // safe to run again
+      await admin.query(readFileSync(path.join(MIGRATIONS, "0050_owner_keeps_admin_and_mfa_people.sql"), "utf8"));
+    });
+
+    it("0050: platform staff see whose MFA they may reset: admins and owners, and every active member who belongs to more than one company, counting what can come back", async () => {
+      const P = randomUUID(); const people = () => app.tx({ tenantId: null, userId: vic, platform: true }, (q) => q.query("select * from platform_mfa_reset_people()"));
+      const rows = async (id: string) => (await plat.mfaResetPeople(vic)).filter((x) => x.userId === id).map((x) => [x.tenantId, x.role]).sort();
+      expect(await rows(mel)).toEqual([]); expect(await rows(ola)).toEqual([[O, "admin"]]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-second', 'Company P', $2)", [P, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'viewer', 'Active', $3)", [P, mel, now]);
+      expect(await rows(mel)).toEqual([[O, "employee"], [P, "viewer"]].sort()); expect((await people()).length).toBeGreaterThan(2);
+      // the person's own company rule and this list count the same memberships (server/directory.ts inSeveralCompanies)
+      const mStatus = (x: string) => admin.query("update public.memberships set status = $3 where tenant_id = $1 and user_id = $2", [P, mel, x]); const tStatus = (x: string) => admin.query("update public.tenants set status = $2 where id = $1", [P, x]);
+      const several = () => dir.inSeveralCompanies(mel); expect(await several()).toBe(true); expect(await dir.inSeveralCompanies(ola)).toBe(false);
+      await mStatus("Suspended"); expect(await rows(mel)).toEqual([[O, "employee"]]); expect(await several()).toBe(true); // served from the company they are active in
+      await tStatus("Suspended"); expect(await rows(mel)).toEqual([[O, "employee"]]); expect(await several()).toBe(true);
+      await mStatus("Active"); expect(await rows(mel)).toEqual([[O, "employee"], [P, "viewer"]].sort()); expect(await several()).toBe(true);
+      await tStatus("Active"); for (const over of ["Removed", "Pending"]) { await mStatus(over); expect(await rows(mel), over).toEqual([]); expect(await several(), over).toBe(false); }
+      await mStatus("Active"); await tStatus("Closed"); expect(await rows(mel)).toEqual([]); expect(await several()).toBe(false);
+      expect(await code(plat.mfaResetPeople(ola))).toBe("42501"); expect(await code(app.tx({ tenantId: O, userId: ola }, (q) => q.query("select * from platform_mfa_reset_people()")))).toBe("42501");
+      for (const fn of ["platform_mfa_reset_people()", "platform_assist_decide(uuid, boolean, text)"]) for (const role of ["anon", "authenticated", "service_role", "selvara_app"])
+        expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app");
+      await admin.query("delete from public.memberships where tenant_id = $1", [P]);
     });
 
     it("platform_assist_decide: an elevated super admin only, people decisions only, refused once the company has an approver of its own", async () => {

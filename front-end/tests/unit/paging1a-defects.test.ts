@@ -164,3 +164,16 @@ describe("paging phase 1a: an agent's track record", () => {
     expect((await call("POST", "ws/assistant/agents/AG-1/autonomy/raise", { reason: "It has a long clean record" }, jordan.cookie)).status).toBe(200);
   });
 });
+
+describe("My Work's policies", () => {
+  it("lists the policies to acknowledge and an emergency change in force without an approval, however many policies the company has", async () => {
+    const { jordan, casey, owen, priya } = await team();
+    fill("policy", WS_LIST_LIMIT, () => ({ name: "Older policy", ver: "1.0", owner: "Owen Hart", ownerId: owen.id, versions: [], exceptions: [], changeLog: [] }));
+    const version = (ver: string, more: Record<string, unknown>) => ({ ver, name: "Remote work", body: "Text", cycle: 12, author: "Owen Hart", authorId: owen.id, status: "Published", publishedAt: "2027-01-02", effective: "2027-01-02", ...more });
+    newest("policy", "POL-99", { name: "Remote work", ver: "1.1", owner: "Owen Hart", ownerId: owen.id, versions: [version("1.0", { status: "Superseded" }), version("1.1", { emergency: true, exceptionId: "PX-1" })], changeLog: [],
+      exceptions: [{ id: "PX-1", ver: "1.1", status: "Rejected", by: "Jordan Avery", byId: jordan.id, at: "2027-01-02", dueBy: "2027-01-09", reason: "Active incident", approvalId: "none", decidedBy: "Casey Morgan", decidedAt: "2027-01-03" }] });
+    const work = async (c: string) => body<{ tasks: { id: string }[]; acks: { policyId: string }[] }>(await call("GET", "ws/data/actionable", {}, c));
+    expect((await work(priya.cookie)).acks.map((x) => x.policyId)).toEqual(["POL-99"]);
+    expect((await work(casey.cookie)).tasks.map((x) => x.id)).toContain("policy-unapproved:POL-99");
+  });
+});

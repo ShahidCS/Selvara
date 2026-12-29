@@ -5,7 +5,7 @@ import { useModState, setModState } from "@/lib/store";
 import {
   REQ_PAGE, REQ_ST, NOT_ASSESSED, fwAssessed, fwBand, fwBandLabel, fwBandOf, fwCanAdmin, fwEdits, fwGroupMap, fwGroupStat, fwReqControls, fwScore, fwSnoozed, reqStatus,
 } from "@/lib/frameworks";
-import { codeWidth, csvCell, downloadText } from "@/lib/format";
+import { codeWidth } from "@/lib/format";
 import { uiMessage } from "@/lib/grcSod";
 import * as fw from "./services/frameworks";
 import { useLayer } from "@/hooks/useLayer";
@@ -18,7 +18,7 @@ import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
 import { openRequestEvidence } from "@/components/kit/EvidenceRequestForm";
 import { whyCannotRequest } from "@/services/evidenceRequests";
-import { useTableExport } from "@/components/kit/TableExport";
+import { saveDocument, useTableExport } from "@/components/kit/TableExport";
 
 /** The "Next audit" figure is a date when the framework's milestone text has one; the full text goes in the caption. */
 const auditDate = (s?: string) => (s ? (/\b\d{1,2} [A-Z][a-z]{2} \d{4}\b/.exec(s)?.[0] ?? /\b(19|20)\d{2}\b/.exec(s)?.[0] ?? null) : null);
@@ -42,23 +42,13 @@ export function FwDetail({ fwId }: { fwId: string }) {
   const passing = ctrls.filter((c) => c.status === "Pass").length, needs = ctrls.filter((c) => c.status !== "Pass").length;
   const gm = fwGroupMap(f.id);
 
-  const gapExport = async () => {
-    const head = ["Framework", "Requirement ID", "Requirement title", "Group", "Status", "Mapped controls", "Not applicable reason"];
-    const body = cat.r.filter((r) => reqStatus(f.id, r[0]) !== "Met").map((r) => {
-      const st = reqStatus(f.id, r[0]); const na = fwEdits.get().NA[f.id]?.[r[0]];
-      return [f.name, r[0], r[1], (r[2] ? r[2] + " " : "") + (gm[r[2]] || ""), st, fwReqControls(f.id, r[0]).filter((c) => inAuditorScope("controls", c.id)).map((c) => c.id + " (" + c.status + ")").join("; "), na ? na.reason : ""];
-    });
-    const csv = [head].concat(body).map((r) => r.map(csvCell).join(",")).join("\r\n");
-    // the export permission is checked and the audit entry written first: a refusal means no file is made
-    try { await fw.logGapExport(f.id, f.name, body.length); } catch (e) { L.toast(uiMessage(e), false); return; }
-    if (!downloadText("gap-assessment-" + f.id + ".csv", csv, "text/csv;charset=utf-8")) { L.toast("Download not available in this view", false); return; }
-    L.toast("Gap assessment exported (" + body.length + " row" + (body.length !== 1 ? "s" : "") + ")");
-  };
   const reqRows = () => (cat ? cat.r.map((r) => {
     const na = fwEdits.get().NA[f.id]?.[r[0]];
     return { fw: f.id, fwName: f.name, ref: r[0], title: r[1], group: r[2] ?? "", groupName: [r[2], gm[r[2] ?? ""]].filter(Boolean).join(" "), guidance: r[3] ?? "", status: reqStatus(f.id, r[0]),
       controls: fwReqControls(f.id, r[0]).filter((c) => inAuditorScope("controls", c.id)).map((c) => `${c.id} (${c.status})`).join("; "), naReason: na ? na.reason : "" };
   }) : []);
+  // the server checks, builds and records the file; a refusal says why and no file is made
+  const gapExport = () => saveDocument(L, "framework.gap.exported", (token) => fw.exportGapAssessment(f.id, f.name, reqRows(), token), "Gap assessment exported");
   const exportRequirements = () => exportReqs?.run({ tab: reqF !== "all" ? reqF : null, q: rq.trim(), filters: { fw: f.id, ...(grp ? { group: grp } : {}) } }, reqRows());
   const viewInControls = () => { setModState("controls.fw", f.id); setModState("controls.status", "All"); setModState("controls.q", ""); setModState("controls.page", 1); go("/ws/controls"); };
 

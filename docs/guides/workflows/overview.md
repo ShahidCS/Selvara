@@ -32,7 +32,7 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 1. **Any member with Overview** opens it → the server sends figures-only data for each module the role cannot open (the role's own modules supply full detail) → the page shows KPIs and lists only items whose module the role can open.
 2. **External Auditor** opens it → the server returns no company figures → the page lists their engagements with live access.
-3. **Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server records `overview.boardpack.exported` → the browser builds the printable pack from what it holds.
+3. **Company Admin, Owner, Risk Analyst or Member** exports the board pack → the server gives the named risks, issues and audits of the areas the person may export (after the company's confirmation and value check) and records `overview.boardpack.exported` → the browser builds the printable pack from them and from the totals the Overview already shows.
 
 ## 5. Permissions
 
@@ -51,7 +51,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Reject / return | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Risk Analyst: Board pack built in the browser from what the role may see (figures only for modules it cannot open). · Member: As analyst: figures only for every source module. |
+| Download / export | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Control, Policy & Risk Owner: Named items only for the areas the company lets Owners export (all by default). · Risk Analyst: Totals only by default; named items of Risk and Issues once the company lets the role export them. · Member: Totals only: the role opens none of the modules behind the pack. |
 | Archive | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Restore | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Soft delete | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -80,7 +80,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| overview.boardpack.exported | board pack exported | actor, time, target "Board & executive pack", category System, &lt;IP&gt; (the pack's content is not recorded) |
+| overview.boardpack.exported | board pack exported | actor, time, target "Board & executive pack: n rows; data: areas; totals only for areas", category System (Security after a step-up or an allowance), &lt;IP&gt; (never the pack's content) |
 
 ## 10. Edge cases
 
@@ -100,14 +100,14 @@ Company Admin and Owner: full posture (all six source modules are theirs). Risk 
 
 **Who can export the board pack?**
 
-Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses the export record from anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). The pack is built in the browser from data the server already limited for that role; the server records only that an export happened.
+Company Admin, Owner, Risk Analyst and Member, from the page. The server refuses anyone else, including an External Auditor, whose Overview holds no company figures and offers no pack (GAP-001). Risks above appetite, open issues and audits in progress are named only where the person's role opens the module and the company lets it export that module (Team & Rules › Export permissions); otherwise the pack gives the total and says why. With the default permission a Risk Analyst's and a Member's pack holds totals only.
 
 ## In the demonstration build
 
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demonstration shows month-on-month deltas and a demo trend series; production shows current figures only (no stored history).
-- The demonstration does not record the board pack export on a server.
+- The demonstration applies the same export permission, confirmation and value check to its own data and records the export in its in-browser log.
 
 ## Known gaps
 

@@ -16,7 +16,7 @@ import {
 import { API_ON } from "@/lib/rbac";
 import {
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
-  riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
+  riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskAcceptPendingBlock, riskNoDeciderText, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
 /** A risk submitted for approval is neither accepted nor closed until the review is decided (server/ws/risk.ts accept and close). */
@@ -25,6 +25,9 @@ const RISK_AWAITING_REVIEW = "The risk is awaiting approval. Decide the review f
  *  admin up to High; GAP-034 keeps it in the demonstration too) and no acceptance while the review is awaiting a decision. */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
   (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+import roles from "@/data/roles.json";
+import { notifyDemo } from "@/lib/demoNotices";
+import { selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 
@@ -53,6 +56,10 @@ function retireExpired(r: any, then: string) {
   r.invalidatedAcceptance = { ...r.acceptance, invalidatedAt: todayIso(), invalidatedReason: "expired on " + r.acceptance.until + "; " + then };
   delete r.acceptance;
 }
+
+/** The demonstration's people who may verify this Board evidence: its approver roles, never the person asking or someone the request leaves out. */
+const boardDeciders = (a: { approverRoles: string[]; requestedBy: string; forbid: string[] }): string[] =>
+  (roles as unknown as { ROLES: { id: string; person: string }[] }).ROLES.filter((x) => a.approverRoles.includes(baseRole(x.id)) && ![a.requestedBy, ...a.forbid].some((y) => isSamePerson(y, x.person))).map((x) => x.person);
 
 export interface RiskInput { title: string; desc: string; cat: string; owner: string; ownerId?: string; l: number; i: number; rl: number; ri: number; treat: string }
 
@@ -90,13 +97,14 @@ export function editRisk(id: string, f: RiskContent): Promise<Res<{ changed: str
     return { ok: true, changed, reviewReset };
   }, () => post<Res<{ changed: string[]; reviewReset: boolean }>>(`/risks/${enc(id)}/edit`, f));
 }
-export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; pendingCancelled: boolean; reviewReset: boolean };
+export type ScoresSaved = { before: RiskScores; changed: string[]; invalidated: string; reviewReset: boolean };
 /** A6 (owner decision): the scores are saved together, only with an explicit Save, and saving still makes the person the last editor (SOD_MATRIX).
  *  `expect` is for Undo: the scores the save left. If anyone changed them since, Undo is refused rather than overwriting their change. */
 export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?: RiskScores; undo?: boolean } = {}): Promise<Res<ScoresSaved>> {
   return viaApi<Res<ScoresSaved>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     if (Object.keys(scores).some((f) => !RISK_SCORE_FIELDS.includes(f))) return { ok: false, msg: "Invalid score field" };
     const before = riskScoresOf(r);
     if (o.expect && RISK_SCORE_FIELDS.some((f) => (before as any)[f] !== (o.expect as any)[f])) return { ok: false, msg: "The scores were changed again after your save, so it cannot be undone. Check the current scores." };
@@ -107,16 +115,16 @@ export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?
     r.reviewed = todayIso(); touch(r);
     riskLog(r, (o.undo ? "Score change undone (" : "Scores updated (") + changed.map((f) => f + "=" + r[f]).join(", ") + ")");
     const reviewReset = riskResetReview(r, "scores");
-    /* an acceptance only holds for the scores it was given on: re-check, and drop a pending acceptance whose evidence no longer matches */
+    /* an acceptance only holds for the scores it was given on: re-check */
     const invalidated = riskRevalidateAcceptance(r);
-    const pendingCancelled = !!r.pendingAcceptance && sRes(r) !== r.pendingAcceptance.score && riskCancelPending(r, "residual score changed to " + sRes(r) + " before the evidence was verified");
-    return { ok: true, before, changed, invalidated: invalidated || "", pendingCancelled, reviewReset };
+    return { ok: true, before, changed, invalidated: invalidated || "", reviewReset };
   }, () => post<Res<ScoresSaved>>(`/risks/${enc(id)}/scores`, { scores, ...(o.expect ? { expect: o.expect } : {}), ...(o.undo ? { undo: true } : {}) }));
 }
 export function mapControl(id: string, cid: string): Promise<Res<{ reviewReset: boolean }>> {
   return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     if (!cid || !riskCtrl(cid)) return { ok: false, msg: "Control not found" };
     r.linked = r.linked || [];
     if (r.linked.includes(cid)) return { ok: false, msg: "Control already mapped" };
@@ -128,6 +136,7 @@ export function unmapControl(id: string, cid: string): Promise<Res<{ reviewReset
   return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     if (!(r.linked || []).includes(cid)) return { ok: false, msg: "That control is not mapped." };
     r.linked = (r.linked || []).filter((x: string) => x !== cid); touch(r); riskLog(r, "Unmapped control " + cid);
     return { ok: true, reviewReset: riskResetReview(r, "mapped controls") };
@@ -138,7 +147,9 @@ export function toggleAction(id: string, ai: number): Promise<Res<{ done: boolea
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND; notClosed(r);
     if (r.actions[ai].cancelled) return { ok: false, msg: "This action was cancelled." };
-    r.actions[ai].done = !r.actions[ai].done; touch(r);
+    const waits = riskAcceptPendingBlock(r); // as the server: progress is recorded without making the person the last editor; nothing done is opened again
+    if (waits && r.actions[ai].done) return { ok: false, msg: waits };
+    r.actions[ai].done = !r.actions[ai].done; if (waits) riskLog(r, `Action done: ${r.actions[ai].text} (while an acceptance waits for a decision)`); else touch(r);
     if (r.actions.every((a: any) => a.done || a.cancelled)) {
       r.actions.forEach((a: any) => { if (!a.at) a.at = todayIso(); });
       riskLog(r, "All treatment actions complete; exposure at residual");
@@ -150,6 +161,7 @@ export function addAction(id: string, a: { text: string; owner: string; ownerId?
   return viaApi<Res<{ text: string; reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     const t = clampText(a.text, 300); if (!t) return { ok: false, msg: "Action is required." };
     r.actions = r.actions || [];
     r.actions.push({ text: t, owner: clampText(a.owner, 100), due: isIsoDate(a.due) ? a.due : "", done: false }); touch(r);
@@ -161,6 +173,7 @@ export function submitRisk(id: string): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     if (r.status === "Expired") throw new SodError(RISK_EXPIRED_SUBMIT); // GAP-033: accept it again or reopen it
     if (!riskMapped(r).length) return { ok: false, msg: r.linked?.length ? RISK_ONLY_ARCHIVED : "Map at least one control before submitting" }; // BP-015
     r.review = "Submitted"; r.status = r.status === "Open" ? "In review" : r.status; r.submittedBy = getActor().name; touch(r); riskLog(r, "Submitted for approval");
@@ -208,13 +221,17 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
       if (why.length < 20) return { ok: false, msg: "Give a reason of at least 20 characters." };
       const bad = validateAcceptExpiry(until); if (bad) return { ok: false, msg: bad };
       const e: BoardEvidence = ev.value as BoardEvidence;
+      const forbid = [r.owner, r.lastEditedBy, r.submittedBy].filter(Boolean); const approverRoles = ["admin", "owner"];
+      const deciders = boardDeciders({ approverRoles, requestedBy: me, forbid });
+      if (!deciders.length) return { ok: false, msg: riskNoDeciderText("a Company Admin or a Process Owner") }; // as the server: a request nobody can decide is not made
       const ap = requestApproval({
-        kind: "risk.board-evidence", title: "Verify Board evidence " + e.ref + " for " + r.id, subject: r.id, needs: 1, approverRoles: ["admin", "owner"],
-        forbid: [r.owner, r.lastEditedBy, r.submittedBy].filter(Boolean), ttlHours: 72,
+        kind: "risk.board-evidence", title: "Verify Board evidence " + e.ref + " for " + r.id, subject: r.id, needs: 1, approverRoles,
+        forbid, ttlHours: 72,
         payload: { riskId: r.id, ref: e.ref, date: e.date, body: e.body, minutes: e.minutes, residual: sc },
       });
       r.pendingAcceptance = { by: BOARD, at: todayIso(), until, note: why, comp, recordedBy: me, recordedRole: rec.label, required: BOARD, score: sc, board: e, approvalId: ap.id };
       riskLog(r, "Board evidence " + e.ref + " recorded for acceptance; awaiting verification (" + ap.id + ")");
+      deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, "/ws/risk"));
       wsLog("risk.board-evidence.recorded", r.id + " — Board ref " + e.ref + " (" + e.date + ", " + e.body + "), approval " + ap.id, "Risk");
       return { ok: true, pending: true, approvalId: ap.id };
     }
@@ -280,7 +297,7 @@ export function decideSecondApproval(id: string, decision: "approve" | "reject",
   return viaApi<Res>(() => ({ ok: false, msg: "The demonstration has no acceptance awaiting a second approval." }),
     () => post<Res>(`/risks/${enc(id)}/second-approval/decision`, { decision, reason: reasonIn }));
 }
-/** The recorder can withdraw evidence that is still awaiting verification. */
+/** The recorder can withdraw an acceptance that still waits for a decision (production: whatever it waits for). */
 export function withdrawBoardEvidence(id: string): Promise<Res> {
   return viaApi<Res>(() => {
     const r = riskFindR(id); if (!r) return NOT_FOUND;
@@ -301,6 +318,7 @@ export function syncBoardEvidence(): void {
     if (!ap) return;
     if (ap.status === "Approved") finalizeBoardAcceptance(r);
     else if (ap.status !== "Pending") {
+      if (ap.status === "Expired") notifyDemo(String(p.recordedBy), `Nobody decided the acceptance you recorded for risk ${r.id} ${String(r.title).slice(0, 80)} in time, so it did not take effect. Record it again if the risk is still to be accepted.`, "/ws/risk");
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " " + ap.status.toLowerCase() + "; acceptance not effective");
       wsLog("risk.board-evidence." + ap.status.toLowerCase(), r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
@@ -317,12 +335,24 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
 }
 /** GAP-037: why the signed-in person cannot change a risk's owner (null = may): company admins and owners, on a risk that is not closed. */
 export const ownerChangeBlock = (r: { status: string }): string | null => riskOwnerRoleBlock(role().replace(/2$/, "")) || riskClosedBlock(r.status);
+/** Why nothing an acceptance is decided on (scores, mapped controls, treatment actions, the owner) can change now, or null (the server refuses it
+ *  the same way). */
+export const acceptPendingBlock = (r: { pendingAcceptance?: unknown }): string | null => riskAcceptPendingBlock(r);
+/** Why the signed-in person cannot approve, and cannot reject, the acceptance that waits on this risk (null: they may). In production the
+ *  server answers for them (ws/risk.ts acceptanceDecision, sent with the register); the demonstration knows only Board evidence. */
+export function acceptanceBlocks(r: any): { approve: string | null; reject: string | null } {
+  const p = r.pendingAcceptance; const unknown = "Reload the page to see whether you may decide this acceptance.";
+  if (API_ON) return p?.decide ?? { approve: unknown, reject: unknown }; // no answer: not offered
+  const why = selfReason("you recorded, own or last edited this risk, so you cannot verify its Board evidence", p?.recordedBy, r.owner, r.lastEditedBy, r.submittedBy) || boardVerifyBlock(r);
+  return { approve: why, reject: why };
+}
 /** GAP-037: a direct, audited change of the risk's owner, with a reason. The new owner is a current person (production: an active member whose
  *  role can work on risks), never the person making the change. An approved risk goes back to Draft (GAP-030). Throws SodError. */
 export function changeRiskOwner(id: string, to: { name: string; id?: string }, reasonIn: string): Promise<Res<{ owner: string; reviewReset: boolean }>> {
   return viaApi<Res<{ owner: string; reviewReset: boolean }>>(() => {
     assertRole("changing a risk's owner", "admin", "owner");
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     const p = DATA.people.find((x) => isSamePerson(x.name, to.name));
     if (!p) return { ok: false, msg: "Choose an active member of your company." };
     if (isSamePerson(r.owner, p.name)) return { ok: false, msg: "That person already owns this risk." };
@@ -339,6 +369,7 @@ export function cancelAction(id: string, ai: number, whyIn: string): Promise<Res
   return viaApi<Res<{ text: string; reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r || !r.actions || !r.actions[ai]) return NOT_FOUND; notClosed(r);
+    { const why = riskAcceptPendingBlock(r); if (why) return { ok: false, msg: why }; }
     const a = r.actions[ai]; if (a.done || a.cancelled) return { ok: false, msg: "This action is already done or cancelled." };
     const why = clampText(whyIn, 300); if (why.length < 10) return { ok: false, msg: "Give a reason of at least 10 characters." };
     a.cancelled = true; a.cancelReason = why; touch(r); riskLog(r, "Action cancelled: " + a.text + " (" + why + ")");

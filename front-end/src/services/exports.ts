@@ -17,6 +17,7 @@ import {
   EXPORT_MAX_BYTES, EXPORT_MAX_ROWS, EXPORT_MODULES, EXPORT_MODULE_IDS, EXPORT_TOO_LARGE, EXPORT_UNBLOCK_KIND, exportTooManyBytesMsg, exportTooManyRowsMsg, STEP_UP_FAILED_MSG, STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED, STEP_UP_TTL_MS, baseRoleOf, canExportModule, exportChange, exportFileName, exportPurpose,
   exportRoleChoices, exportRolesInput, exportRolesOf, rolesText, defaultExportRoles, type ExportSettings,
 } from "@/lib/exportPolicy";
+import { DOCUMENT_PACKS, areasNeedStepUp, packAbout, packAreas, packBlock, packPage, packSecrets, scheduleHold, type DocumentAction, type PackArea, type PackFile, type PackRow, type ReportPack } from "@/lib/reportPacks";
 import { REASON_MIN } from "@/lib/rules";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import {
@@ -25,6 +26,7 @@ import {
 } from "@/lib/exportFlags";
 import { secretKindOf } from "@/lib/secretPatterns";
 import { notifyDemo } from "@/lib/demoNotices";
+import { SCHED_PACKS } from "@/lib/trustData";
 import roles from "@/data/roles.json";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { API_BASE, API_MODE, ApiError, apiFetch, netFetch, viaApi } from "@/services/http";
@@ -77,14 +79,14 @@ export async function loadExportAccess(force = false): Promise<ExportAccess> {
 }
 
 /* ---------- the step-up ---------- */
-export interface StepUpOptions { totp: boolean; passkey: boolean; /** signed in with single sign-on: they may have no Selvara password */ sso?: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
+export interface StepUpOptions { totp: boolean; passkey: boolean; /** signed in with single sign-on: they may have no Selvara password */ sso?: boolean; /** and single sign-on does not stand in for it: only the password itself counts */ ownPassword?: boolean; /** the password is needed with a passkey too */ both?: boolean; challenge?: string; rpId?: string; allow?: string[]; /** demonstration only: the code to type */ demoCode?: string }
 export function stepUpOptions(purpose: string): Promise<StepUpOptions> {
   return viaApi<StepUpOptions>(() => {
     const code = String(100000 + Math.floor(Math.random() * 900000)); demoCode = { code, purpose, exp: Date.now() + 2 * 60_000 };
     return { totp: true, passkey: false, demoCode: code };
   }, () => apiFetch<StepUpOptions>("/me/step-up/options", { method: "POST", body: JSON.stringify({ purpose }) }));
 }
-export type StepUpProof = { method: "totp"; password: string; code: string } | { method: "passkey"; assertion: { id: string; authenticatorData: string; clientDataJSON: string; signature: string } };
+export type StepUpProof = { method: "totp"; password: string; code: string } | { method: "passkey"; password?: string; assertion: { id: string; authenticatorData: string; clientDataJSON: string; signature: string } };
 /** Confirms it is the person; returns a token for this one action. */
 export function confirmStepUp(purpose: string, proof: StepUpProof): Promise<string> {
   return viaApi<string>(() => {
@@ -154,7 +156,7 @@ const ADMIN_PERSONAS = (roles as unknown as { ROLES: { id: string; person: strin
 const FLAGS_PAGE = "/ws/team/exports";
 const values = (n: number) => `${n} secret-looking value${n === 1 ? "" : "s"}`;
 const utcMin = (ms: number) => `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-const exportPageOf = (dataset: string) => { const m = exportDataset(dataset)?.module ?? "work"; return `/ws/${m === "approvals" ? "team" : m}`; };
+const exportPageOf = (dataset: string) => { const pack = packPage(dataset); if (pack) return pack; const m = exportDataset(dataset)?.module ?? "work"; return `/ws/${m === "approvals" ? "team" : m}`; };
 function sweepDemoFlags() {
   for (const f of demoFlags) if (f.status === "Allowed" && !(Number(f.allowedUntil) > Date.now())) { f.status = "Expired"; wsLog("export.secret.expired", `${f.id}: ${f.datasetLabel} for ${f.requesterName}, not used within 24 hours`, "Security"); }
 }
@@ -203,6 +205,10 @@ const demoFlagView = (): { flags: FlagRow[]; blocks: FlagBlocksView } => {
     },
   };
 };
+/** Production: once the server has answered a change, what this person may export and every screen that shows the settings are read again. */
+async function changed<T>(sent: Promise<T>): Promise<T> {
+  const out = await sent; await loadExportAccess(true).catch(() => undefined); bumpData(); return out;
+}
 /** A company admin decides a flagged export (never their own): allow once, refuse, block this person, block for the whole company. */
 export function decideFlag(id: string, decision: FlagDecision, note = ""): Promise<{ id: string; status: FlagStatus }> {
   return viaApi(() => {
@@ -226,7 +232,7 @@ export function decideFlag(id: string, decision: FlagDecision, note = ""): Promi
       : `${a.name} refused your ${f.datasetLabel} export (${f.id}) and blocked exports with secret-looking values for the whole company: such exports are now refused at once.`, exportPageOf(f.dataset));
     bumpData();
     return { id: f.id, status: f.status };
-  }, () => apiFetch<{ id: string; status: FlagStatus }>(`/ws/export-flags/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ note }) }));
+  }, () => changed(apiFetch<{ id: string; status: FlagStatus }>(`/ws/export-flags/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ note }) })));
 }
 /** Asks a second company admin to lift a block (one person's, by member id, or the company's). */
 export function liftFlagBlock(scope: "person" | "company", userId: string | null, reason: string): Promise<{ pending: string }> {
@@ -241,12 +247,12 @@ export function liftFlagBlock(scope: "person" | "company", userId: string | null
     wsLog(`approval.${EXPORT_UNBLOCK_KIND}.requested`, `${unblockTitle(scope, userId)} (${pending})`, "Approval");
     bumpData();
     return { pending };
-  }, () => apiFetch<{ pending: string }>("/ws/export-flags/unblock", { method: "POST", body: JSON.stringify({ scope, userId, reason }) }));
+  }, () => changed(apiFetch<{ pending: string }>("/ws/export-flags/unblock", { method: "POST", body: JSON.stringify({ scope, userId, reason }) })));
 }
 const unblockTitle = (scope: "person" | "company" | undefined, person: string | null | undefined) => (scope === "company" ? "Lift the company-wide block on exports with secret-looking values" : `Lift the block on ${person}'s exports with secret-looking values`);
 
 /* ---------- export permissions (Team & Rules) ---------- */
-export interface ExportModuleRow { id: string; label: string; roles: string[]; choices: string[]; defaults: string[] }
+export interface ExportModuleRow { id: string; label: string; roles: string[]; choices: string[]; defaults: string[]; /** who else may export part of it, in words (the lead auditor's engagement report) */ note?: string }
 /** `kind`: a widening of who may export, (phase 3c-1) taking exports off the step-up list, or (phase 3c-1c) lifting a block. */
 export interface ExportRequestRow { id: string; kind: "widen" | "relax" | "unblock"; title: string; requestedBy: string; status: string; createdAt: number; mine: boolean; block: string | null; module: string }
 /** Phase 3c-1: an export and whether it needs a step-up now. */
@@ -269,15 +275,20 @@ export function getExportSettings(): Promise<ExportSettingsView> {
       flags: x.flags ?? [], blocks: x.blocks ?? { company: null, people: [] } };
   });
 }
-/** Saves a module's list: a narrowing applies at once, a widening becomes a request for a second company admin (`pending`). */
-export function setExportRoles(module: string, roles: string[], reason = ""): Promise<{ roles: string[]; pending: string | null }> {
+/** Saves a module's list: a narrowing applies at once, a widening becomes a request for a second company admin (`pending`). `held`: the report
+ *  schedules a narrowing holds, because the person who set each up may no longer export its data. */
+export function setExportRoles(module: string, roles: string[], reason = ""): Promise<{ roles: string[]; pending: string | null; held: string[] }> {
   return viaApi(() => {
     const a = me(); if (a.base !== "admin") throw new SodError("Only a company admin can change who may export.");
     if (!EXPORT_MODULE_IDS.includes(module)) throw new SodError("Unknown module.");
     const want = exportRolesInput(roles, module)!; const from = exportRolesOf(demoSettings, module); const { added, removed } = exportChange(from, want);
     if (!added.length && !removed.length) throw new SodError("Nothing changed.");
-    let now = from;
-    if (removed.length) { now = from.filter((x) => !removed.includes(x)); demoSettings = { ...demoSettings, [module]: now }; wsLog("export.permission.narrowed", `${EXPORT_MODULES.find((m) => m.id === module)?.label}: ${rolesText(from)} → ${rolesText(now)} by ${a.name}`, "Security"); }
+    let now = from; let held: string[] = [];
+    if (removed.length) {
+      const heldNow = () => SCHED_PACKS.filter((p) => p.by && p.byRole && demoScheduleHold(p.name, { name: p.by, role: p.byRole })).map((p) => p.name); const before = heldNow();
+      now = from.filter((x) => !removed.includes(x)); demoSettings = { ...demoSettings, [module]: now }; held = heldNow().filter((x) => !before.includes(x));
+      wsLog("export.permission.narrowed", `${EXPORT_MODULES.find((m) => m.id === module)?.label}: ${rolesText(from)} → ${rolesText(now)} by ${a.name}${held.length ? `; report schedules held: ${held.join(", ")}` : ""}`, "Security");
+    }
     let pending: string | null = null;
     if (added.length) {
       if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
@@ -287,11 +298,8 @@ export function setExportRoles(module: string, roles: string[], reason = ""): Pr
       wsLog("approval.export.permission.widen.requested", `Let ${rolesText(added)} export ${EXPORT_MODULES.find((m) => m.id === module)?.label} (${pending})`, "Approval");
     }
     bumpData(); void loadExportAccess(true);
-    return { roles: now, pending };
-  }, async () => {
-    const out = await apiFetch<{ roles: string[]; pending: string | null }>("/ws/export-settings", { method: "POST", body: JSON.stringify({ module, roles, reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+    return { roles: now, pending, held };
+  }, () => changed(apiFetch<{ roles: string[]; pending: string | null; held: string[] }>("/ws/export-settings", { method: "POST", body: JSON.stringify({ module, roles, reason }) })));
 }
 /** A second company admin approves or rejects a widening (with a reason); the requester may withdraw it. */
 export function decideExportRequest(id: string, decision: "approve" | "reject" | "withdraw", reason = ""): Promise<unknown> {
@@ -320,10 +328,7 @@ export function decideExportRequest(id: string, decision: "approve" | "reject" |
     } else wsLog(`approval.${kind}.rejected`, `${x.id}; reason: ${reason.trim()}`, "Approval");
     bumpData(); void loadExportAccess(true); return true;
     });
-  }, async () => {
-    const out = await apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+  }, () => changed(apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) })));
 }
 /** Phase 3c-1: which exports need a step-up (the whole list wanted). Adding applies at once; taking one off becomes a request for a second
  *  company admin (`pending`). */
@@ -350,10 +355,7 @@ export function setStepUpList(datasets: string[], reason = ""): Promise<{ stepUp
     }
     bumpData(); void loadExportAccess(true);
     return { stepUp: now, pending };
-  }, async () => {
-    const out = await apiFetch<{ stepUp: string[]; pending: string | null }>("/ws/export-settings/step-up", { method: "POST", body: JSON.stringify({ datasets, reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+  }, () => changed(apiFetch<{ stepUp: string[]; pending: string | null }>("/ws/export-settings/step-up", { method: "POST", body: JSON.stringify({ datasets, reason }) })));
 }
 export const isDemoAdmin = () => baseRoleOf(appStore.get().role) === "admin";
 /** The demonstration build's export gate for the audit log's own exports (as server/ws/exportSettings.ts exportGate): the company's export
@@ -363,4 +365,32 @@ export function demoExportGate(mod: string, item: string | null, token?: string)
   const purpose = item !== null && needsStepUp(demoStepUp, item) ? exportPurpose(item) : null;
   if (!canExportModule(demoSettings, appStore.get().role, mod)) throw new SodError(`You don't have permission to export ${EXPORT_MODULES.find((m) => m.id === mod)?.label ?? mod}. A company admin decides who may export (Team & Rules › Export permissions).`);
   if (purpose && !takeDemoToken(token, purpose)) throw new ApiError(403, token ? STEP_UP_FAILED_MSG : STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED);
+}
+
+/* ---------- reports (packs, their schedules, the board pack, the engagement report): the demonstration's mirror of server/ws/packs.ts ---------- */
+export interface DemoPass { areas: PackArea[]; left: PackArea[]; stepUp: boolean }
+/** Demonstration: why this persona may not have a report now, or null. */
+export const demoPackBlock = (pack: ReportPack): string | null => packBlock(pack, demoSettings, appStore.get().role);
+/** Demonstration: why a schedule set up by this person (persona name and role) is held now, or null. */
+export const demoScheduleHold = (name: string, saver: { name: string; role: string }): string | null => scheduleHold(name, saver, saver.name, demoSettings);
+/** Demonstration: a report's permission and confirmation, as the server's packCheck. Throws the same refusals. */
+export function demoPackCheck(pack: ReportPack, token?: string, partial = false): DemoPass {
+  const role = appStore.get().role; const bad = partial ? null : demoPackBlock(pack); if (bad) throw new SodError(bad);
+  const { may, not } = packAreas(pack, demoSettings, role); const stepUp = areasNeedStepUp(may, demoStepUp);
+  if (stepUp && !takeDemoToken(token, exportPurpose(pack.id))) throw new ApiError(403, token ? STEP_UP_FAILED_MSG : STEP_UP_NEEDED_MSG, STEP_UP_REQUIRED);
+  return { areas: may, left: not, stepUp };
+}
+/** Demonstration: the check for secret-looking values, as the server's packDone. Returns what the audit entry says, or throws the refusal. */
+export function demoPackDone(pack: ReportPack, pass: DemoPass, rows: readonly PackRow[], filter: ExportFilter = {}, rest?: string): { about: string; security: boolean } {
+  const found = packSecrets(rows, { label: pack.label, rest }); const used = found.count ? demoFlagCheck(pack.id, pack.label, filter, found) : null;
+  return { about: packAbout(rows.length, pass, used ? { count: found.count, id: used.id } : null), security: pass.stepUp || !!used };
+}
+/** A document of Controls or Frameworks (lib/reportPacks.ts DOCUMENT_PACKS): the server checks it, builds it and records it (POST ws/exports);
+ *  `demo` builds the demonstration's file from its own data, after the same checks. */
+export function exportDocument(action: DocumentAction, body: Record<string, unknown>, demo: () => { file: PackFile; target: string; filter?: ExportFilter }, stepUp?: string): Promise<Pick<PackFile, "fileName" | "type" | "content">> {
+  return viaApi(() => {
+    const pack = DOCUMENT_PACKS[action]; const pass = demoPackCheck(pack, stepUp); const { file, target, filter } = demo();
+    const done = demoPackDone(pack, pass, file.rows, filter, file.rest); wsLog(action, `${target}; ${done.about}`, done.security ? "Security" : "Control");
+    return file;
+  }, () => apiFetch<PackFile>("/ws/exports", { method: "POST", body: JSON.stringify({ ...body, action, ...(stepUp ? { stepUp } : {}) }) }));
 }

@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { COMMITTEE_KINDS } from "@/lib/duties";
 /* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work. A person who owns an issue, a risk treatment action or an AI
    system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue, progress notes and
    "done" for an action, the description and signal triage for an AI system. Production: the server decides every change (server/ws/owned.ts)
@@ -11,7 +12,7 @@ import { useLayer, type LayerApi } from "@/hooks/useLayer";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { uiMessage } from "@/lib/grcSod";
 import { formatDay } from "@/lib/format";
-import type { Owned, OwnedAiSignal, OwnedNote } from "@/lib/actionable";
+import { AI_DESCRIPTION, type AiDescription, type Owned, type OwnedAiSignal, type OwnedNote } from "@/lib/actionable";
 import { actionableFor } from "@/lib/approvalsWaiting";
 import { useApp, useData } from "@/lib/store";
 import { wsMeta } from "@/services/ws";
@@ -186,18 +187,47 @@ function SignalRow({ systemId, s }: { systemId: string; s: OwnedAiSignal }) {
   );
 }
 
-/** An AI system the person owns: its description (name, purpose, basis) and its open signals. */
+type AiField = (typeof AI_DESCRIPTION)[number];
+const AI_FIELD_LABEL: Record<AiField, string> = { name: "Name", purpose: "Purpose", basis: "Basis" };
+/** An AI system the person owns: its description (name, purpose, basis) and its open signals. Saving sends only the fields the person changed;
+ *  one that somebody else changed meanwhile is refused and shown, and the person chooses which text to keep. */
 export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const x = useOwned().ai.find((a) => a.id === id);
-  const [f, setF] = useState(() => ({ name: x?.name ?? "", purpose: x?.purpose ?? "", basis: x?.basis ?? "" }));
+  // what the person typed, and what the field said when they started; a field they did not type in shows the record as it is now
+  const [typed, setTyped] = useState<{ [K in AiField]?: { v: string; from: string } }>({});
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   if (!x) return <Gone what="This AI system is archived or no longer yours." close={close} />;
+  const at = (k: AiField) => x[k] ?? "";
   const save = async () => {
-    if (!f.name.trim()) { setErr("Give the system a name."); focusId("oai-name"); return; }
+    const now: AiDescription = {}, was: AiDescription = {};
+    for (const k of AI_DESCRIPTION) { const t = typed[k]; if (t && t.v.trim() !== at(k)) { now[k] = t.v.trim(); was[k] = t.from; } }
+    if (now.name === "") { setErr("Give the system a name."); focusId("oai-name"); return; }
+    setErr(""); if (!Object.keys(now).length) { setTyped({}); L.toast("Nothing changed.", "info"); return; }
     setBusy(true);
-    try { await describeAiSystem(x.id, { name: f.name.trim(), purpose: f.purpose.trim(), basis: f.basis.trim() }); setErr(""); L.toast("Description saved"); }
+    try {
+      await describeAiSystem(x.id, { ...now, was });
+      // what was typed while it was being saved stays, now starting from the saved text
+      setTyped((d) => Object.fromEntries(AI_DESCRIPTION.flatMap((k) => { const t = d[k]; return !t || t.v === typed[k]?.v ? [] : [[k, { v: t.v, from: now[k] ?? t.from }]]; })));
+      L.toast("Description saved");
+    }
     catch (e) { L.toast(uiMessage(e), false); }
     finally { setBusy(false); }
+  };
+  const input = (k: AiField, max: number, errId?: string) => {
+    const t = typed[k]; const own = t && t.v !== at(k) ? t : undefined; const id = `oai-${k}`; const label = AI_FIELD_LABEL[k]; const changed = !!own && own.from !== at(k);
+    const set = (v: string, from = own?.from ?? at(k)) => setTyped((d) => ({ ...d, [k]: { v, from } }));
+    return (
+      <>
+        <label htmlFor={id}>{label}</label><input className="input" id={id} maxLength={max} value={own ? own.v : at(k)} onChange={(e) => set(e.target.value)} aria-invalid={!!errId} aria-describedby={[errId, changed ? `${id}-now` : ""].filter(Boolean).join(" ") || undefined} />
+        {changed ? (
+          <div className="field help" id={`${id}-now`} role="status" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "anywhere" }}><Icon name="alert" /> Someone changed this while you were typing. It now says: {at(k) ? <q>{at(k)}</q> : "nothing"}</span>
+            <button type="button" className="btn btn-secondary sm" aria-label={`${label}: use the saved text`} onClick={() => setTyped((d) => ({ ...d, [k]: undefined }))}>Use the saved text</button>
+            <button type="button" className="btn btn-ghost sm" aria-label={`${label}: keep my text`} onClick={() => set(own!.v, at(k))}>Keep my text</button>
+          </div>
+        ) : null}
+      </>
+    );
   };
   return (
     <>
@@ -206,10 +236,10 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
         <Facts items={[["System", x.id], ["Status", x.status]]} />
         <section aria-labelledby="oai-desc-h" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h3 id="oai-desc-h" style={H3}>Description</h3>
-          <div className={err ? "field err" : "field"}><label htmlFor="oai-name">Name</label><input className="input" id="oai-name" maxLength={RECORD_TITLE_MAX} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} aria-invalid={!!err} aria-describedby={err ? "oai-name-err" : undefined} />
+          <div className={err ? "field err" : "field"}>{input("name", RECORD_TITLE_MAX, err ? "oai-name-err" : undefined)}
             {err ? <p className="field help errmsg" id="oai-name-err" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}</div>
-          <div className="field"><label htmlFor="oai-purpose">Purpose</label><input className="input" id="oai-purpose" maxLength={200} value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></div>
-          <div className="field"><label htmlFor="oai-basis">Basis</label><input className="input" id="oai-basis" maxLength={200} value={f.basis} onChange={(e) => setF({ ...f, basis: e.target.value })} /></div>
+          <div className="field">{input("purpose", 200)}</div>
+          <div className="field">{input("basis", 200)}</div>
           <div style={{ display: "flex", justifyContent: "flex-end" }}><button className="btn btn-secondary sm" disabled={busy} onClick={() => void save()}>Save description</button></div>
         </section>
         <section aria-labelledby="oai-sig-h">
@@ -223,7 +253,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
   );
 }
 
-/** BP-003: a request a Compliance Lead decides by duty, not by role: what it changes, then approve or reject with a
+/** BP-003: a request a Compliance Lead or a Risk Committee member decides by duty, not by role: what it changes, then approve or reject with a
  *  reason (ReasonDialog). */
 function RequestDialog({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const r = useOwned().requests?.find((x) => x.id === id);
@@ -233,14 +263,15 @@ function RequestDialog({ id, close }: { id: string; close: () => void }) {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="duty-request">
-        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You decide this as a Compliance Lead. What it changes, and the record it concerns, are shown here.</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You decide this as a {COMMITTEE_KINDS.includes(r.kind) ? "Risk Committee member" : "Compliance Lead"}. What it changes, and the record it concerns, are shown here.</p>
         <Facts items={[["Request", r.title], ["Requested by", r.requestedBy], ["Expires", <When key="exp" at={r.expiresAt} />]]} />
         <dl className="meta-grid lstart" style={{ gridTemplateColumns: "max-content minmax(0,1fr)" }}>
           {r.facts.map((f, k) => <Fragment key={k}><dt style={{ maxWidth: "18rem", whiteSpace: "normal" }}>{f.label}{f.was !== undefined ? <> <span className="tag">changed</span></> : null}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.was !== undefined ? <><span style={{ color: "var(--muted)" }}>Now: {f.was || "empty"}</span><br /></> : null}{f.value}</dd></Fragment>)}
         </dl>
         {r.kind === "risk.import" ? <ImportDiffView id={r.id} /> : null}
+        {r.approveBlock ? <p id="duty-approve-off" style={{ margin: 0, fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{r.approveBlock}</p> : null}
       </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-danger" onClick={() => ask("reject")}>Reject</button><button className="btn btn-decide" onClick={() => ask("approve")}><Icon name="check" />Approve</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-danger" onClick={() => ask("reject")}>Reject</button><button className="btn btn-decide" disabled={!!r.approveBlock} aria-describedby={r.approveBlock ? "duty-approve-off" : undefined} onClick={() => ask("approve")}><Icon name="check" />Approve</button></LayerFoot>
     </>
   );
 }

@@ -31,6 +31,12 @@ export const appetiteFor = (cat?: string) => (cat && APPETITE_BY_CAT[cat]) || RI
  *  the appetite of its category. */
 export const aboveAppetite = (r: RiskRow) => riskOpen(r) && sCur(r) >= appetiteFor(r.cat);
 
+/** What a waiting acceptance waits for, by its kind: the Risk Committee, a second person, the second line's concurrence, or the check of the
+ *  Board evidence. The one wording for the risk's page, its lists and the export. */
+export const riskAcceptWaits = (p: any): string => (p.second ? (p.second === "committee" ? "Awaiting the Risk Committee" : "Awaiting a second approval") : p.ownerAccepted === "concurrence" ? "Awaiting second-line concurrence" : "Awaiting evidence verification");
+/** What riskAcceptWaits says while an acceptance waits, "Effective" for one in force, or "". For display. */
+export const riskAcceptState = (r: any): string => (r.pendingAcceptance ? riskAcceptWaits(r.pendingAcceptance) : r.acceptance ? "Effective" : "");
+
 export type BandName = "Low" | "Medium" | "High" | "Extreme";
 export interface RBand { name: BandName; lo: number; hi: number; col: string; pill: string }
 /* ISO 27005 rating bands on a 5x5 scale: Low <=5, Medium 6-10, High 11-19, Extreme 20-25 */

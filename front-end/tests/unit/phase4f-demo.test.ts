@@ -11,6 +11,7 @@ import seed from "@/data/billingWsSeed.json";
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const START = { qs: clone(DATA.questionnaires), audits: clone(DATA.audits) };
+const PRIYA = { id: "employee", name: "Priya Nair" };
 const as = (role: string) => appStore.set({ role });
 beforeEach(() => { DATA.questionnaires = clone(START.qs); DATA.audits = clone(START.audits); });
 afterEach(() => as("admin"));
@@ -24,10 +25,17 @@ describe("phase 4f demonstration: questionnaires for a Member", () => {
     expect(mine).toEqual(["Globex, vendor due diligence", "Contoso, CAIQ"]);
     const other = DATA.questionnaires.findIndex((x: any) => x.name === "Northwind, SIG Lite");
     await expect(q.requestSend(other)).rejects.toThrow("Questionnaire not found.");
-    await expect(q.assignQuestionnaire(0, [], ["Priya Nair"])).rejects.toThrow();
+    await expect(q.assignQuestionnaire(0, [PRIYA])).rejects.toThrow();
     as("admin");
     const contoso = DATA.questionnaires.findIndex((x: any) => x.name === "Contoso, CAIQ");
-    await q.assignQuestionnaire(contoso, [], []);
+    expect(DATA.questionnaires[contoso].assignees).toEqual([PRIYA]); // the shape the server sends: who, by member id, and their name
+    expect(q.demoMembers()).toEqual(expect.arrayContaining([{ ...PRIYA, role: "employee" }, { id: "owner", name: "Owen Hart", role: "owner" }]));
+    await q.assignQuestionnaire(contoso, [PRIYA, { id: "owner", name: "Owen Hart" }]);
+    expect(DATA.questionnaires[contoso].assignees).toEqual([PRIYA, { id: "owner", name: "Owen Hart" }]);
+    // the list the person started from is no longer the one stored: refused, and nothing changes
+    await expect(q.assignQuestionnaire(contoso, [PRIYA], ["employee"])).rejects.toThrow(/changed since you opened it/); await expect(q.assignQuestionnaire(contoso, Array(51).fill(PRIYA))).rejects.toThrow(/at most 50 people/);
+    expect(DATA.questionnaires[contoso].assignees).toHaveLength(2);
+    await q.assignQuestionnaire(contoso, [], ["owner", "employee"]);
     as("employee");
     expect(DATA.questionnaires.filter(q.qVisible).map((x: any) => x.name)).toEqual(["Globex, vendor due diligence"]);
   });

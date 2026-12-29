@@ -7,10 +7,16 @@
    is held (`held`), never sent. Deliberate differences from the
    demonstration, decided for production: generation produces the real pack (CSV or text) from the records, not a placeholder; the pack name and
    frequency are checked; replacing or removing a schedule that sends outside the company needs a reason and is audited; schedules have ids;
-   public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so. */
+   public mail providers never count as the company's domain. Delivery is off until email is configured (programme group 8): "Next" says so.
+   Export rules (owner decision of 2026-12-29; packs.ts, lib/reportPacks.ts): a pack needs the export permission of every area whose records or
+   named items it holds, a fresh confirmation when the company's step-up list says so, and passes the check for secret-looking values; the audit
+   entry names its data and its rows. A schedule needs the same permission and confirmation when it is saved, and again when an outside
+   distribution is approved. It carries the rights of the person who set it up, as they are now: every read works out whether it is held
+   (`heldFor`, lib/reportPacks.ts scheduleHold). A delivery job, when there is one, must refuse a held schedule and run the same value check. */
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import { appetiteOf } from "@/lib/governance";
+import { packBlock, packOf, packText, scheduleHold, tableRows, type PackFile } from "@/lib/reportPacks";
 import type { Deps } from "../types";
 import { frameworkRequirementsOf, type Control } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -21,6 +27,8 @@ import type { Risk } from "./risk";
 import { approvalsView, invalid, membersOf, missing, namesOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, governanceIn } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { pendingOf } from "./foureyes";
+import { exportSettingsOf } from "./exportSettings";
+import { packCheck, packDone } from "./packs";
 import type { Actor, WsTx } from "./store";
 
 export interface Schedule { id: string; name: string; freq: string; detail: string; recip: string; next: string; external: boolean; approvedBy?: string; approvalId?: string; by: string; byId: string; at: number }
@@ -40,7 +48,7 @@ export async function verifiedDomains(t: WsTx): Promise<Set<string>> { return ne
 const SOA_FW = "iso27001";
 /** BP-006: the ISO 27001 Statement of Applicability: one line per requirement of the framework, as the Frameworks page computes it, with the
  *  recorded exclusions (reason, who, when), the linked controls and their owners. A requirement with neither is flagged, never left out. */
-async function statementOfApplicability(t: WsTx, name: string, stamp: string): Promise<string> {
+async function statementOfApplicability(t: WsTx, name: string, stamp: string): Promise<Pick<PackFile, "content" | "rows" | "rest">> {
   const fw = LIB_FRAMEWORKS.find((f) => f.id === SOA_FW)!; const reqs = await frameworkRequirementsOf(t, SOA_FW);
   const uncovered = (r: (typeof reqs)[number]) => !r.notApplicable && !r.controls;
   const about = [
@@ -51,32 +59,34 @@ async function statementOfApplicability(t: WsTx, name: string, stamp: string): P
   const rows = reqs.map((r) => [r.ref, r.title, r.notApplicable ? "No" : "Yes",
     r.notApplicable ? `${r.naReason || "No reason recorded"} (marked not applicable by ${r.naBy || "an unrecorded person"}${r.naDate ? ` on ${r.naDate}` : ""})` : "No exclusion recorded",
     r.controls, r.status, r.controlOwners, uncovered(r) ? "No control and no exclusion recorded" : ""]);
-  return `${about.map((x) => x.map(cell).join(",")).join("\r\n")}\r\n${csv(["Requirement", "Title", "Applicable", "Justification", "Linked controls", "Status", "Control owner", "Needs attention"], rows)}`;
+  const head = ["Requirement", "Title", "Applicable", "Justification", "Linked controls", "Status", "Control owner", "Needs attention"];
+  const top = about.map((x) => x.map(cell).join(",")); return { content: `${top.join("\r\n")}\r\n${csv(head, rows)}`, rows: tableRows(head, rows), rest: top.join("\n") };
 }
-/** One report pack, built from the company's records. */
-async function generate(t: WsTx, name: string, appetite: Record<string, number> = {}): Promise<{ fileName: string; type: string; content: string }> {
+/** One report pack, built from the company's records, with the records and named items it holds for the value check and the count. */
+async function generate(t: WsTx, name: string, appetite: Record<string, number> = {}): Promise<PackFile> {
+  const sheet = (fileName: string, columns: string[], rows: unknown[][]): PackFile => ({ fileName, type: "text/csv", content: csv(columns, rows), rows: tableRows(columns, rows) });
   const stamp = new Date(t.now).toISOString().slice(0, 16).replace("T", " ") + " UTC"; const today = isoDayOf(t.now);
   const head = `${name} (DRAFT)\nGenerated ${stamp} by ${t.actor.name}\nRequires review and approval before distribution.\n`;
   const risks = async () => (await t.list<Risk>("risk")).map((x) => x.data);
   const controls = async () => (await t.list<Control>("control")).map((x) => x.data).filter((x) => !x.archived); // BP-015
   if (name === "Risk register export") {
     const rows = (await risks()).map((r) => [r.id, r.title, r.cat, r.owner, r.l * r.i, (r.cl || r.l) * (r.ci || r.i), r.rl * r.ri, r.treat, riskStatusNow(r, today), r.review, r.acceptance?.by ?? "", r.acceptance?.until ?? "", r.reviewed]);
-    return { fileName: "risk-register-export.csv", type: "text/csv", content: csv(["Risk ID", "Title", "Category", "Owner", "Inherent", "Current", "Residual", "Treatment", "Status", "Review", "Accepted by", "Accepted until", "Reviewed"], rows) };
+    return sheet("risk-register-export.csv", ["Risk ID", "Title", "Category", "Owner", "Inherent", "Current", "Residual", "Treatment", "Status", "Review", "Accepted by", "Accepted until", "Reviewed"], rows);
   }
   if (name === "ISO 27001 Statement of Applicability") {
-    return { fileName: "iso-27001-statement-of-applicability.csv", type: "text/csv", content: await statementOfApplicability(t, name, stamp) };
+    return { fileName: "iso-27001-statement-of-applicability.csv", type: "text/csv", ...(await statementOfApplicability(t, name, stamp)) };
   }
   if (name === "Access recertification pack") {
     const reviews = (await t.list<AccessReview>("access-review")).map((x) => x.data);
     const grants = (await t.list<Grant>("grant")).map((x) => x.data);
     const rows = reviews.flatMap((rv) => rv.accounts.map((a) => [rv.id, rv.name, rv.status, a.user, a.system, a.level, a.decision || "Not decided", a.decidedBy ?? ""]));
     const active = grants.filter((g) => g.status === "Active").map((g) => ["", "Current access (no review)", "", g.user, g.system, g.level, "", ""]);
-    return { fileName: "access-recertification-pack.csv", type: "text/csv", content: csv(["Review", "Name", "Review status", "Person", "System", "Level", "Decision", "Decided by"], [...rows, ...active]) };
+    return sheet("access-recertification-pack.csv", ["Review", "Name", "Review status", "Person", "System", "Level", "Decision", "Decided by"], [...rows, ...active]);
   }
   if (name === "Vendor risk summary") {
     const vendors = (await t.list<{ name?: string; tier?: string; status?: string; nextReview?: string; score?: number; gate?: string; findings?: { status: string }[] }>("vendor")).map((x) => x.data);
-    return { fileName: "vendor-risk-summary.csv", type: "text/csv", content: csv(["Vendor", "Tier", "Risk score", "Status", "Procurement gate", "Next review", "Open findings"],
-      vendors.map((v) => [v.name, v.tier, v.score, v.status, v.gate, v.nextReview, (v.findings ?? []).filter((f) => f.status !== "Closed").length])) };
+    return sheet("vendor-risk-summary.csv", ["Vendor", "Tier", "Risk score", "Status", "Procurement gate", "Next review", "Open findings"],
+      vendors.map((v) => [v.name, v.tier, v.score, v.status, v.gate, v.nextReview, (v.findings ?? []).filter((f) => f.status !== "Closed").length]));
   }
   // Executive security posture
   const cs = await controls(); const is = (await t.list<Issue>("issue")).map((x) => x.data);
@@ -85,33 +95,43 @@ async function generate(t: WsTx, name: string, appetite: Record<string, number> 
   const above = open.filter((r) => (r.cl || r.l) * (r.ci || r.i) >= (appetite[r.cat] ?? RISK_APPETITE_SCORE)); // phase 4d: per category
   const openIs = is.filter((i) => i.status !== "Closed");
   const overdue = openIs.filter((i) => /Overdue/.test(issueDueText(i.dueDate, today)));
+  const topRisks = above.slice(0, 10), topIssues = overdue.slice(0, 10);
+  const p = packText(); const who = (r: { id: string; owner: string }) => p.cell(r.id, "Owner", r.owner); const named = (r: { id: string; title: string }) => `  - ${r.id} ${p.cell(r.id, "Title", r.title)}`;
   const lines = [
     head, "Controls", `  ${cs.length} adopted: ${cs.filter((c) => c.status === "Pass").length} passing, ${cs.filter((c) => c.status === "Fail").length} failing, ${cs.filter((c) => c.status === "Needs evidence").length} need evidence.`,
     "Risks", `  ${open.length} open, ${above.length} above the appetite of their category (Moderate: current score ${RISK_APPETITE_SCORE} or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.status === "Expired").length} with an expired acceptance, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval. ${RISK_BOARD_LABEL} (residual score).`,
-    ...above.slice(0, 10).map((r) => `  - ${r.id} ${r.title} (current ${(r.cl || r.l) * (r.ci || r.i)}, owner ${r.owner}, ${r.treat})`),
+    ...topRisks.map((r) => `${named(r)} (current ${(r.cl || r.l) * (r.ci || r.i)}, owner ${who(r)}, ${p.cell(r.id, "Treatment", r.treat)})`),
     "Issues", `  ${openIs.length} open, ${overdue.length} overdue, ${openIs.filter((i) => i.sev === "High" || i.sev === "Critical").length} high or critical.`,
-    ...overdue.slice(0, 10).map((i) => `  - ${i.id} ${i.title} (${i.sev}, owner ${i.owner}, due ${i.dueDate})`),
+    ...topIssues.map((i) => `${named(i)} (${i.sev}, owner ${who(i)}, due ${i.dueDate})`),
   ];
-  return { fileName: "executive-security-posture.txt", type: "text/plain", content: lines.join("\n") + "\n" };
+  return p.file("executive-security-posture.txt", lines.join("\n") + "\n");
 }
 
 export function reportRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const data = wsRoute(h, "reports", async (d, _r, c) => {
-    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    const ms = await membersOf(d, c.actor); const names = namesOf(ms); // read before the unit of work (connGuard.ts)
     return ok(await tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const domains = (await domainsRec(t))?.data.list ?? []; const verified = new Set(domains.map((x) => x.domain));
       // GAP-092: re-checked as the domains are now; a held schedule is never sent
-      const schedules = (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse().map((x) => { const held = heldRecipientsOf(x, verified); return held.length ? { ...x, held } : x; });
-      return { reports: REPORT_CATALOGUE, schedules, domains, approvals: await approvalsView(t, REPORT_KINDS, names) };
+      // and so is a schedule whose person may no longer export its data (`heldFor`), as things are now
+      const settings = await exportSettingsOf(t); const tier = c.actor.tier;
+      const schedules = (await t.list<Schedule>("report-schedule")).map((x) => x.data).reverse().map((x) => {
+        const held = heldRecipientsOf(x, verified); const heldFor = scheduleHold(x.name, ms.find((m) => m.id === x.byId) ?? null, x.by, settings, tier);
+        return { ...x, ...(held.length ? { held } : {}), ...(heldFor ? { heldFor } : {}) };
+      });
+      /** `block`: why the person asking may not have the pack (the generate and schedule routes decide again) */
+      return { reports: REPORT_CATALOGUE.map((x) => ({ ...x, block: packBlock(packOf(x.name)!, settings, c.actor.role, tier) })), schedules, domains, approvals: await approvalsView(t, REPORT_KINDS, names) };
     }));
   });
   const gen = wsRoute(h, "reports", async (d, r, c) => {
     refuse(reportRoleBlock(c.actor.role));
     const name = txt(r.body.name, 120); if (!REPORT_CATALOGUE.some((x) => x.name === name)) invalid("Choose a report from the list.");
+    const pack = packOf(name)!; const pass = await packCheck(d, r, c, pack); if ("refused" in pass) return pass.refused;
     const appetite = appetiteOf(await governanceIn(d, c.actor)); // phase 4d, read before the unit of work (connGuard.ts)
-    return tx(d, c, async (t) => { const out = await generate(t, name, appetite); await t.audit("report.generated", name, "System"); return ok(out); });
+    const { rows, rest, ...file } = await tx(d, c, (t) => generate(t, name, appetite));
+    return packDone(d, r, c, pack, pass, { rows, body: file, rest }, (t, about, cat) => t.audit("report.generated", `${name}: ${about}`, cat ?? "System"));
   });
   const schedule = wsRoute(h, "reports", async (d, r, c) => {
     refuse(reportRoleBlock(c.actor.role));
@@ -119,6 +139,8 @@ export function reportRoutes(h: WsHelpers) {
     const freq = str(r.body.freq, 20); if (!(REPORT_FREQS as readonly string[]).includes(freq)) invalid("Choose a frequency.");
     const detail = freq === "On demand" ? "" : txt(r.body.detail, 120); if (freq === "Custom" && !detail) invalid("Describe the custom schedule.");
     const recip = txt(r.body.recip, 300); const noRecip = recipientsBlock(recip); if (noRecip) invalid(noRecip); const why = txt(r.body.reason, 300);
+    // what is refused as a file is refused as a schedule: the same permission and confirmation (the values are checked each time it runs)
+    const pass = await packCheck(d, r, c, packOf(name)!); if ("refused" in pass) return pass.refused; const confirmed = pass.stepUp ? "; step-up confirmed" : "";
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const ext = externalRecipientsOf(recip, await verifiedDomains(t)); // GAP-092: read in the same unit of work as the save
@@ -127,14 +149,14 @@ export function reportRoutes(h: WsHelpers) {
         if (existing?.data.external) { const bad = reasonBlock(why); if (bad) invalid("This pack is sent outside the company today. " + bad.replace("Give", "give")); }
         const rec: Schedule = { id: existing?.id ?? `SP-${await t.next("report-schedule", 0)}`, name, freq, detail, recip, next: freq === "On demand" ? "—" : NOT_SENT, external: false, by: c.actor.name, byId: c.actor.id, at: t.now };
         if (existing) await t.update("report-schedule", existing.id, rec, existing.version); else await t.insert("report-schedule", rec.id, rec);
-        await t.audit("report.scheduled", `${name} · ${freq}${detail ? ` (${detail})` : ""}${existing?.data.external ? `; replaces external distribution; reason: ${why}` : ""}`, "System");
+        await t.audit("report.scheduled", `${name} · ${freq}${detail ? ` (${detail})` : ""}${existing?.data.external ? `; replaces external distribution; reason: ${why}` : ""}${confirmed}`, "System");
         return ok({ rec, pending: false });
       }
       if ((await pendingOf(t, ["report.distribution"])).some((a) => a.payload.name === name)) invalid("A schedule for this pack is already awaiting approval.");
       const rec = { name, freq, detail, recip };
       await t.request({ kind: "report.distribution", title: `Schedule external distribution of "${name.slice(0, 80)}" (${freq}) to ${ext.join(", ").slice(0, 120)}`, subject: name,
         payload: { name, rec, external: ext }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: REPORT_DIST_TTL_H * 3600_000 });
-      await t.audit("report.schedule_requested", `${name} · ${freq} (external: ${ext.join(", ").slice(0, 200)})`, "System");
+      await t.audit("report.schedule_requested", `${name} · ${freq} (external: ${ext.join(", ").slice(0, 200)})${confirmed}`, "System");
       return ok({ rec, pending: true });
     });
   });
@@ -184,6 +206,7 @@ export function reportRoutes(h: WsHelpers) {
   const decide = wsRoute(h, "reports", async (d, r, c) => {
     const me = c.actor; const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) missing("Action");
+    const ms = decision === "approve" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepApprovals(t, REPORT_KINDS);
       const a = (await t.approval(str(r.path[2], 60), REPORT_KINDS)) ?? missing("Request");
@@ -213,6 +236,8 @@ export function reportRoutes(h: WsHelpers) {
       }
       const p = a.payload.rec as { name?: string; freq?: string; detail?: string; recip?: string } | undefined;
       if (!p || typeof p.name !== "string" || !REPORT_CATALOGUE.some((x) => x.name === p.name) || !(REPORT_FREQS as readonly string[]).includes(String(p.freq))) invalid("Schedule request is invalid.");
+      // checked again as things are now: the schedule delivers with the rights of the person who asked for it
+      const hold = scheduleHold(p!.name!, ms.find((m) => m.id === a.requestedBy) ?? null, a.requestedByName, await exportSettingsOf(t), me.tier); if (hold) refuse(`This schedule would be held: ${hold} Reject the request, or ask for the permission first.`);
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
       await t.audit("approval.report.distribution.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
       const existing = (await t.list<Schedule>("report-schedule")).find((x) => x.data.name === p!.name);
