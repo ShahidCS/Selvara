@@ -121,6 +121,9 @@ export function fwGroupStat(fwId: string, gid: string) {
   return { met, tot };
 }
 export const fwScopeIn = (fwId: string) => fwEdits.get().SCOPE[fwId] !== false;
+/** The frameworks a readiness or compliance figure counts and lists: those in scope, a snoozed one included. Overview, Reports and the board
+ *  pack read this list; one nobody has assessed stays in the list as "Not assessed" and out of the percentage (lib/metrics.ts). */
+export const frameworksInScope = () => DATA.frameworks.filter((f) => fwScopeIn(f.id));
 export const fwSnoozed = (fwId: string) => !!fwEdits.get().SNOOZE[fwId];
 export function fwLegend(fwId: string): string {
   const sc = fwScore(fwId); if (!sc) return "";

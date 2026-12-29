@@ -26,7 +26,7 @@ import type { ApprovalRow } from "../directory";
 import { withoutArchived, type Control, type FwCustom, type FwState } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { appetiteOf } from "@/lib/governance";
-import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, type BoardPackItems } from "@/lib/reportPacks";
+import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type BoardPackItems } from "@/lib/reportPacks";
 import { packCheck, packDone } from "./packs";
 import { governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
@@ -265,11 +265,12 @@ export function insightRoutes(h: WsHelpers) {
         const score = (x.cl || x.l) * (x.ci || x.i); // an acceptance past its date is open again (GAP-033); phase 4d: the appetite of its category
         if (riskStatusNow(x, today) !== "Accepted" && score >= (appetite[x.cat] ?? RISK_APPETITE_SCORE)) above.push({ id: x.id, title: x.title, owner: x.owner, treat: x.treat, score });
       } });
+      const open: Issue[] = []; if (may("issues")) await t.scan<Issue>("issue", { status: { not: "Closed" } }, (batch) => { open.push(...batch.map((x) => x.data)); });
       return {
         risks: may("risk") ? above.sort((a, b) => b.score - a.score).slice(0, BOARD_PACK_ITEMS) : null,
-        issues: may("issues") ? (await t.page<Issue>("issue", { status: { not: "Closed" } }, { limit: BOARD_PACK_ITEMS, sort: "desc" })).rows.map(({ data: x }) => ({ id: x.id, title: x.title, sev: x.sev, owner: x.owner, due: issueDueText(x.dueDate, localDayOf(t.now, t.actor.tz)) })) : null,
+        issues: may("issues") ? listedIssues(open, (x) => Date.parse(x.dueDate), BOARD_PACK_ITEMS).map((x) => ({ id: x.id, title: x.title, sev: x.sev, owner: x.owner, due: issueDueText(x.dueDate, localDayOf(t.now, t.actor.tz)) })) : null,
         audits: may("audits") ? (await t.list<Audit>("audit")).map((x) => x.data).filter((x) => x.stage !== "Complete").reverse().map((x) => ({ name: x.name, fw: x.fw, auditor: x.auditor, stage: x.stage, progress: x.progress })) : null,
-        left: boardLeft(pass.left, c.actor.role),
+        left: boardLeft(pass.left, c.actor.role), of: { ...(may("risk") ? { risks: above.length } : {}), ...(may("issues") ? { issues: open.length } : {}) },
       };
     });
     return packDone(d, r, c, BOARD_PACK, pass, { rows: boardRows(items), body: items }, (t, about, cat) => t.audit("overview.boardpack.exported", `${BOARD_PACK.label}: ${about}`, cat ?? "System"));

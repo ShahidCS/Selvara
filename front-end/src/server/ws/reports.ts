@@ -17,7 +17,7 @@ import { NO_OTHER_ADMIN, requestDecidedText } from "@/lib/requestPath";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { COMPANY_DOMAIN_MAX, REPORT_CATALOGUE, REPORT_DIST_TTL_H, REPORT_FREQS, companyDomainBlock, externalRecipientsOf, heldRecipientsOf, isoDayOf, issueDueText, normalDomain, recipientsBlock, reportDomainAsked, reportDomainBlock, reportRoleBlock, RISK_APPETITE_SCORE, RISK_BOARD_LABEL, riskStatusNow } from "@/lib/rulesWs";
 import { appetiteOf } from "@/lib/governance";
-import { packBlock, packOf, packText, scheduleHold, tableRows, type PackFile } from "@/lib/reportPacks";
+import { listedIssues, packBlock, packOf, packText, scheduleHold, tableRows, type PackFile } from "@/lib/reportPacks";
 import type { Deps } from "../types";
 import { frameworkRequirementsOf, type Control } from "./assurance";
 import { LIB_FRAMEWORKS } from "./catalogue";
@@ -96,14 +96,17 @@ async function generate(t: WsTx, name: string, appetite: Record<string, number> 
   const above = open.filter((r) => (r.cl || r.l) * (r.ci || r.i) >= (appetite[r.cat] ?? RISK_APPETITE_SCORE)); // phase 4d: per category
   const openIs = is.filter((i) => i.status !== "Closed");
   const overdue = openIs.filter((i) => /Overdue/.test(issueDueText(i.dueDate, today)));
-  const topRisks = above.slice(0, 10), topIssues = overdue.slice(0, 10);
+  const topRisks = above.sort((a, b) => (b.cl || b.l) * (b.ci || b.i) - (a.cl || a.l) * (a.ci || a.i)).slice(0, 10);
+  const matter = openIs.filter((i) => i.sev === "Critical" || overdue.includes(i)); const topIssues = listedIssues(matter, (i) => Date.parse(i.dueDate), 10);
   const p = packText(); const who = (r: { id: string; owner: string }) => p.cell(r.id, "Owner", r.owner); const named = (r: { id: string; title: string }) => `  - ${r.id} ${p.cell(r.id, "Title", r.title)}`;
   const lines = [
     head, "Controls", `  ${cs.length} adopted: ${cs.filter((c) => c.status === "Pass").length} passing, ${cs.filter((c) => c.status === "Fail").length} failing, ${cs.filter((c) => c.status === "Needs evidence").length} need evidence.`,
     "Risks", `  ${open.length} open, ${above.length} above the appetite of their category (Moderate: current score ${RISK_APPETITE_SCORE} or more), ${rs.filter((r) => r.status === "Accepted").length} accepted, ${rs.filter((r) => r.status === "Expired").length} with an expired acceptance, ${rs.filter((r) => r.review === "Submitted").length} awaiting approval. ${RISK_BOARD_LABEL} (residual score).`,
     ...topRisks.map((r) => `${named(r)} (current ${(r.cl || r.l) * (r.ci || r.i)}, owner ${who(r)}, ${p.cell(r.id, "Treatment", r.treat)})`),
+    ...(topRisks.length ? [`  ${topRisks.length} of ${above.length} risks above appetite listed.`] : []),
     "Issues", `  ${openIs.length} open, ${overdue.length} overdue, ${openIs.filter((i) => i.sev === "High" || i.sev === "Critical").length} high or critical.`,
     ...topIssues.map((i) => `${named(i)} (${i.sev}, owner ${who(i)}, due ${i.dueDate})`),
+    ...(topIssues.length ? [`  ${topIssues.length} of ${matter.length} overdue or critical issues listed.`] : []),
   ];
   return p.file("executive-security-posture.txt", lines.join("\n") + "\n");
 }

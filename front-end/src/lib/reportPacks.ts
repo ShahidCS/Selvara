@@ -8,7 +8,7 @@
 import { canExportModule, EXPORT_MODULES, roleOpens, type ExportSettings } from "./exportPolicy";
 import { needsStepUp } from "./exportDatasets";
 import { FLAG_LOCATIONS_MAX, findSecretCells, type FlagLocation } from "./exportFlags";
-import { reportRoleBlock } from "./rulesWs";
+import { ISSUE_SEVERITIES, reportRoleBlock } from "./rulesWs";
 
 export interface PackArea { /** the module (lib/exportPolicy.ts EXPORT_MODULES) */ mod: string; /** the table exports whose step-up decision counts for it */ exports: readonly string[]; /** what the file holds of it */ holds: string }
 export interface ReportPack { /** its id in a step-up's purpose (`export:<id>`) and on a flagged export */ id: string; label: string; areas: readonly PackArea[]; totals?: string }
@@ -18,7 +18,7 @@ const ISSUES = (holds: string): PackArea => ({ mod: "issues", exports: ["issues"
 /** The packs of the Reports page, by their name in the catalogue (lib/rulesWs.ts REPORT_CATALOGUE). */
 export const REPORT_PACKS: Readonly<Record<string, ReportPack>> = {
   "Executive security posture": { id: "report-executive-posture", label: "Executive security posture", totals: "controls by status",
-    areas: [RISK("up to 10 risks above appetite, with title, score, owner and treatment"), ISSUES("up to 10 overdue issues, with title, severity, owner and due date")] },
+    areas: [RISK("up to 10 risks above appetite, with title, score, owner and treatment"), ISSUES("the 10 most severe overdue issues and every critical open one, with title, severity, owner and due date")] },
   "ISO 27001 Statement of Applicability": { id: "report-statement-of-applicability", label: "ISO 27001 Statement of Applicability",
     areas: [{ mod: "frameworks", exports: ["framework-requirements"], holds: "every requirement with its applicability, justification and status" }, { mod: "controls", exports: ["controls"], holds: "the linked controls and their owners" }] },
   "Risk register export": { id: "report-risk-register", label: "Risk register export", areas: [RISK("the whole register")] },
@@ -27,7 +27,7 @@ export const REPORT_PACKS: Readonly<Record<string, ReportPack>> = {
 };
 /** The board pack (Overview). An area the person may not export stays in the pack as a total, never as named items. */
 export const BOARD_PACK: ReportPack = { id: "report-board-pack", label: "Board & executive pack", totals: "readiness, coverage and the counts of the person's Overview",
-  areas: [RISK("up to 8 risks above appetite, with title, owner and treatment"), ISSUES("up to 8 open issues, with title and owner"), { mod: "audits", exports: ["audits"], holds: "the audits in progress, with their auditor" }] };
+  areas: [RISK("up to 8 risks above appetite, with title, owner and treatment"), ISSUES("the 8 most severe open issues and every critical one, with title and owner"), { mod: "audits", exports: ["audits"], holds: "the audits in progress, with their auditor" }] };
 /** The report of one audit engagement (Audits). */
 export const ENGAGEMENT_REPORT: ReportPack = { id: "report-engagement", label: "Engagement report", areas: [{ mod: "audits", exports: ["audits"], holds: "the engagement with its type and period, requests, information requests, control tests, evidence verdicts and findings" }] };
 /** The documents of Controls and Frameworks (lib/reportDocs.ts), by the audit action that records each. Each repeats what a table's Export gives,
@@ -107,8 +107,18 @@ export interface BoardPackItems {
   issues: { id: string; title: string; sev: string; owner: string; due: string }[] | null;
   audits: { name: string; fw: string; auditor: string; stage: string; progress: number }[] | null;
   left: { mod: string; why: string }[];
+  /** How many there are in all, of which the pack lists the first BOARD_PACK_ITEMS (every Critical issue always). */
+  of?: { risks?: number; issues?: number };
 }
 export const BOARD_PACK_ITEMS = 8;
+/** The issues a report lists out of these: the most severe first, then the earliest due (`due`: a number that orders them, NaN or Infinity last), at
+ *  most `max`, but every Critical one always. The report says how many of the total it lists. */
+export function listedIssues<T extends { sev: string }>(open: readonly T[], due: (x: T) => number, max: number): T[] {
+  const rank = (x: T) => { const i = (ISSUE_SEVERITIES as readonly string[]).indexOf(x.sev); return i < 0 ? ISSUE_SEVERITIES.length : i; };
+  const at = (x: T) => { const d = due(x); return Number.isNaN(d) ? Infinity : d; };
+  const day = (a: T, b: T) => { const x = at(a), y = at(b); return x === y ? 0 : x < y ? -1 : 1; };
+  return [...open].sort((a, b) => rank(a) - rank(b) || day(a, b)).slice(0, Math.max(max, open.filter((x) => x.sev === "Critical").length));
+}
 export const boardLeft = (left: readonly PackArea[], role: string) => left.map((a) => ({ mod: a.mod, why: roleOpens(role, a.mod) ? "You don't have permission to export this data" : "Your role does not open this module" }));
 export const boardRows = (x: BoardPackItems): PackRow[] => [
   ...(x.risks ?? []).map((r) => ({ ref: r.id, cells: { Risk: r.title, Owner: r.owner, Treatment: r.treat } })), ...(x.issues ?? []).map((i) => ({ ref: i.id, cells: { Issue: i.title, Owner: i.owner, Severity: i.sev, Due: i.due } })),

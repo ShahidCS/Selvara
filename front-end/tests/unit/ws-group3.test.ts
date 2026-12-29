@@ -433,7 +433,7 @@ describe("my work and overview", () => {
     expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(403); // GAP-001: an auditor's Overview offers no pack
     // a Member may export none of the pack's areas: totals only, each with its reason
     const bp = await call("POST", "ws/overview/board-pack", {}, priya.cookie);
-    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })) }]);
+    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })), of: {} }]);
     expect(log("overview.boardpack.exported")[0].cat).toBe("System");
     // the employee's figures carry no N/A reasons, names or custom requirement text
     await call("POST", "ws/frameworks/iso27001/scope", { on: true }, jordan.cookie);
