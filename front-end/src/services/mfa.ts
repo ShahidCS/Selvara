@@ -175,8 +175,13 @@ export function withdrawRecoveryLink(id: string): void {
   if (!isSamePerson(a.requestedBy, getActor().name)) throw new SodError("Only the requester can withdraw a request.");
   delete a.payload.linkUntil; a.status = "Withdrawn"; approvals.set((s) => ({ list: [...s.list] })); recoveryLog(a, "withdrawn", `the unused link was ended; ticket ${a.ticket}`); bumpData();
 }
+/** Why an approval can no longer restore the person, by kind; services/people.ts adds the one for a company's members. */
+export const recoveryStale: Record<string, (a: Approval) => string | null> = {
+  [RECOVERY_ADMIN]: (a) => { const x = TENANT_ADMINS.find((y) => y.id === a.payload.adminId); return !x ? "This person is not an active member of the company." : x.mfa !== "Not enrolled" ? RECOVERY_HAS_APP : null; },
+};
 for (const kind of [RECOVERY_MEMBER, RECOVERY_ADMIN]) registerKind(kind, {
   withdrawUnelevated: true,
+  stale: (a) => recoveryStale[kind]?.(a) ?? null,
   describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
   apply: (a) => { linkSent(a); recoveryLog(a, "approved", `approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
   closed: (a) => recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`),

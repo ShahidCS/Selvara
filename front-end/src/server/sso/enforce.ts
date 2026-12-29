@@ -15,7 +15,7 @@
      the open sessions in this company of the people it now covers end at once, unless they came through the company's connection or the
      person is a break-glass admin (`endUncoveredSessions`). */
 import { settingOf } from "@/lib/governance";
-import { inVerifiedDomain, outsideBlock, outsideLater, type CompanyDomain } from "@/lib/ssoDomains";
+import { domainInUse, inVerifiedDomain, outsideBlock, outsideLater, type CompanyDomain } from "@/lib/ssoDomains";
 import type { Deps } from "../types";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { governanceIn } from "../ws/common";
@@ -53,10 +53,23 @@ export async function outsideRefusal(d: Deps, tenantId: string, email: string): 
 }
 /** How many active members are outside the verified domains while "Everyone" is set (0 otherwise). */
 export const everyoneOutside = async (d: Deps, tenantId: string) => ((await everyone(d, tenantId)) ? (await outside(d, tenantId)).length : 0);
-/** Why the company cannot do without a verified domain (or, without `domainId`, turn the connection on) while "Everyone" is set, or null. */
-export async function everyoneBlock(d: Deps, tenantId: string, domainId = "", named = true): Promise<string | null> {
+/** Why the company cannot do without this domain while "Everyone" is set, or null: active members are in no other verified domain. */
+export async function domainNeeded(d: Deps, tenantId: string, domainId: string): Promise<string | null> {
   if (!(await everyone(d, tenantId))) return null;
-  return outsideBlock(await outside(d, tenantId, (await d.dir.domains(tenantId, "")).filter((x) => x.id !== domainId)), named);
+  const all = await d.dir.domains(tenantId, ""); const x = all.find((y) => y.id === domainId); if (x?.status !== "Verified") return null;
+  return domainInUse(x.domain, (await outside(d, tenantId, all.filter((y) => y !== x))).filter((p) => inVerifiedDomain(p.email, [x])));
+}
+/** Why the connection cannot be turned on while single sign-on is set as required, or null: a break-glass admin is needed for either setting,
+ *  and every active member inside the verified domains for "Everyone". */
+export async function requiredBlock(d: Deps, tenantId: string, conn: SsoConnection | null): Promise<string | null> {
+  if ((await enforceOf(d, tenantId)) === "off") return null;
+  if (!(await breakGlassNow(d, tenantId, conn)).length) return NAME_BREAK_GLASS;
+  return (await everyone(d, tenantId)) ? outsideBlock(await outside(d, tenantId)) : null;
+}
+const NAME_BREAK_GLASS = "Name at least one break-glass admin first (Team & Rules › Single sign-on), so an outage of the identity provider cannot lock the company out.";
+/** The people on the break-glass list who are active company admins now. */
+async function breakGlassNow(d: Deps, tenantId: string, conn: SsoConnection | null) {
+  const admins = await d.dir.admins(tenantId, ""); return (conn?.breakGlass ?? []).filter((b) => admins.includes(b.userId));
 }
 
 /** Why single sign-on cannot be required now (null: it can). Checked when asked for and again when a second admin approves. `named` false:
@@ -66,8 +79,7 @@ export async function enforceBlock(d: Deps, tenantId: string, ip: string, to: un
   const conn = await connectionOf(d, tenantId, ip);
   if (!conn || conn.status !== "Active") return "Turn single sign-on on first (Team & Rules › Single sign-on).";
   if (!conn.adminSignIn) return "A company admin must sign in through single sign-on once before it can be required.";
-  const admins = new Set((await d.dir.members(tenantId, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId));
-  if (!conn.breakGlass?.some((b) => admins.has(b.userId))) return "Name at least one break-glass admin first (Team & Rules › Single sign-on), so an outage of the identity provider cannot lock the company out.";
+  if (!(await breakGlassNow(d, tenantId, conn)).length) return NAME_BREAK_GLASS;
   return to === "all" ? outsideBlock(await outside(d, tenantId), named) : null;
 }
 

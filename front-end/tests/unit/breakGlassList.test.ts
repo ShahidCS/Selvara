@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { body, world, type Who, type World } from "./identityHarness";
+import { body, error, world, type Who, type World } from "./identityHarness";
 import type { ScimHeld } from "@/server/scim";
+import { WsConflict } from "@/server/ws/store";
 
 /* The break-glass list holds active company admins only (SOD_MATRIX section 38; CONTROLS AUTH-25): whoever stops being one comes off it, the
    change always goes through, and when nobody is left on it while single sign-on is required the other company admins are told at once. */
@@ -58,5 +59,35 @@ describe("an admin on the break-glass list who stops being an active admin", () 
     await x.sso(x.NORTH, ["northwind.example"], [names.casey, names.robin]); await x.setting(x.NORTH, "sso.enforce", "domain");
     x.dir.memberships.find((m) => m.userId === robin.id)!.status = "Removed";
     expect((await suspend(casey)).warning).toMatch(WARN); expect(await x.breakGlass(x.NORTH)).toEqual([]);
+  });
+  it("the warning names whoever came off the list, not a person who was just given a role", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey]); await x.setting(x.NORTH, "sso.enforce", "domain");
+    x.dir.memberships.find((m) => m.userId === casey.id)!.status = "Removed"; const lee = { id: await x.person("lee@northwind.example", "Lee Park", [x.NORTH, "employee"]) };
+    const ask = await x.call("POST", `team/members/${lee.id}/role`, { role: "admin" }, jordan.cookie); expect(ask.status).toBe(202);
+    expect((await x.call("POST", `team/approvals/${body<{ id: string }>(ask).id}/approve`, { reason: "They join the admin team" }, sam.cookie)).status).toBe(200);
+    expect(x.told(jordan.id, WARN).map((n) => n.text)).toEqual([expect.stringMatching(/^Casey Morgan is no longer an active company admin\. /)]);
+  });
+  it("is put right when somebody saves the connection at the same moment", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey]); await x.setting(x.NORTH, "sso.enforce", "domain");
+    const tx = x.d.ws.tx.bind(x.d.ws); let clash = 1;
+    x.d.ws.tx = ((a, at, fn, ...rest) => tx(a, at, async (t) => {
+      const update = t.update.bind(t); t.update = async (kind, ...u) => { if (kind === "sso-connection" && clash-- > 0) throw new WsConflict(); return update(kind, ...u); }; return fn(t);
+    }, ...rest)) as typeof x.d.ws.tx;
+    expect((await suspend(casey)).warning).toMatch(WARN); expect(await x.breakGlass(x.NORTH)).toEqual([]); expect(x.told(jordan.id, WARN)).toHaveLength(1);
+  });
+});
+
+describe("the Single sign-on page and an earlier list", () => {
+  it("shows, and counts towards the two, only active company admins", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey, names.robin]); x.dir.memberships.find((m) => m.userId === casey.id)!.status = "Removed";
+    expect(body<{ connection: { breakGlass: unknown } }>(await x.call("GET", "ws/data/sso", {}, jordan.cookie)).connection.breakGlass).toEqual([{ userId: robin.id, name: "Robin Vale" }]);
+  });
+  it("the connection is not turned on while single sign-on is required and nobody active is on the list", async () => {
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey]); await x.setting(x.NORTH, "sso.enforce", "domain");
+    await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const c = (await t.get<object>("sso-connection", "main"))!; await t.update("sso-connection", "main", { ...c.data, status: "Tested", test: { ok: true, at: x.w.clock, by: "Jordan Avery" } }, c.version); });
+    expect((await suspend(casey)).warning).toBeUndefined(); // it is off, so nobody is locked out now
+    const on = () => x.call("POST", "ws/sso/connection/activate", {}, jordan.cookie);
+    const r = await on(); expect(r.status).toBe(400); expect(error(r)).toMatch(/Name at least one break-glass admin first/);
+    expect((await x.call("POST", "ws/sso/break-glass", { userIds: [robin.id] }, jordan.cookie)).status).toBe(200); expect((await on()).status).toBe(200);
   });
 });

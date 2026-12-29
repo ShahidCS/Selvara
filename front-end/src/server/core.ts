@@ -57,7 +57,7 @@ import { refuse as decisionRefusal, type Company, type Lockout, type Log, type O
 import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassWarning } from "./sso/breakGlass";
-import { breakGlassUsed, endUncoveredSessions, enforceBlock, everyoneBlock, outsideRefusal, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
+import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
@@ -1153,7 +1153,7 @@ const domainVerify = admin(async (d, r, { p: me, a, company }) => {
 /** Removing one is immediate (it narrows what single sign-on accepts) and audited. */
 const domainRemove = admin(async (d, r, { p: me, a, company }) => {
   const no = await domainsBlock(d, company.id, me.id); if (no) return no;
-  const used = await everyoneBlock(d, company.id, s(r.path[2], 40)); if (used) return err(409, used); // members at this domain could not sign in
+  const used = await domainNeeded(d, company.id, s(r.path[2], 40)); if (used) return err(409, used); // members at this domain could not sign in
   const gone = await d.dir.removeDomain(company.id, me.id, s(r.path[2], 40), d.now(), (x) => entry(d, r, actorOf(me, a), "team.domain.removed", `${x.domain} (was ${x.status})`));
   return gone ? ok({ id: gone.id, domain: gone.domain, status: "Removed" }) : err(404, "Domain not found.");
 });
@@ -1235,7 +1235,7 @@ const approvalDecide = admin(async (d, r, c) => {
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
   if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
-  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") return ok({ status: o.status, ...(await breakGlassWarning(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, { name: String(ap.payload.name) }, "is no longer a company admin")) });
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") return ok({ status: o.status, ...(await breakGlassWarning(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin")) });
   if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return outcome(o);
 });

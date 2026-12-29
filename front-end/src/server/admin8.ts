@@ -507,15 +507,14 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   });
   /** The requester withdraws (safe direction: support may, without elevation); an approved password recovery too, while its link is unused. */
   const mfaWithdraw = staff(async (d, r, c) => {
-    const row = await d.plat.approval(c.p.id, s(r.path[3], 60));
+    const row = await d.plat.approval(c.p.id, s(r.path[3], 60)); let ended = false;
     if (row?.kind === RECOVERY_ADMIN && row.status === "Approved") {
       if (row.requestedBy !== c.p.id) return err(403, "Only the requester can withdraw a request.");
       if (!(await endRecoveryLink(d, String(row.payload.userId), { requestId: row.id }))) return err(409, "Its link was used or has ended, so there is nothing left to withdraw.");
-      const entry = h.entry(d, r, c.p, c.a, "password.recovery.withdrawn", `${row.payload.person} (${row.payload.company}); the unused link was ended; request ${row.id}`);
+      ended = true; const entry = h.entry(d, r, c.p, c.a, "password.recovery.withdrawn", `${row.payload.person} (${row.payload.company}); the unused link was ended; request ${row.id}`);
       await d.store.audit(entry); await d.store.audit({ ...entry, tenantId: String(row.payload.tenantId), space: "ws" });
-      return ok({ status: "Withdrawn" });
     }
-    const o = await d.plat.withdrawApproval({ id: c.p.id, role: c.a.role }, s(r.path[3], 60), d.now(), (action, target) => h.entry(d, r, c.p, c.a, action, target));
+    const o = await d.plat.withdrawApproval({ id: c.p.id, role: c.a.role }, s(r.path[3], 60), d.now(), (action, target) => h.entry(d, r, c.p, c.a, action, target), ended);
     return "error" in o ? err(o.code, o.error) : ok({ status: o.status });
   });
 

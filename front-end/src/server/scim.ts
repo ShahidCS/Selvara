@@ -208,7 +208,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (m) ended = h.userId;
       return ok({ id: h.id, status: "Applied" });
     });
-    if (ended) { await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { name: h.person }, "was removed by the identity provider")); }
+    if (ended) { await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider")); }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
     await dropFiles(d, files);
     return out;

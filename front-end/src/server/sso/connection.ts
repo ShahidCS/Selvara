@@ -30,7 +30,7 @@ import { governanceIn, invalid, missing, ok, refuse, str, wsRoute, type WsHelper
 import { LEFT_SUSPENDED, type LeftSuspended } from "../ws/people";
 import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
-import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, everyoneBlock } from "./enforce";
+import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, requiredBlock } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 import { seatRefusalAsCompany } from "../seats";
@@ -235,12 +235,13 @@ export async function recordTest(d: Deps, r: Req, p: Pending, conn: SsoConnectio
 }
 
 /* ---------------- Team & Rules › Single sign-on: the connection ---------------- */
-const view = (c: SsoConnection | null, now: number) => c ? {
+/** `admins`: the company's active admins; the break-glass list shows only them (a list saved earlier may name somebody else). */
+const view = (c: SsoConnection | null, now: number, admins: readonly string[]) => c ? {
   id: c.id, protocol: c.protocol, status: c.status, issuer: c.issuer, clientId: c.clientId, secretHint: c.secretHint, updatedBy: c.updatedBy, updatedAt: c.updatedAt,
   saml: c.saml ? { acsUrl: c.saml.acsUrl, spEntityId: c.saml.spEntityId, metadataUrl: c.saml.metadataUrl ?? null, certNotAfter: c.saml.certNotAfter, certDaysLeft: c.saml.certNotAfter == null ? null : Math.floor((c.saml.certNotAfter - now) / 86_400_000), certSubject: c.saml.certSubject } : null,
   test: c.test ? { at: c.test.at, by: c.test.by, ok: c.test.ok, email: c.test.email, name: c.test.name, mfa: c.test.mfa, detail: c.test.detail, fresh: now - c.test.at < SSO_TEST_DAYS * 86_400_000 } : null,
   activatedBy: c.activatedBy ?? null, activatedAt: c.activatedAt ?? null, disabledBy: c.disabledBy ?? null, disabledAt: c.disabledAt ?? null,
-  breakGlass: c.breakGlass ?? [], adminSignIn: c.adminSignIn ? { at: c.adminSignIn.at, by: c.adminSignIn.by } : null,
+  breakGlass: (c.breakGlass ?? []).filter((b) => admins.includes(b.userId)), adminSignIn: c.adminSignIn ? { at: c.adminSignIn.at, by: c.adminSignIn.by } : null,
 } : null;
 
 export function ssoAdminRoutes(h: WsHelpers) {
@@ -258,7 +259,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
     const conn = await d.ws.tx(c.actor, d.now(), async (t) => (await getConn(t))?.data ?? null);
     const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin").map((m) => ({ id: m.userId, name: m.person }));
     return ok({ entitled, canEdit, redirectUri: redirectUri(d), verifiedDomains: verified, mfa: settingOf<string>(gov, "sso.mfa"), enforce: settingOf<string>(gov, "sso.enforce"), jit: settingOf<string>(gov, "sso.jit"),
-      samlAvailable: !!d.saml, testDays: SSO_TEST_DAYS, breakGlassMax: BREAK_GLASS_MAX, admins, connection: view(conn, d.now()) });
+      samlAvailable: !!d.saml, testDays: SSO_TEST_DAYS, breakGlassMax: BREAK_GLASS_MAX, admins, connection: view(conn, d.now(), admins.map((m) => m.id)) });
   });
   /** Creates or changes the connection (not while it is on). The provider's discovery document is read first, so a wrong issuer fails here. */
   const save = route(async (d, r, c) => {
@@ -285,7 +286,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       return { next, old: rec?.data ?? null };
     });
     if (out.old?.protocol === "saml" && out.old.saml && d.saml) await d.saml.remove(out.old.saml.providerId).catch((e) => logFailure("sso (remove SAML provider)", e));
-    return ok(view(out.next, d.now()));
+    return ok(view(out.next, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)));
   });
   /** SSO phase S2: creates or changes a SAML connection (not while it is on). Supabase Auth parses the metadata, so wrong metadata fails here. */
   const saveSaml = async (d: Deps, r: Req, a: Actor): Promise<Res> => {
@@ -325,7 +326,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
     } catch (e) { if (made) await d.saml!.remove(made).catch(() => undefined); throw e; } // not saved: the new registration goes
     if (retire) await d.saml!.remove(retire).catch((e) => logFailure("sso (remove SAML provider)", e));
     if (out.old?.protocol === "oidc") forgetConfig(clientOf(d, out.old));
-    return ok(view(out.next, d.now()));
+    return ok(view(out.next, d.now(), await d.dir.admins(a.tenantId, a.id)));
   };
   /** The admin's test: returns the provider's address; the result is recorded when the browser comes back (auth/sso/callback). */
   const test = route(async (d, _r, c) => {
@@ -338,7 +339,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
   const activate = route(async (d, r, c) => {
     await gate(d, c.actor);
     if (!(await d.dir.domains(c.actor.tenantId, c.actor.id)).some((x) => x.status === "Verified")) invalid("Verify at least one email domain first.");
-    const outside = await everyoneBlock(d, c.actor.tenantId); if (outside) invalid(outside); // single sign-on is still set as required for everyone
+    const block = await requiredBlock(d, c.actor.tenantId, await connectionOf(d, c.actor.tenantId, r.ip)); if (block) invalid(block); // single sign-on is still set as required
     const admins = (await d.dir.members(c.actor.tenantId, c.actor.id, "Active")).filter((m) => m.role === "admin" && m.userId !== c.actor.id).map((m) => m.userId);
     const out = await d.ws.tx(c.actor, d.now(), async (t) => {
       const rec = (await getConn(t)) ?? missing("Connection"); const cur = rec!.data;
@@ -351,7 +352,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       return next;
     });
     await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
-    return ok(view(out, d.now()));
+    return ok(view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)));
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */
   const disable = route(async (d, r, c) => {
@@ -369,7 +370,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
     if (out.protocol === "oidc") forgetConfig(clientOf(d, out));
     const ended = await d.store.revokeSsoSessions(out.id, "Single sign-on turned off", d.now());
     await d.ws.tx(c.actor, d.now(), (t) => t.audit("sso.sessions.ended", `${ended} session(s) that came through single sign-on ended`, "Access"));
-    return ok(view(out, d.now()));
+    return ok(view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)));
   });
   /** SSO phase S3: names the break-glass admins (at most two active company admins). While single sign-on is required, at least one stays. */
   const breakGlass = route(async (d, r, c) => {
@@ -390,7 +391,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const names = list.map((x) => x.name).join(" and ") || "nobody";
       await t.audit("sso.breakglass.changed", `Break-glass admins: ${names}`, "Access");
       for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`);
-      return ok(view(next, t.now));
+      return ok(view(next, t.now, ids!));
     });
   });
   /** SSO phase S6: removes a connection that is off (not on): the connection, its links and its break-glass list go, and a SAML provider is

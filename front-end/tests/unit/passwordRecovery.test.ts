@@ -48,6 +48,12 @@ describe("a company restores a member who never added an authenticator", () => {
     expect((await m.call("POST", `ws/people/${m.sam}/offboard`, { transferToId: m.casey.id }, m.jordan.cookie)).status).toBeLessThan(300); row.status = "Active"; expect((await m.use(d.token)).status).toBe(400); // ended with the membership, for good
     const u = await ready(); const e = await u.approved(); expect((await u.use(e.token)).status).toBe(204); expect((await u.decide(e.id, "withdraw", u.jordan)).status).toBe(400); // used: nothing left to withdraw
   });
+  it("a withdrawal that arrives before the approved request's link is sent stops the link", async () => {
+    const x = await ready(); const id = body<{ id: string }>(await x.ask()).id;
+    const get = x.store.kvGet.bind(x.store); let first = true; // the withdrawal comes in when the approval has committed and the link is about to be made
+    x.store.kvGet = (async (ns: string, k: string) => { if (ns === "recoverOf" && first && x.log("person.password.recovery").length) { first = false; await x.decide(id, "withdraw", x.jordan); } return get(ns, k); }) as typeof x.store.kvGet;
+    await x.decide(id, "approve", x.casey); expect(first).toBe(false); expect(x.link()).toBe("");
+  });
   it("only a company admin asks, for someone else, with the checks, a reason, notes and a ticket, and an eligible approver decides", async () => {
     const x = await ready(); const omar = await x.member("omar@north.example", "Omar Diaz", [x.NORTH, "owner"]); const erin = await x.member("erin@north.example", "Erin Cole", [x.NORTH, "employee"]);
     for (const by of [omar, erin]) expect((await x.ask(by)).status).toBe(403);
@@ -99,6 +105,8 @@ describe("Selvara staff restore someone in several companies, or a company's adm
     expect(body<{ requests: Row[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).requests[0].linkUntil).toBeGreaterThan(x.w.clock);
     expect((await x.call("POST", `admin/mfa/requests/${id}/withdraw`, {}, x.mina.cookie)).status).toBe(403); expect(await x.valid(token)).toBe(true);
     expect((await x.call("POST", `admin/mfa/requests/${id}/withdraw`, {}, x.drew.cookie)).status).toBe(200); expect((await x.use(token)).status).toBe(400); expect(x.log("password.recovery.withdrawn").map((e) => e.tenantId).sort()).toEqual([null, x.NORTH].sort());
+    expect(body<{ requests: Row[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).requests[0]).toMatchObject({ id, status: "Withdrawn" }); // its history says so
+    expect((await x.call("POST", `admin/mfa/requests/${id}/withdraw`, {}, x.drew.cookie)).status).toBe(409);
     const y = await multi(); await y.say(body<{ id: string }>(await y.req()).id, y.ravi); y.dir.memberships.find((m) => m.userId === y.sam && m.tenantId === y.NORTH)!.status = "Removed"; expect((await y.use(y.link())).status).toBe(400);
   });
   it("is refused for someone with an authenticator, and an MFA reset stays its own request", async () => {

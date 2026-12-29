@@ -8,6 +8,7 @@ import { TENANT_ADMINS } from "@/lib/platform";
 import { appStore } from "@/lib/store";
 import { linkUntil, requestAdminRecovery, withdrawRecoveryLink } from "@/services/mfa";
 import { requestPasswordRecovery, recoveryWhy } from "@/services/people";
+import { suspendMember } from "@/services/team";
 
 /* The demonstration follows the server's rule for a password forgotten before an authenticator was added (passwordRecovery.test.ts). Synthetic people only. */
 const f = (approver: string, over = {}) => ({ checks: { callback: true, sponsor: true, idCheck: true }, reason: RECOVERY_REASONS[0], reasonText: "Called back on the number on file", ticket: "SEC-9", approver, ...over });
@@ -27,6 +28,13 @@ describe("password recovery in the demonstration", () => {
   it("a newer request ends an earlier link", async () => {
     await requestPasswordRecovery({ ...f("Owen Hart"), personId: "PT-1" }); const first = last(); as("owner"); decideApproval(first.id, true, "Read the request and the checks"); as("admin");
     await requestPasswordRecovery({ ...f("Owen Hart"), personId: "PT-1" }); expect(linkUntil(approvals.get().list.find((a) => a.id === first.id)!)).toBeNull();
+  });
+  it("is checked again when it is approved, and a suspension ends the unused link", async () => {
+    const riley = DATA.people.find((p) => p.id === "PT-1")!; const yes = (id: string) => { as("owner"); try { return decideApproval(id, true, "Read the request and the checks"); } finally { as("admin"); } };
+    await requestPasswordRecovery({ ...f("Owen Hart"), personId: "PT-1" }); const id = last().id;
+    riley.mfa = true; expect(() => yes(id)).toThrow(/has an authenticator.*Reject this request/); riley.mfa = false;
+    riley.suspended = { at: Date.now(), reason: "On leave for a month" }; expect(() => yes(id)).toThrow(/suspended.*Reject this request/); expect(last().status).toBe("Pending"); delete riley.suspended;
+    yes(id); expect(linkUntil(last())).not.toBeNull(); await suspendMember("PT-1", "On leave for a month"); expect(linkUntil(approvals.get().list.find((a) => a.id === id)!)).toBeNull();
   });
   it("refuses someone with an authenticator, another role, a missing check and another reason", async () => {
     await expect(requestPasswordRecovery({ ...f("Owen Hart"), personId: "PT-2" })).rejects.toThrow(/has an authenticator/); expect(recoveryWhy(DATA.people.find((p) => p.id === "PT-1"))).toBeNull();

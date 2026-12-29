@@ -18,7 +18,8 @@ import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import { endDelegationsOf } from "./delegation";
-import { eligibleApprovers } from "./mfa";
+import { eligibleApprovers, endRecoveryLinks } from "./mfa";
+import { RECOVERY_MEMBER } from "@/lib/passwordRecovery";
 import { apiFetch, viaApi } from "./http";
 import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
@@ -186,7 +187,7 @@ export function suspendMember(id: string, reason: string) {
     const p = DATA.people.find((x) => x.id === id && !x.contractor); if (!p) throw new SodError("Person not found.");
     const why = suspendBlock({ self: isSamePerson(getActor().name, p.name), status: p.suspended ? "Suspended" : "Active", owner: demoDesignation(p) === "owner", lastAdmin: memberRole(p) === ADMIN_ROLE && adminCount() <= 1, reason });
     if (why) throw new SodError(why);
-    p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name);
+    p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name); endRecoveryLinks(RECOVERY_MEMBER, p.name);
     wsLog("member.suspended", `${p.name}; reason: ${p.suspended.reason}`, "Access"); bumpData();
     return { status: "Suspended" };
   }, () => post<{ status: string; warning?: string }>(`/ws/members/${encodeURIComponent(id)}/suspend`, { reason }));

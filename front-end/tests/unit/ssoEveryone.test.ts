@@ -93,6 +93,13 @@ describe("while single sign-on is required for everyone", () => {
     x.d.txt = async () => []; await domainRecheck(x.d);
     expect(row.status).toBe("Unverified"); expect(x.told(x.casey.id, /branch\.example.*1 active member .*cannot sign in/s)).toHaveLength(1);
   });
+  it("removes a domain that changes nothing for anybody, also while somebody is outside the verified domains", async () => {
+    const x = await inForce(); await x.person("sam@auditfirm.example", "Sam Auditor", [x.NORTH, "auditor"]); await x.person("avery@branch.example", "Avery Stone", [x.NORTH, "employee"]);
+    x.dir.domainRows.push({ ...x.dir.domainRows[0], id: "dom-new", domain: "auditfirm.example", status: "Pending", verifiedAt: null }, { ...x.dir.domainRows[0], id: "dom-spare", domain: "spare.example" }, { ...x.dir.domainRows[0], id: "dom-branch", domain: "branch.example" });
+    const gone = (id: string) => x.call("DELETE", `team/domains/${id}`, {}, x.jordan.cookie);
+    expect((await gone("dom-new")).status).toBe(200); expect((await gone("dom-spare")).status).toBe(200);
+    const used = await gone("dom-branch"); expect(used.status).toBe(409); expect(error(used)).toMatch(/^branch\.example cannot be removed.*Avery Stone \(avery@branch\.example\)/); expect(error(used)).not.toContain("Sam Auditor");
+  });
   it("changes nothing for people outside once only the verified domains are covered", async () => {
     const x = await ready(); await x.setting(x.NORTH, "sso.enforce", "domain");
     expect((await x.call("POST", "team/invitations", { email: "sam@auditfirm.example", role: "auditor" }, x.jordan.cookie)).status).toBe(200);

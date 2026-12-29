@@ -18,6 +18,8 @@ export interface KindHandler {
   describe: (a: Approval) => string;
   /** Runs once, on the final approval. */
   apply: (a: Approval) => void;
+  /** Why the request can no longer be approved (what it is about changed since it was made), or null. It can still be rejected. */
+  stale?: (a: Approval) => string | null;
   /** Runs once when the request ends without approval. */
   closed?: (a: Approval) => void;
   /** The requester may withdraw an admin-domain request of this kind without an elevation (the safe direction; production does the same,
@@ -73,6 +75,7 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
   if (a.domain === "admin") assertElevated();
   const why = whyCannotDecide(a); if (why) throw new SodError(why);
   const r = String(reason || "").trim(); if (r.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+  const stale = ok ? handlers.get(a.kind)?.stale?.(a) : null; if (stale) throw new SodError(`${stale} Reject this request.`);
   const named = namedApprover(a);
   // final approval must include the named approver, or the person they delegated to
   const viaDelegation = named ? onBehalfOf(named, a) : null;

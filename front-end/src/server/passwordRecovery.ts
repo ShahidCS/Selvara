@@ -44,7 +44,7 @@ const keep = async (d: Deps, hash: string, x: RecoveryLink) => { const ms = Math
 /** Sends the link of a request that has just been approved, once the decision has committed. False: it did not go, and there is no link. */
 export async function sendRecoveryLink(d: Deps, x: Omit<RecoveryLink, "expires">, by: string): Promise<boolean> {
   await endRecoveryLink(d, x.userId);
-  const p = await d.store.profileById(x.userId); if (!p) return false;
+  const p = await d.store.profileById(x.userId); if (!p || (await d.store.kvGet(ENDED, x.requestId))) return false; // withdrawn since it was approved
   const token = randomId(32); await keep(d, await sha256Hex(token), { ...x, expires: d.now() + RECOVERY.LINK_MS });
   // the token travels in the address's fragment, which browsers never send to a server, so it stays out of request logs and referrers
   const r = await sendMail(d, p.email, { t: "password-recovery", by, link: `${d.site.origin}/login#recover=${token}`, minutes: RECOVERY.LINK_MIN }, { tenantId: x.tenantId, actor: "System", ip: "system" }).catch(() => ({ sent: false }));

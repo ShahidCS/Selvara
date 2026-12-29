@@ -21,7 +21,7 @@ import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
-import { eligibleApprovers, endRecoveryLinks, KIND_MEMBER, validateResetFields } from "./mfa";
+import { eligibleApprovers, endRecoveryLinks, KIND_MEMBER, recoveryStale, validateResetFields } from "./mfa";
 import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import type { OffboardLeft } from "@/lib/offboard";
 import type { ResetFields } from "./mfa";
@@ -78,8 +78,10 @@ export function requestMemberMfaReset(input: ResetFields & { personId: string })
   });
 }
 /** Why a person cannot be restored with a password recovery now, or null (the server's rule, ws/people.ts passwordRecovery). */
-export function recoveryWhy(p: any): string | null {
-  return roleReason("request a password recovery", "admin") || (p.contractor ? "Contractors do not sign in to Selvara." : p.suspended ? "This member is suspended. Resume them first." : p.mfa ? RECOVERY_HAS_APP : null);
+export const recoveryWhy = (p: any): string | null => roleReason("request a password recovery", "admin") || recoveryPersonWhy(p);
+/** The part about the person, checked again when the request is approved. */
+function recoveryPersonWhy(p: any): string | null {
+  return !p ? "This person is not an active member of the company." : (p.contractor ? "Contractors do not sign in to Selvara." : p.suspended ? "This member is suspended. Resume them first." : p.mfa ? RECOVERY_HAS_APP : null);
 }
 /** Asks to restore a member who forgot their password before adding an authenticator. The link goes out only on the final approval. */
 export function requestPasswordRecovery(input: ResetFields & { personId: string }) {
@@ -102,6 +104,7 @@ export function requestPasswordRecovery(input: ResetFields & { personId: string 
     return { name: p.name as string, id: ap.id };
   });
 }
+recoveryStale[RECOVERY_MEMBER] = (a) => recoveryPersonWhy(findPerson(String(a.payload.personId)));
 registerKind(KIND_MEMBER, {
   describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
   apply: (a) => {

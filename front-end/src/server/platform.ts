@@ -107,7 +107,8 @@ export interface Platform {
    *  the newest 200, so a check that needs a specific request (the named approver) reads it here. */
   approval(userId: string, id: string): Promise<ApprovalRow | null>;
   decideApproval(actor: { id: string; role: string }, id: string, approve: boolean, reason: string, at: number, log: Log, extra?: ApplyExtra): Promise<Outcome>;
-  withdrawApproval(actor: { id: string; role: string }, id: string, at: number, log: Log): Promise<Outcome>;
+  /** `approved`: the caller has just ended what an approved request gave and nobody had used yet (admin8.ts mfaWithdraw), so it is withdrawn too. */
+  withdrawApproval(actor: { id: string; role: string }, id: string, at: number, log: Log, approved?: boolean): Promise<Outcome>;
   /** Sets the link of a new company's pending admin invitation. Null when there is none (accepted, revoked, expired or not from the platform). */
   adminInviteLink(userId: string, companyId: string, tokenHash: string, at: number, entry: AuditRow): Promise<{ email: string; expiresAt: number } | null>;
   /** The platform's own audit entries (no company), newest first. */
@@ -307,10 +308,10 @@ export class PgPlatform implements Platform {
       }
     });
   }
-  async withdrawApproval(actor: { id: string; role: string }, id: string, _at: number, log: Log): Promise<Outcome> {
+  async withdrawApproval(actor: { id: string; role: string }, id: string, _at: number, log: Log, approved = false): Promise<Outcome> {
     return this.tx(actor.id, async (q) => {
       const a = (await loadApprovals(q, null, id))[0]; if (!a) return { ok: false, code: 404, error: "Request not found." } as Outcome;
-      const why = withdrawBlock({ key: actor.id, base: actor.role }, a); if (why) return { ok: false, code: a.status !== "Pending" ? 409 : 403, error: why } as Outcome;
+      const why = withdrawBlock({ key: actor.id, base: actor.role }, approved && a.status === "Approved" ? { ...a, status: "Pending" } : a); if (why) return { ok: false, code: a.status !== "Pending" ? 409 : 403, error: why } as Outcome;
       await q.query("update approvals set status = 'Withdrawn' where id = $1", [id]);
       await q.query(auditSql, auditArgs(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`)));
       return { ok: true, status: "Withdrawn" } as Outcome;
@@ -638,9 +639,9 @@ export class MemoryPlatform implements Platform {
     await this.store.audit(log(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`));
     await after(); return { ok: true, status: "Approved" };
   }
-  async withdrawApproval(actor: { id: string; role: string }, id: string, _at: number, log: Log): Promise<Outcome> {
+  async withdrawApproval(actor: { id: string; role: string }, id: string, _at: number, log: Log, approved = false): Promise<Outcome> {
     const a = this.requests.find((x) => x.id === id); if (!a) return { ok: false, code: 404, error: "Request not found." };
-    const why = withdrawBlock({ key: actor.id, base: actor.role }, a); if (why) return { ok: false, code: a.status !== "Pending" ? 409 : 403, error: why };
+    const why = withdrawBlock({ key: actor.id, base: actor.role }, approved && a.status === "Approved" ? { ...a, status: "Pending" } : a); if (why) return { ok: false, code: a.status !== "Pending" ? 409 : 403, error: why };
     a.status = "Withdrawn"; await this.store.audit(log(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`)); return { ok: true, status: "Withdrawn" };
   }
   async adminInviteLink(userId: string, companyId: string, tokenHash: string, at: number, entry: AuditRow) {

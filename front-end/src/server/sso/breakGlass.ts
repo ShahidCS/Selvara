@@ -5,14 +5,16 @@
 import type { Deps } from "../types";
 import { logFailure } from "../errors";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
+import { WsConflict } from "../ws/store";
 import { connectionOf, getConn, system } from "./connection";
 import { enforceOf } from "./enforce";
 
 const NO_BREAK_GLASS = "No active break-glass admin is left while single sign-on is required, so an outage of the identity provider would lock the company out. Name another one in Team & Rules › Single sign-on.";
 /** Takes everybody off the list who is not an active company admin now. `actor`: who made the change (`id` empty: nobody in the company, so
- *  every admin is told); `m`: whose access changed, and `how` ("was suspended"). Returns the warning for the person who made the change, or null.
- *  The change has committed, so a failure here is logged and never reported as the change's. */
-export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { name: string }, how: string): Promise<string | null> {
+ *  every admin is told); `m`: whose access changed, and `how` ("was suspended"), said only when it took them off the list. Returns the warning
+ *  for the person who made the change, or null. When the connection is saved at the same moment, the admins and the list are read again. The
+ *  change has committed, so a failure here is logged and never reported as the change's. */
+export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: string; ip: string }, m: { id?: string; name: string }, how: string, tries = 3): Promise<string | null> {
   try {
     const { tenantId, ip } = actor;
     if (!(await connectionOf(d, tenantId, ip))?.breakGlass?.length) return null;
@@ -23,12 +25,17 @@ export async function breakGlassLeft(d: Deps, actor: { tenantId: string; id: str
       if (!rec || keep.length === list.length) return null;
       await t.update("sso-connection", rec.id, { ...rec.data, breakGlass: keep }, rec.version);
       const names = (x: typeof list) => x.map((b) => b.name).join(" and ") || "nobody";
-      await t.audit("sso.breakglass.changed", `${names(list.filter((b) => !keep.includes(b)))} came off the break-glass list: no longer an active company admin; left on it: ${names(keep)}`, "Access");
+      const gone = list.filter((b) => !keep.includes(b));
+      await t.audit("sso.breakglass.changed", `${names(gone)} came off the break-glass list: no longer an active company admin; left on it: ${names(keep)}`, "Access");
       if (keep.length || !required || rec.data.status !== "Active") return null;
-      for (const id of admins) if (id !== actor.id) await t.notify(id, `${m.name} ${how}. ${NO_BREAK_GLASS}`, "/ws/team");
+      const why = gone.some((b) => (m.id ? b.userId === m.id : b.name === m.name)) ? `${m.name} ${how}` : `${names(gone)} ${gone.length === 1 ? "is no longer an active company admin" : "are no longer active company admins"}`;
+      for (const id of admins) if (id !== actor.id) await t.notify(id, `${why}. ${NO_BREAK_GLASS}`, "/ws/team");
       return NO_BREAK_GLASS;
     });
-  } catch (e) { logFailure("break-glass list", e); return null; }
+  } catch (e) {
+    if (e instanceof WsConflict && tries > 1) return breakGlassLeft(d, actor, m, how, tries - 1);
+    logFailure("break-glass list", e); return null;
+  }
 }
 /** The same, as a field of the answer to that change. */
 export const breakGlassWarning = async (...a: Parameters<typeof breakGlassLeft>): Promise<{ warning?: string }> => { const warning = await breakGlassLeft(...a); return warning ? { warning } : {}; };
