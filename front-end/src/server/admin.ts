@@ -311,8 +311,9 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
       return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
-    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") await settleRequirement(d, row.tenantId, r.ip); // a pause for the plan ends with what made it wait
-    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { await endUncoveredSessions(d, row.tenantId, r.ip); await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); } // gap G2
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") { // as when a company admin approves it (core.ts approvalDecide)
+      if (row.detail.to === "off") await settleRequirement(d, row.tenantId, r.ip); else { await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); await endUncoveredSessions(d, row.tenantId, r.ip); }
+    }
     if (approve && row.kind === "team-role") {
       await afterLoss(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, row.detail.from === "admin" ? "is no longer a company admin" : "has another role now", had);
     }

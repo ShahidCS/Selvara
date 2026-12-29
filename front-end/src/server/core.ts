@@ -1267,13 +1267,14 @@ const approvalDecide = admin(async (d, r, c) => {
   const whose = ap && (ap.kind === "team-role" || ap.kind === DUTY_KIND) ? String(ap.payload.userId) : ""; const had = whose ? await leadsHeld(d, c.company.id, whose) : [];
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
   if (o.ok && o.status === "Approved" && ap?.kind === OWNER_KIND) await adminsChanged(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, ap.requestedBy);
-  if (o.ok && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip); // a pause for the plan ends with what made it wait
-  if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  // single sign-on required, or no longer: the break-glass list and a pause for the plan first, then the password sessions of the people now covered end
+  const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
+  if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip);
+  else if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip);
   if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
   const lost = o.ok && o.status === "Approved" && whose ? await afterLoss(d, wsActor(c, r), { id: whose, name: String(ap!.payload.name), admin: ap!.kind === "team-role" }, ap!.kind !== "team-role" ? "has other duties now" : ap!.payload.from === "admin" ? "is no longer a company admin" : "has another role now", had) : null;
   if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip }); // once the decision has taken effect
   if (o.ok && lost) return ok({ status: o.status, ...lost });
-  const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
   if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return o.ok ? ok({ status: o.status, ...warn }) : outcome(o);
 });

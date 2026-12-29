@@ -33,7 +33,6 @@ import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { breakGlassAfterSave } from "./breakGlass";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, isPaused, requiredBlock, requirementNotice } from "./enforce";
-import { settleRequirement } from "./planPause";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
 import { seatRefusalAsCompany } from "../seats";
@@ -359,9 +358,8 @@ export function ssoAdminRoutes(h: WsHelpers) {
       for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`);
       return next;
     });
-    await settleRequirement(d, c.actor.tenantId, r.ip); // a plan that returned while the connection was off
-    await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
-    const warn = await breakGlassAfterSave(d, c.actor);
+    const warn = await breakGlassAfterSave(d, { ...c.actor, ip: r.ip }); // the break-glass list, and a plan that returned while the connection was off
+    await endUncoveredSessions(d, c.actor.tenantId, r.ip); // when single sign-on is already required, it is in force again from now
     return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */
