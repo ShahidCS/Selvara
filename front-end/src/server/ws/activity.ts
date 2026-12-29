@@ -2,13 +2,15 @@
    The entries come from the company's hash-chained audit log, by the record columns of chain version 3 (migration 0024, indexed); entries
    written before 0024 have no record column and are found by their text, as the History card found them (the target starts with the
    record id and the action is one of the kind's). Deny by default:
-     - an unknown kind is 404; a role that could never see the whole record (lib/activity.ts ACTIVITY_KINDS, and the module itself) is 403;
+     - an unknown kind is 404; a role that could never see the whole record (lib/activity.ts ACTIVITY_KINDS, and the module itself) is 403,
+       unless the person's Internal Auditor duty in force reads a module that shows it (SOD_MATRIX section 25: read only, the records the
+       module shows them; the reasons for suspensions are withheld from everyone but a Company Admin, as in the audit log);
      - a record that does not exist for this company, or that the person cannot see (an external auditor outside their engagements'
        scope, someone else's access grant, another person's delegation), is 404, the same answer either way.
    What the person receives: names only, never member ids (an id in `changes` or on behalf of becomes the member's name, or "Former
    member" when the company no longer has them), the server's time as ISO 8601 UTC. Reading Activity is not itself audited: it shows
    what the record's own page shows, from a log the person may not change (docs/security/CONTROLS.md LOG-07). */
-import { activityKind, actionText, activityModAllowed, activityRoleAllowed, fieldLabel, type ActivityChange, type ActivityEntry } from "@/lib/activity";
+import { activityDutyAllowed, activityKind, actionText, activityModAllowed, activityRoleAllowed, fieldLabel, type ActivityChange, type ActivityEntry } from "@/lib/activity";
 import { auditorEntry } from "@/lib/evidenceVersions";
 import type { Deps } from "../types";
 import type { AuditChanges } from "../types";
@@ -16,6 +18,8 @@ import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { auditorScope, liveFor, withoutUnsharedEvidence, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
+import { questionnaireVisible, type Questionnaire } from "./questionnaires";
+import { withoutSuspensionReason } from "@/lib/suspension";
 import { sees as erSees, type EvidenceRequest } from "./evidenceRequests";
 import type { Actor, RecordAuditEntry, WsTx } from "./store";
 
@@ -23,6 +27,9 @@ const PAGE = 50;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9 ._:@()/+-]{0,159}$/;
 const isUuid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const MANAGER = (role: string) => role === "admin" || role === "owner";
+
+/** Records their module shows to admins and owners only: a duty that opens the module does not show them, nor their Activity. */
+const MANAGERS_ONLY = new Set(["vendor-request", "access-review", "trust-resource", "trust-request"]);
 
 /** Whether the person may see this record, from the server's own records (null when it does not exist for them). */
 async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boolean> {
@@ -46,6 +53,8 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
     if (kind === "evidence-request") return erSees(a, x as unknown as EvidenceRequest, scope); // phase 4c: their own or joined, in scope
     return false;
   }
+  if (MANAGERS_ONLY.has(kind)) return MANAGER(a.role);
+  if (kind === "questionnaire") return questionnaireVisible(x as unknown as Questionnaire, a);
   if (kind === "grant") return MANAGER(a.role) || x.userId === a.id;
   if (kind === "access-request") return MANAGER(a.role) || x.userId === a.id || x.requesterId === a.id;
   if (kind === "delegation") return a.role === "admin" || x.fromId === a.id || x.toId === a.id;
@@ -80,14 +89,16 @@ export function activityRoutes(h: WsHelpers) {
   const read = wsRoute(h, null, async (d, r, c) => {
     const kind = str(r.path[2], 40); const id = str(r.path[3], 400); const k = activityKind(kind);
     if (!k || !ID_RE.test(id)) return err(404, "Not found.");
-    if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, "Not permitted.");
+    const byRole = activityRoleAllowed(c.actor.role, kind) && activityModAllowed(kind, (m) => modAllowed(c.actor.role, m));
+    if (!byRole && !(c.actor.duties?.includes("internal_auditor") && activityDutyAllowed(kind))) return err(403, "Not permitted.");
     const before = r.path[4] === "before" ? Number(r.path[5]) : null;
     if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return err(400, "Not a valid page.");
     const page = await d.ws.tx(c.actor, d.now(), async (t) => {
       if (!(await visible(t, c.actor, kind, id))) return null;
       const got = await t.recordAudit({ kind, id, legacy: [...k.legacy], mappedControl: kind === "control", before, limit: PAGE + 1 });
       const scope = await auditorScope(t); // an auditor: the entries, without the id of evidence that is not shared with them
-      return scope ? got.map((e) => auditorEntry(kind, e)).map((e) => e && { ...e, target: withoutUnsharedEvidence(scope, e.target) }) : got;
+      if (scope) return got.map((e) => auditorEntry(kind, e)).map((e) => e && { ...e, target: withoutUnsharedEvidence(scope, e.target) });
+      return c.actor.role === "admin" ? got : got.map(withoutSuspensionReason); // as the company audit log withholds it (audits.ts)
     });
     if (!page) return err(404, "Not found.");
     const name = await namesOf(d, c.actor); const entries = page.slice(0, PAGE).filter((e): e is RecordAuditEntry => !!e);

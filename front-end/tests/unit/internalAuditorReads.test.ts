@@ -87,6 +87,34 @@ describe("the registers an Internal Auditor reads", () => {
   });
 });
 
+describe("the Activity an Internal Auditor reads", () => {
+  const RECORDS = [["control", "GOV-1"], ["risk", "R-"], ["issue", "ISS-"], ["vendor", "V-"], ["audit", "AUD-"], ["fw", "iso27001"]] as const;
+  const idOf = (kind: string, start: string) => (d.ws as MemoryWsStore & { rows: Map<string, { kind: string; id: string }> }).rows.values().find((r) => r.kind === kind && (r.id.startsWith(start) || kind !== "control"))?.id ?? start;
+  const act = async (who: Who, kind: string, id: string) => call("GET", `ws/activity/${kind}/${encodeURIComponent(id)}`, {}, who.cookie);
+  it("of records in every module the duty opens, read only, for as long as the duty is in force", async () => {
+    const p = await people(); await records(p);
+    const list = RECORDS.map(([k, s]) => [k, k === "fw" ? s : idOf(k, s)] as const);
+    for (const [k, id] of list) expect((await act(p.priya, k, id)).status, k).toBe(403);
+    await give(p, p.priya); await give(p, p.ana);
+    for (const who of [p.priya, p.ana]) for (const [k, id] of list) { const r = await act(who, k, id); expect(r.status, `${who.name}: ${k} ${error(r)}`).toBe(200); if (k !== "fw") expect(body<{ entries: { actor: string }[] }>(r).entries[0].actor).toBe("Jordan Avery"); }
+    expect(JSON.stringify((await act(p.priya, "risk", list[1][1])).body)).not.toContain(p.owen.id); // names, never member ids
+    await drop(p, p.priya); for (const [k, id] of list) expect((await act(p.priya, k, id)).status, k).toBe(403);
+  });
+  it("not of modules the duty does not open, nor of records their module does not show them", async () => {
+    const p = await people(); await give(p, p.priya);
+    const put = (kind: string, id: string, data: Record<string, unknown>) => d.ws.tx({ id: "", name: "System", role: "system", tenantId: ACME, ip: "" }, clock, (t) => t.insert(kind, id, data));
+    for (const [k, id] of [["webhook", "WH-1"], ["integration", "INT-1"], ["agent", "AG-1"], ["delegation", "DLG-1"]]) { await put(k, id, { id }); expect((await act(p.priya, k, id)).status, k).toBe(403); }
+    for (const [k, id, x] of [["access-review", "ARV-1", {}], ["vendor-request", "VR-1", {}], ["trust-request", "TR-1", {}], ["trust-resource", "TD-1", {}], ["grant", "GR-1", { userId: p.owen.id }], ["access-request", "AR-1", { userId: p.owen.id, requesterId: p.owen.id }],
+      ["questionnaire", "Q-1", { authorId: p.owen.id, editors: [], assignees: [] }]] as const) { await put(k, id, { id, ...x }); expect((await act(p.priya, k, id)).status, k).toBe(404); expect((await act(p.jordan, k, id)).status, k).toBe(200); }
+    await put("grant", "GR-2", { id: "GR-2", userId: p.priya.id }); expect((await act(p.priya, "grant", "GR-2")).status).toBe(200); // their own, as before
+  });
+  it("withholds why somebody was suspended from everyone but a company admin", async () => {
+    const p = await people(); await give(p, p.priya); await records(p); const why = "Reported lost laptop pending investigation";
+    await d.ws.tx({ id: p.jordan.id, name: p.jordan.name, role: "admin", tenantId: ACME, ip: "" }, clock, (t) => t.audit("member.suspended", `Ana Silva; reason: ${why}`, "Access", false, { record: { kind: "control", id: "GOV-1" } }));
+    for (const [who, sees] of [[p.priya, false], [p.owen, false], [p.jordan, true]] as const) { const r = JSON.stringify((await act(who, "control", "GOV-1")).body); expect(r).toContain("Ana Silva"); expect(r.includes(why), who.name).toBe(sees); }
+  });
+});
+
 describe("the audit log an Internal Auditor reads", () => {
   type Log = { entries: { action: string; target: string }[]; packages?: unknown; ropaApprovals?: unknown; ropa?: unknown };
   const WHY = "Reported lost laptop pending investigation";

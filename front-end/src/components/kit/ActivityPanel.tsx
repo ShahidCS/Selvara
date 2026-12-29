@@ -3,17 +3,19 @@
    decides who may read it (server/ws/activity.ts); the tab is shown only to roles that could (lib/activity.ts). Replaces the History card. */
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Avatar, Empty, Icon } from "@/components/ui";
-import { activityModAllowed, activityRoleAllowed, type ActivityEntry, type RecordStamps as Stamps } from "@/lib/activity";
+import { activityDutyAllowed, activityModAllowed, activityRoleAllowed, baseRole, type ActivityEntry, type RecordStamps as Stamps } from "@/lib/activity";
 import { API_ON, modAllowed } from "@/lib/rbac";
 import { useApp, useData } from "@/lib/store";
 import { activityOf } from "@/services/activity";
 import { RecordStamps, When } from "@/components/ui/When";
 import { apiMessage } from "./serverRequests";
 
-/** Whether the signed-in role could open this kind's Activity (the server still checks the record). */
+/** Whether the signed-in person could open this kind's Activity, by their role or by the Internal Auditor duty (only that duty opens Audit
+ *  Logs to anyone but an admin). The server still checks the record. */
 export function useCanSeeActivity(kind: string): boolean {
   const role = useApp((s) => s.role);
-  return activityRoleAllowed(role, kind) && activityModAllowed(kind, (m) => modAllowed(role, "ws", m));
+  return (activityRoleAllowed(role, kind) && activityModAllowed(kind, (m) => modAllowed(role, "ws", m)))
+    || (baseRole(role) !== "admin" && modAllowed(role, "ws", "auditlog") && activityDutyAllowed(kind));
 }
 
 function Entry({ e }: { e: ActivityEntry }) {

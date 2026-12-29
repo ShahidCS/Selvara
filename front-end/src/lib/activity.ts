@@ -2,6 +2,8 @@
    by the server (server/ws/activity.ts, which decides: deny by default, the record's own visibility rules on top of these) and the screens
    (which only hide the tab a role could never open). Display helpers for the entries live here too, so both builds word them the same way. */
 
+import { AUDITOR_READ_MODS } from "./duties";
+
 /** Who may open a record kind's Activity: the module that shows the record, and the roles that see the whole record there. A role with a
  *  narrower view of the record (an employee's published-policy page, a vendor's questionnaire) gets no Activity: the log would say more
  *  than their page does. */
@@ -49,6 +51,10 @@ export const activityKind = (kind: string): ActivityKind | null => (Object.hasOw
 export const activityRoleAllowed = (role: string, kind: string): boolean => !!activityKind(kind)?.roles.includes(baseRole(role));
 /** Whether the role opens a module that shows this kind's records (`can` is the module rule of the caller: the browser's or the server's). */
 export const activityModAllowed = (kind: string, can: (mod: string) => boolean): boolean => { const k = activityKind(kind); return !!k && (can(k.mod) || (!!k.alsoMod && can(k.alsoMod))); };
+
+/** Whether the Internal Auditor duty in force opens this kind's Activity: a module that shows it is one the duty reads (SOD_MATRIX section 25).
+ *  Read only, and only of the records the module shows them. */
+export const activityDutyAllowed = (kind: string): boolean => activityModAllowed(kind, (m) => AUDITOR_READ_MODS.includes(m));
 
 /** A record's created and modified stamps as the screens receive them (`_stamps`: ISO 8601 UTC, display names; null: someone without an
  *  account, a platform job, or unknown). `backfilled`: created before 0025, so the creator may be unknown. */
