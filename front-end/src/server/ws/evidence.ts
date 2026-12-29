@@ -129,7 +129,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const data = wsRoute(h, "evidence", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, DEL);
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
-    const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
+    const can = fileCan("evidence", c.actor.role, c.actor.duties); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
     const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => { // BP-013: an auditor, the accepted version
       const v = evidenceView(scope ? auditorRow(x) : x, can); // members also read that the named reviewer is not active (suspended, or gone), so the screen offers to name another

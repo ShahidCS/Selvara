@@ -14,14 +14,14 @@
      or file.viewed for inline bytes and previews, with who (the member, or the masked visitor or vendor contact), the surface, the record
      and its version, the file id, name and SHA-256; the entry's time is the server's. A failure before the answer is built writes nothing. */
 import { FILE_TYPES } from "@/lib/uploadPolicy";
-import { BYTES_KINDS, extOfName, JSON_KINDS, PREVIEW_UNAVAILABLE, previewKind, type FileAs, type FileSurface } from "@/lib/fileAccess";
+import { BYTES_KINDS, extOfName, JSON_KINDS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, previewKind, type FileAs, type FilePreview, type FileSurface } from "@/lib/fileAccess";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
 import { logSecurityEvent } from "../errors";
 import { createHash } from "node:crypto";
 import type { WsTx } from "../ws/store";
 import { buildPreview, PreviewUnreadable } from "./preview";
-import { downloadRef, stampImage, stampPdf, StampFailed, type StampFor } from "../watermark";
+import { downloadRef, stampImage, stampLine, stampPdf, StampFailed, type StampFor } from "../watermark";
 
 /** A file a surface found and the person may open (the surface's own checks already passed). */
 export interface ServedFile {
@@ -31,7 +31,7 @@ export interface ServedFile {
   /** anything else the surface records when the file is served (the Trust Center's activity line) */ onServed?: (t: WsTx, as: FileAs) => Promise<void>;
   /** Phase 3b (review section 13.6): a protected file, stamped for this person and this download. `cap`: the most downloads per document
    *  and grant (`key` names them); `viewOnly`: never downloaded, only viewed (stamped). */
-  stamp?: { for: StampFor; cap?: { key: string; max: number }; viewOnly?: boolean; /** Regulated tier: a type that cannot be stamped is refused */ stampedOnly?: boolean };
+  stamp?: { for: StampFor; cap?: { key: string; max: number }; viewOnly?: boolean; /** what cannot be drawn on is previewed with the stamp's line above it (email, CSV and text) */ previewed?: boolean; /** Regulated tier: a type that cannot be stamped is refused */ stampedOnly?: boolean };
 }
 /** Phase 3b: the downloads counted against a grant's cap (one record per person, document and grant). */
 export const DOWNLOAD_COUNT = "download-count";
@@ -61,8 +61,7 @@ export function disposition(kind: "attachment" | "inline", name: string): string
 /** Serves `f` as `as`, inside the surface's unit of work `t` (so the audit entry commits with the answer). */
 export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: FileAs): Promise<Res> {
   const ext = extOfName(f.name); const kind = previewKind(f.name);
-  if (as === "view" && !BYTES_KINDS.has(kind)) return err(415, PREVIEW_UNAVAILABLE);
-  if (as === "preview" && !JSON_KINDS.has(kind)) return err(415, PREVIEW_UNAVAILABLE);
+  if ((as === "view" && !BYTES_KINDS.has(kind)) || (as === "preview" && !JSON_KINDS.has(kind))) return err(415, f.stamp?.previewed ? PREVIEW_UNAVAILABLE_VIEW_ONLY : PREVIEW_UNAVAILABLE);
   if (!d.files.configured) return err(409, "File storage is not configured yet.");
   // a second line: a company's records only ever name files under that company's folder (never another company's, never "platform/")
   if (!f.path.startsWith(`${t.actor.tenantId}/`) || f.path.includes("..")) { logSecurityEvent({ event: "file.path.refused", route: r.route, ip: r.ip, requestId: r.headers["x-vercel-id"] }, d.now()); return err(404, "File not found."); }
@@ -76,7 +75,7 @@ export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: Fil
   // phase 3b: a protected file is stamped for this person and this download, or not served at all
   let served = bytes; let name = f.name; let servedExt = ext; let ref = "";
   if (f.stamp) {
-    if (as === "preview") return err(415, "This document is protected: open it in the viewer or download it.");
+    if (as === "preview" && !f.stamp.previewed) return err(415, "This document is protected: open it in the viewer or download it.");
     if (as === "download" && f.stamp.viewOnly) return err(403, VIEW_ONLY);
     if (kind !== "pdf" && kind !== "image" && f.stamp.stampedOnly) return err(422, NOT_STAMPABLE); // Regulated: only what can be stamped
     const capKey = as === "download" && f.stamp.cap ? f.stamp.cap.key.slice(0, 80) : "";
@@ -91,12 +90,12 @@ export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: Fil
     if (capKey) { if (count) await t.update(DOWNLOAD_COUNT, capKey, { n: count.data.n + 1, at: t.now }, count.version); else await t.insert(DOWNLOAD_COUNT, capKey, { n: 1, at: t.now }); } // counted once served
   }
   const servedSha = served === bytes ? sha : createHash("sha256").update(served).digest("hex");
-  let preview: unknown;
+  let preview: FilePreview | undefined;
   if (as === "preview") {
-    try { preview = buildPreview(kind, f.name, ext, bytes); }
+    try { preview = buildPreview(kind, f.name, ext, bytes); if (f.stamp) preview.stamp = stampLine(f.stamp.for, t.now, ref); }
     catch (e) { if (e instanceof PreviewUnreadable) return err(422, "This file could not be read for a preview. Download it to open it."); throw e; }
   }
-  const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}${ref ? `; ${served === bytes ? "unstamped" : "stamped"}, ref ${ref}, served sha256 ${servedSha}` : ""}`;
+  const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}${ref ? `; ${served === bytes && as !== "preview" ? "unstamped" : "stamped"}, ref ${ref}, served sha256 ${servedSha}` : ""}`;
   await t.audit(as === "download" ? "file.downloaded" : "file.viewed", what, f.cat, false,
     { record: { kind: SURFACE_KIND[f.surface], id: f.recordId }, changes: { fileId: { from: null, to: f.fileId }, file: { from: null, to: f.name } } });
   if (f.onServed) await f.onServed(t, as);

@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chip, Icon, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
-import { PREVIEW_LIMITS, PREVIEW_UNAVAILABLE, previewKind, type FilePreview } from "@/lib/fileAccess";
+import { PREVIEW_LIMITS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, previewKind, type FilePreview } from "@/lib/fileAccess";
 import { parseCsvPreview } from "@/lib/csvPreview";
 import { ApiError } from "@/services/http";
 import { fetchFile, fetchPreview } from "@/services/files";
@@ -43,7 +43,7 @@ export function AttachmentViewer({ file, download }: { file: AttachmentRef; down
     (async () => {
       if (kind === "pdf" || kind === "image") {
         const blob = file.local ?? (await fetchFile(file.base!, "view"));
-        if (kind === "pdf") done({ kind: "pdf", data: await blob.arrayBuffer() });
+        if (kind === "pdf" || blob.type === "application/pdf") done({ kind: "pdf", data: await blob.arrayBuffer() }); // a stamped picture comes as a PDF
         else done({ kind: "image", blob });
         return;
       }
@@ -61,14 +61,14 @@ export function AttachmentViewer({ file, download }: { file: AttachmentRef; down
 
   const foot = download && file.can?.download !== false ? <LayerFoot><button type="button" className="btn btn-primary" onClick={download}><Icon name="download" />Download</button></LayerFoot> : null;
   if (!file.base && !file.local) return <Notice icon="alert" tone="info">{DEMO_NO_BYTES}</Notice>;
-  if (kind === "none") return <><Notice icon="alert" tone="info">{PREVIEW_UNAVAILABLE}</Notice>{foot}</>;
+  if (kind === "none") return <><Notice icon="alert" tone="info">{file.can?.download === false ? PREVIEW_UNAVAILABLE_VIEW_ONLY : PREVIEW_UNAVAILABLE}</Notice>{foot}</>;
   if (!source) return <><Notice icon="alert" tone="info">You do not have permission to preview this file.</Notice>{foot}</>;
   let body: React.ReactNode;
   if (state.error) body = <div className="att-error"><Notice icon="alert" tone="bad" role="alert">{state.error}</Notice><button type="button" className="btn btn-secondary sm" onClick={() => { setState({ loading: true, error: "", got: null }); setAttempt((n) => n + 1); }}><Icon name="refresh" />Try again</button></div>;
   else if (state.loading || !state.got) body = <Skeleton rows={4} label={`Opening ${file.name}`} />;
   else if (state.got.kind === "pdf") body = <PdfView data={state.got.data} name={file.name} onError={fail} />;
   else if (state.got.kind === "image") body = <ImageView blob={state.got.blob} name={file.name} onError={fail} />;
-  else body = <PreviewBody p={state.got.p} />;
+  else body = <>{state.got.p.stamp ? <p className="field help" data-testid="preview-stamp">{state.got.p.stamp}</p> : null}<PreviewBody p={state.got.p} /></>;
   return <div className="att-viewer" data-testid="attachment-viewer">{body}{foot}</div>;
 }
 
@@ -87,8 +87,9 @@ function ImageView({ blob, name, onError }: { blob: Blob; name: string; onError:
 }
 
 function PreviewBody({ p }: { p: FilePreview }) {
-  if (p.kind === "text") return <>{p.content.truncated ? <Notice icon="alert" tone="info">Showing the first {PREVIEW_LIMITS.TEXT_CHARS.toLocaleString("en-GB")} characters. Download the file to see all of it.</Notice> : null}<pre className="att-pre" tabIndex={0} aria-label={`Text of ${p.name}`}>{p.content.text}</pre></>;
-  if (p.kind === "csv") return <CsvTable text={p.content.text} truncated={p.content.truncated} name={p.name} />;
+  const save = !p.stamp; // a stamped preview is for viewing only: nothing about downloading
+  if (p.kind === "text") return <>{p.content.truncated ? <Notice icon="alert" tone="info">Showing the first {PREVIEW_LIMITS.TEXT_CHARS.toLocaleString("en-GB")} characters.{save ? " Download the file to see all of it." : ""}</Notice> : null}<pre className="att-pre" tabIndex={0} aria-label={`Text of ${p.name}`}>{p.content.text}</pre></>;
+  if (p.kind === "csv") return <CsvTable text={p.content.text} truncated={p.content.truncated} name={p.name} save={save} />;
   const c = (p as Extract<FilePreview, { kind: "email" }>).content; const h = c.headers;
   return (
     <div className="att-email">
@@ -97,24 +98,24 @@ function PreviewBody({ p }: { p: FilePreview }) {
         <dt>Date</dt><dd>{h.date || "—"}</dd><dt>Subject</dt><dd className="strong">{h.subject || "(no subject)"}</dd>
       </dl>
       {c.bodyFrom === "html" ? <p className="field help"><Icon name="eye" /> This email has only a formatted (HTML) body. It is shown as plain text: no images, links or scripts are loaded.</p> : null}
-      {c.truncated ? <Notice icon="alert" tone="info">Part of this email is not shown. Download it to see all of it.</Notice> : null}
+      {c.truncated ? <Notice icon="alert" tone="info">Part of this email is not shown.{save ? " Download it to see all of it." : ""}</Notice> : null}
       <pre className="att-pre" tabIndex={0} aria-label="Message">{c.body || "(no text)"}</pre>
       <h4 className="sectitle">Attachments ({c.attachments.length})</h4>
       {c.attachments.length ? <ul className="att-list">{c.attachments.map((a, i) => <li key={i}><Icon name="evidence" /> <span className="strong">{a.name}</span> <span className="sub">{kb(a.size)}</span></li>)}</ul>
         : <p className="field help">None.</p>}
-      {c.attachments.length ? <p className="field help">Attachments inside an email are listed only. Download the email to open them.</p> : null}
+      {c.attachments.length ? <p className="field help">Attachments inside an email are listed only.{save ? " Download the email to open them." : ""}</p> : null}
     </div>
   );
 }
 
-function CsvTable({ text, truncated, name }: { text: string; truncated: boolean; name: string }) {
+function CsvTable({ text, truncated, name, save }: { text: string; truncated: boolean; name: string; save: boolean }) {
   const g = parseCsvPreview(text, PREVIEW_LIMITS.CSV_ROWS, PREVIEW_LIMITS.CSV_COLS);
   const cut = truncated || g.cut.rows || g.cut.cols;
   if (!g.rows.length) return <p className="field help">This file is empty.</p>;
   const [head, ...rest] = g.rows;
   return (
     <>
-      {cut ? <Notice icon="alert" tone="info">Showing at most {PREVIEW_LIMITS.CSV_ROWS} rows and {PREVIEW_LIMITS.CSV_COLS} columns. Download the file to see all of it.</Notice> : null}
+      {cut ? <Notice icon="alert" tone="info">Showing at most {PREVIEW_LIMITS.CSV_ROWS} rows and {PREVIEW_LIMITS.CSV_COLS} columns.{save ? " Download the file to see all of it." : ""}</Notice> : null}
       <p className="field help"><Chip cls="neutral" icon="eye">Text only</Chip> Cells are shown exactly as written; formulas are not calculated.</p>
       <div className="tbl-wrap att-csv" tabIndex={0} role="region" aria-label={`Contents of ${name}`}>
         <table className="tbl"><thead><tr>{Array.from({ length: g.cols }, (_, i) => <th key={i} scope="col">{head[i] ?? ""}</th>)}</tr></thead>
