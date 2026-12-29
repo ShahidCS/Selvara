@@ -175,13 +175,13 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Evidence requested on a control | the control owner | in-app |
 | Control set to Fail manually, a test result recorded as Fail (by a person or a sync), or a control moved to Fail by a check already failing when it was linked | the company's webhook subscribers (control.failed), once for each failure | webhook (company-configured) |
-| Exception approved, rejected or expired undecided | the person who asked for it, with the reason of a rejection (also shown on the control page, never to an external auditor); a request that nobody could decide is refused when it is made | in-app |
+| Exception approved, rejected or expired undecided | the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page and in its Activity, never who decided it or why; a request that nobody could decide is refused when it is made | in-app |
 | A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 | A Pass fell to Needs evidence because its last check went | the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change | in-app |
 | A control leaves Pass because accepted evidence stopped counting (it expired, was changed or was deleted) | the control's owner, in one notice that names every control of theirs that left Pass together (the company admins when the owner is not an active member), unless they made the change. The evidence's collector and reviewer are told of the expiry as well. Whoever's role does not open the page gets no link and is told whom to ask | in-app |
 | A test Pass is recorded that needs sign-off | everyone who may sign it off: active Company Admins, Process Owners and Risk Analysts who did not record it and own no control it covers; it is also a decision in their My Work | in-app |
-| A Pass waits for sign-off (on the test's due and overdue days, and once a week) | the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses | in-app, scheduler job 1 |
+| A Pass waits for sign-off (on the test's due and overdue days, and once a week) | the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses. After a Pass was returned the control owners, and once overdue their managers, are told at the next run what the test needs | in-app, scheduler job 1 |
 | A waiting Pass is confirmed or returned | the person who recorded it | in-app |
 
 ## 9. Audit log events

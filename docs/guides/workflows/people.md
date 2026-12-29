@@ -177,7 +177,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | Offboarding moves the leaver's controls, policies, risks (not closed ones), open risk treatment actions, open issues and AI systems (not archived) to the chosen admin or owner in the same unit of work (GAP-037), and also RoPA activities (as a draft owner change that still needs approval), open evidence requests, open audit request items, evidence waiting for their review and the contractors they sponsor (BP-019). |
 | Role downgraded mid-workflow | Roles are read at every request. A named approver who is no longer admin or owner is refused (approver roles) and the request expires; a delegate who loses the role cannot use the delegation. |
 | Record reassigned | Not applicable; people records have no owner. A pending MFA reset keeps its named approver; delegation is the way to hand the slot over. |
-| Plan limit reached | No plan limit in code; the member list reads at most 500 members. |
+| Plan limit reached | No plan limit in code; the member lists show the first 500 members by name; rules, jobs and notices read every member. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer

@@ -201,7 +201,7 @@
     },
     {
       "trigger": "A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31)",
-      "recipients": "the Company Owner and every active Company Admin (the date, never why)",
+      "recipients": "the Company Owner and every active Company Admin (the date, never why). While the company has neither, nobody is told, the platform log says so, and the notice goes out as soon as there is one",
       "channel": "email and in-app"
     },
     {
@@ -273,7 +273,7 @@
     },
     {
       "event": "platform.company.closure_notice",
-      "when": "a closure notice or reminder was sent",
+      "when": "a closure notice or reminder was sent, or there was nobody to tell (once)",
       "fields": "actor System, company code and name, stage, how many admins, emails sent and not sent"
     }
   ],

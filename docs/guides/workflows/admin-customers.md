@@ -180,7 +180,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A company with one admin asks Selvara for a people decision | every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; one company costs each at most three emails and ten notices an hour, and every request stays in the list; the requester reads the outcome | in-app and email (the outcome in-app only) |
 | Email first admin pressed | the invited first admin (one-time link) | email |
 | Company suspended or reactivated | nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated | none |
-| A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31) | the Company Owner and every active Company Admin (the date, never why) | email and in-app |
+| A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31) | the Company Owner and every active Company Admin (the date, never why). While the company has neither, nobody is told, the platform log says so, and the notice goes out as soon as there is one | email and in-app |
 | Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System) | in-app (audit log) |
 | Help question asked | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only) | email |
 | The asker of a help question replies | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email and in-app |
@@ -201,7 +201,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | platform.support.started / ended (platform); support.access.started / ended, support.viewed (company) | support session lifecycle and each view | staff name and id, company, ticket, reason, what was viewed, IP &lt;IP&gt; |
 | help.question.asked / followed_up / closed (company); platform.help.answered / closed / reopened (platform) | help inbox steps | actor, question reference, subject |
 | approval.platform-audit-chain-clear.* | the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security) | actor, time, chain, entry, reason, ticket |
-| platform.company.closure_notice | a closure notice or reminder was sent | actor System, company code and name, stage, how many admins, emails sent and not sent |
+| platform.company.closure_notice | a closure notice or reminder was sent, or there was nobody to tell (once) | actor System, company code and name, stage, how many admins, emails sent and not sent |
 
 ## 10. Edge cases
 

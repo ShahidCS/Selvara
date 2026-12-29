@@ -185,7 +185,7 @@
     },
     {
       "trigger": "Exception approved, rejected or expired undecided",
-      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page, never to an external auditor); a request that nobody could decide is refused when it is made",
+      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page and in its Activity, never who decided it or why; a request that nobody could decide is refused when it is made",
       "channel": "in-app"
     },
     {
@@ -215,7 +215,7 @@
     },
     {
       "trigger": "A Pass waits for sign-off (on the test's due and overdue days, and once a week)",
-      "recipients": "the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses",
+      "recipients": "the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses. After a Pass was returned the control owners, and once overdue their managers, are told at the next run what the test needs",
       "channel": "in-app, scheduler job 1"
     },
     {

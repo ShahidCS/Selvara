@@ -789,7 +789,7 @@
         },
         {
           "file": "front-end/src/server/visitor.ts",
-          "find": "if (!(await codeAskedFrom(d, r)) || !(await under(d, \"vcode-to\", h(v.email).slice(0, 32), CODES_PER_HOUR))) return false;",
+          "find": "if (!(await codeAsked(d, r, v.email))) return false;",
           "what": "code limits"
         },
         {

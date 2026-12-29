@@ -238,7 +238,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan limit in code; the member list reads at most 500 members."
+      "behaviour": "No plan limit in code; the member lists show the first 500 members by name; rules, jobs and notices read every member."
     },
     {
       "case": "File upload rejected",
