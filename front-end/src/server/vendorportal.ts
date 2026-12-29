@@ -57,7 +57,7 @@ import { acceptUpload, outsideFilesAccepted, uploadLimitMb, type ScanRecord } fr
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
-import { CODES_PER_HOUR, checkCode, codeAskedFrom, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
+import { checkCode, codeAsked, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
 import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
 import { logSecurityEvent } from "./errors";
 import { newSecret, otpauthUri, verifyTotp } from "@/lib/totp";
@@ -184,13 +184,13 @@ const verifyEmail = guard(async (d, r) => {
   const email = s(r.body.email, 254).toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err(400, "Enter a valid email address.");
   const block = workEmailBlock(email); if (block) return err(400, block);
   // addresses this link was tried with in the last hour (hashed): asking again for one of them is a new code, not another address
-  const miss = h(`${h(s(r.body.token, 100))}|${email}`).slice(0, 40); const missed = ((await d.store.kvGet<number[]>("vp-miss", miss)) ?? []).filter((x) => d.now() - x < 3600_000);
+  const miss = h(`${h(s(r.body.token, 100))}|${email}`).slice(0, 40); const missed = d.now() - ((await d.store.kvGet<number>("vp-miss", miss)) ?? 0) < 3600_000;
   const out = await withQ(d, k.tenantId, k.qid, visitorActor(k.tenantId, email, r.ip), async (t, rec, p) => {
     const to = linkFor(p, s(r.body.token, 100));
     if (!to || !live(p, t.now) || p.linkUsed) return "dead" as const;
     if (email !== to.email) {
       // phase 3c: a collaborator's link ends on its own (the invited contact's link is not touched)
-      if (missed.length) return "mismatch" as const; // a new code for the same address: not another address
+      if (missed) return "mismatch" as const; // a new code for the same address: not another address
       const k = to.collab ?? p; k.fails++; if (k.fails >= 3) k.dead = true; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit(k.dead ? "vendor.portal.link_ended" : "vendor.portal.email_mismatch", `${rec.data.vendor} (${rec.id})${to.collab ? ", a collaborator's link" : ""}: attempt ${k.fails} of 3`, "Vendor");
       return k.dead ? ("dead" as const) : ("mismatch" as const);
@@ -200,8 +200,8 @@ const verifyEmail = guard(async (d, r) => {
   if (out === null || out === "dead") return err(404, DEAD);
   // a wrong address gets the same answer as the right one (no code is sent), so the reply never reveals the invited address
   const wait = err(429, "Too many codes asked for. Wait an hour, then try again."); // the same limits for both
-  if (out === "mismatch") { // the address is kept first, so asking again for it stays one address whatever the network's limit says
-    const mine = await under(d, "vp-miss", miss, CODES_PER_HOUR); return (await codeAskedFrom(d, r)) && mine ? ok({ sent: true, to: maskEmail(email) }) : wait;
+  if (out === "mismatch") { // the address is kept first, so asking again for it stays one address whatever the limits say
+    await d.store.kvSet("vp-miss", miss, d.now(), 3600_000); return (await codeAsked(d, r, email)) ? ok({ sent: true, to: maskEmail(email) }) : wait;
   }
   if (!(await sendCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, "the security questionnaire"))) return wait;
   return ok({ sent: true, to: maskEmail(email) });

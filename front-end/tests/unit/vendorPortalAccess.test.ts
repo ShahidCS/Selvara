@@ -61,6 +61,13 @@ describe("asking for a new code", () => {
     expect(got[0]).toEqual(got[1]); expect(got[0].map((x) => (x as unknown[])[0])).toEqual([200, 200, 200, 200, 200, 429]);
     expect(c.codes().map((m) => m.to)).toEqual(Array(5).fill(LEAD));
   });
+  it("codes asked for the same address on another page count for every address alike", async () => {
+    const c = await VendorCompany.start(); const other = "contcat@vendor.example"; const casey = await c.member("Casey", "admin", "Morgan");
+    await c.ok("POST", "ws/trust/public-page", { enabled: true }, c.jordan); const a = (await c.d.ws!.tx({ id: "", name: "System", role: "system", tenantId: c.id, ip: "test" }, c.clock, (t) => t.pendingApprovals(["trust.public-page"], false, 5)))[0];
+    await c.ok("POST", `ws/four-eyes/${a.id}/approve`, { reason: "Checked what the page shows" }, casey); const got: number[][] = [];
+    for (const email of [LEAD, other]) { const out: number[] = []; for (let i = 0; i < 4; i++) out.push((await c.call("POST", "trust-public/northwind/code", { email })).status); for (let i = 0; i < 2; i++) out.push((await ask(c, email)).status); got.push(out); }
+    expect(got).toEqual([[200, 200, 200, 200, 200, 429], [200, 200, 200, 200, 200, 429]]);
+  });
   it("asking again for one address is one address; three different ones end the link", async () => {
     const c = await VendorCompany.start(); for (let i = 0; i < 4; i++) expect((await ask(c, "contcat@vendor.example")).status).toBe(200);
     expect(c.logged("vendor.portal.email_mismatch")).toHaveLength(1); expect((await ask(c, LEAD)).status).toBe(200); // the right address still works
