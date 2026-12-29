@@ -15,6 +15,7 @@ import type { Deps } from "../types";
 import { expireEarlier } from "../admin8";
 import { contactLeft } from "../billingContact";
 import { billingAccountOf } from "../entitlement";
+import { tellPlanRequested } from "../platformNotices";
 import { seatFacts } from "../seats";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 
@@ -47,7 +48,8 @@ export function billingWsRoutes(h: WsHelpers) {
   const planRequest = wsRoute(h, "billingws", async (d, r, c) => {
     admin(c.actor.role);
     const plan = txt(r.body.plan, 40);
-    return pstoreOf(d).company(c.actor.tenantId, c.actor.id, d.now(), async (v) => {
+    let asked: { id: string; company: string; plan: string } | null = null; // told once it is kept
+    const out = await pstoreOf(d).company(c.actor.tenantId, c.actor.id, d.now(), async (v) => {
       const acc = (await v.list<Account>("billing-account"))[0]?.data; if (!acc) invalid("Your company has no billing account yet. The Selvara team sets it up.");
       const prices = (await v.prices<PriceList>()) ?? REFERENCE_PRICES; if (!prices.plans[plan]) invalid("Choose a plan from the list.");
       if (plan === acc!.plan && !acc!.pendingPlan) invalid("That is already your plan.");
@@ -56,8 +58,10 @@ export function billingWsRoutes(h: WsHelpers) {
       const id = `PR-${c.actor.tenantId.slice(0, 8)}-${d.now().toString(36)}`;
       await v.request("billing-plan-request", id, { plan, at: d.now(), byName: c.actor.name, company: acc!.company });
       await d.ws.tx(c.actor, d.now(), (t) => t.audit("billing.plan_change.requested", `${acc!.plan} → ${plan} from the next period (${id})`, "System"));
-      return ok({ id, plan });
+      asked = { id, company: acc!.company, plan }; return ok({ id, plan });
     });
+    if (asked) await tellPlanRequested(d, asked, { name: c.actor.name, ip: c.actor.ip });
+    return out;
   });
   /** The provider's hosted payment page for what is still due on one of the company's invoices. */
   const payInvoice = wsRoute(h, "billingws", async (d, r, c) => {

@@ -151,11 +151,15 @@ describe("governance settings on the server", () => {
     const jordan = await member("jordan@company.example", "admin", "Jordan Avery");
     await member("casey@company.example", "admin", "Casey Morgan");
     const dana = await superAdmin("dana@platform.example", "Dana Whitfield"); const ravi = await superAdmin("ravi@platform.example", "Ravi Shah");
-    expect((await call("POST", "admin/companies/acme-eu/governance", { tier: "gold", reason: "Customer signed the regulated plan" }, dana.cookie)).status).toBe(400);
-    expect((await call("POST", "admin/companies/acme-eu/governance", { tier: "regulated", locks: { "risk.nope": "Regulator requires it" }, reason: "Customer signed the regulated plan" }, dana.cookie)).status).toBe(400);
-    const req = await call("POST", "admin/companies/acme-eu/governance", { tier: "regulated", locks: { [MONTHS]: "Required by the customer's regulator" }, reason: "Customer signed the regulated plan" }, dana.cookie);
+    expect((await call("POST", "admin/companies/acme-eu/governance", { tier: "gold", reason: "Customer signed the regulated plan", ticket: "OPS-48" }, dana.cookie)).status).toBe(400);
+    expect((await call("POST", "admin/companies/acme-eu/governance", { tier: "regulated", locks: { "risk.nope": "Regulator requires it" }, reason: "Customer signed the regulated plan", ticket: "OPS-48" }, dana.cookie)).status).toBe(400);
+    expect(error(await call("POST", "admin/companies/acme-eu/governance", { tier: "regulated", locks: {}, reason: "Customer signed the regulated plan" }, dana.cookie))).toMatch(/ticket/);
+    const req = await call("POST", "admin/companies/acme-eu/governance", { tier: "regulated", locks: { [MONTHS]: "Required by the customer's regulator" }, reason: "Customer signed the regulated plan", ticket: "OPS-48" }, dana.cookie);
     expect(req.status).toBe(202); const id = body<{ id: string }>(req).id;
     expect((await gov(jordan.cookie)).tier).toBe("standard"); // nothing changes on request
+    // the approver reads which settings are locked and why, against what is in force
+    const row = body<{ id: string; governance?: unknown }[]>(await call("GET", "admin/approvals", {}, ravi.cookie)).find((x) => x.id === id)!;
+    expect(row.governance).toEqual({ from: "standard", to: "regulated", locks: [{ label: settingDef(MONTHS)!.label, area: settingDef(MONTHS)!.area, reason: "Required by the customer's regulator", isNew: true }], released: [] });
     expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked the signed order form" }, dana.cookie)).status).toBe(403); // the requester
     expect(body(await call("POST", `admin/approvals/${id}/approve`, { reason: "Checked the signed order form" }, ravi.cookie))).toEqual({ status: "Approved" });
     const g = await gov(jordan.cookie);

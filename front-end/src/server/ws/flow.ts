@@ -11,6 +11,7 @@ import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, re
 import { approvalStepUp } from "./decisionGate";
 import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
+import { adminsChanged, warnings } from "../adminsLeft";
 import { breakGlassWarning } from "../sso/breakGlass";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { afterLeaving } from "../billingContact";
@@ -120,7 +121,7 @@ export function flowRoutes(h: WsHelpers) {
         const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
         after = async () => {
           if (p.member) {
-            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await breakGlassWarning(d, me, p, "was offboarded"));
+            await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, warnings(await breakGlassWarning(d, me, p, "was offboarded"), await adminsChanged(d, me)));
             await afterLeaving(d, me);
           }
           await dropFiles(d, files);

@@ -55,6 +55,8 @@ const openInviteIn = (invites: { tenantId: string; role: string; email: string; 
 /** platform_reinvite_open_invite's answer (0032), or null for none (or anything else). */
 const openInviteOf = (v: unknown): ReinviteOpenInvite | null => (v === "admin-invite" || v === "address-invite" ? v : null);
 /** `forbid`: people who may never approve (the requester always excluded); a payload's `named` approver is enforced by the admin routes. */
+/** A request a sweep marked Expired. */
+export type SweptRequest = Pick<ApprovalRow, "id" | "kind" | "title" | "requestedBy">;
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
@@ -90,8 +92,9 @@ export interface Platform {
    *  what ran out (close_ran_out_elevations, the scheduled jobs' context only); rows a holder's request is closing are skipped. */
   closeAllRanOut(at: number, entry: (e: RanOutRow) => AuditRow, limit?: number): Promise<number>;
   /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
-   *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
-  sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
+   *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. Returns what it
+   *  marked, so that each requester is told (platformNotices.ts). */
+  sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<SweptRequest[]>;
   /** `pendingInvites` and `pendingAdminInvites` count invitations still open at `at` (Pg reads its own clock, as platform_companies() in 0006
    *  and 0032 does). */
   companies(userId: string, at: number): Promise<PlatformCompany[]>;
@@ -233,11 +236,11 @@ export class PgPlatform implements Platform {
   }
   async sweepApprovals(actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
     return this.db.tx({ tenantId: null, userId: actorId, platform: true, ...(actorId ? {} : { system: "retention-purge" as const }) }, async (q) => {
-      const r = await q.query<{ id: string; kind: string; title: string; created_ms: string }>(`update approvals a set status = 'Expired' from (
+      const r = await q.query<{ id: string; kind: string; title: string; created_ms: string; requested_by: string }>(`update approvals a set status = 'Expired' from (
           select id from approvals where tenant_id is null and domain = 'admin' and status = 'Pending' and expires_ms <= $1 order by created_ms, id limit $2 for update skip locked
-        ) x where a.id = x.id returning a.id, a.kind, a.title, a.created_ms`, [at, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)))]);
+        ) x where a.id = x.id returning a.id, a.kind, a.title, a.created_ms, a.requested_by`, [at, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)))]);
       for (const a of r.sort((x, y) => Number(x.created_ms) - Number(y.created_ms) || x.id.localeCompare(y.id))) await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)));
-      return r.length;
+      return r.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requested_by }));
     });
   }
   async companies(userId: string) {
@@ -531,7 +534,7 @@ export class MemoryPlatform implements Platform {
   async sweepApprovals(_actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
     const due = this.requests.filter((a) => a.status === "Pending" && a.expiresAt <= at).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit))));
     for (const a of due) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
-    return due.length;
+    return due.map(({ id, kind, title, requestedBy }) => ({ id, kind, title, requestedBy }));
   }
   async companies(_userId: string, at: number) {
     return [...this.dir.companies.values()].map((c) => {

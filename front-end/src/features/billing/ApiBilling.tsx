@@ -32,14 +32,15 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function ApiBilling({ param }: { param?: string | null }) {
   const v = useData(); const s = useServerElevation(); const L = useLayer();
   const [b, setB] = useState<api.Billing | null>(null); const [err, setErr] = useState("");
-  const [view, setView] = useModState<string>("billing.api.view", "accounts");
+  const [view, setView] = useModState<string>("billing.api.view", "accounts"); const tab = VIEWS.some((x) => x[0] === param) ? param! : null; // /admin/billing/plans: a tab's own address
+  useEffect(() => { if (tab) setView(tab); }, [tab, setView]);
   useEffect(() => { let on = true; api.billing().then((x) => { if (on) { setB(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
   const lock = s.locked ? (s.canElevate ? ELEVATE_TEXT : "Support accounts read only") : undefined;
   const acts = b ? <>
     <IconAction icon="plus" label="Set up account" disabled={!!lock} title={lock} onClick={() => L.openModal("Set up a billing account", (close) => <AccountForm b={b} close={close} />)} />
     <button className="btn btn-primary" data-tour="billing-issue" disabled={!!lock} title={lock} onClick={() => L.openModal("Issue invoices", (close) => <IssueForm b={b} close={close} />)}><Icon name="billing" />Issue invoices</button>
   </> : undefined;
-  if (param) {
+  if (param && !tab) {
     const acc = b?.accounts.find((a) => a.tenantId === param);
     return (
       <Page mod="billing" title={acc?.company} back={{ href: "/admin/billing", label: "Billing" }}>

@@ -24,6 +24,8 @@ import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhooks";
 import { companyClosing, NOT_AVAILABLE } from "../closing";
+import { logFailure } from "../errors";
+import { CREATOR_LEFT } from "@/lib/apiKeys";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
 export const KEY_DAYS = [30, 90, 365];
@@ -31,7 +33,7 @@ export const REVEAL_MIN = 60; const EVENT_CAP = 200; export const V1_PER_HOUR = 
 const API_KINDS = ["api.key", "api.webhook"]; const TTL = 24 * 3600_000;
 export const V1_COLLECTIONS: Record<string, string> = { controls: "control", risks: "risk", issues: "issue", policies: "policy", vendors: "vendor", evidence: "evidence", "ai-systems": "ai-system" };
 
-export interface ApiKey { id: string; label: string; scope: string; days: number; status: "Requested" | "Active" | "Approved" | "Revoked" | "Expired"; prefix: string; hash?: string; createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number }
+export interface ApiKey { id: string; label: string; scope: string; days: number; status: "Requested" | "Active" | "Approved" | "Revoked" | "Expired"; prefix: string; hash?: string; createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number; /** Why it ended, when nobody pressed Revoke: its creator stopped being a Company Admin. */ endedWhy?: "creator-left"; endedAt?: number }
 interface CustomTest { id: string; name: string; target: string; schedule: string; lastAt?: number; result: "Pending" | "Pass" | "Fail" | "No data"; eventId?: string; /** BP-018: when the event behind the result arrived; missing on a result from before */ eventAt?: number }
 interface ApiEvent { id: string; ev: string; res: string; status: string; detail: string; at: number; source: string }
 
@@ -44,6 +46,7 @@ const keyView = (k: ApiKey, pending: string | undefined, now: number, me: string
   id: k.id, label: k.label, scope: k.scope, prefix: k.status === "Active" || k.status === "Revoked" ? k.prefix || "—" : "—", created: day(k.createdAt), expires: k.expiresAt ? day(k.expiresAt) : `${k.days} days after issue`,
   lastUsed: k.lastUsedAt ? stamp(k.lastUsedAt) : "never", uses: k.uses, requestedBy: k.createdBy, approvalId: pending,
   status: pending ? "Pending approval" : k.status === "Requested" ? "Not approved" : k.status === "Active" && k.expiresAt && k.expiresAt <= now ? "Expired" : k.status === "Approved" ? "Approved, not yet issued" : k.status,
+  endedWhy: k.status === "Revoked" && k.endedWhy === "creator-left" ? CREATOR_LEFT : null,
   revealable: k.status === "Approved" && k.createdById === me && !!k.approvedAt && now - k.approvedAt < REVEAL_MIN * 60_000,
 });
 const seq = (id: string) => Number(id.replace(/\D/g, "")) || 0;
@@ -102,6 +105,25 @@ async function sweepKeys(t: WsTx) {
     const k = rec.data;
     if (k.status === "Approved" && k.approvedAt && t.now - k.approvedAt >= REVEAL_MIN * 60_000) { k.status = "Expired"; await t.update("api-key", rec.id, k, rec.version); await t.audit("api.key.expired_unrevealed", `${k.label} (${k.id})`, "System", true); }
   }
+}
+
+/** Revokes the keys whose creator is not among the company's active admins, with their open requests. Returns the text for the admins
+ *  (each is told, except `actorId`), or null when there was none. */
+export async function revokeKeysOf(t: WsTx, admins: readonly string[], actorId = ""): Promise<string | null> {
+  const recs = (await t.list<ApiKey>("api-key")).filter((x) => !admins.includes(x.data.createdById) && ["Active", "Approved", "Requested"].includes(x.data.status) && !(x.data.expiresAt && x.data.expiresAt <= t.now)); if (!recs.length) return null;
+  const open = await pendingOf(t, ["api.key"]); const ended: ApiKey[] = [];
+  for (const rec of recs) {
+    const k = rec.data; const pend = open.find((x) => x.subject === k.id); if (k.status === "Requested" && !pend) continue; // refused or run out before
+    if (pend) { await t.setApproval(pend.id, "Withdrawn"); await t.audit("approval.api.key.withdrawn", `${pend.title} (${pend.id}); ${k.createdBy} is no longer a Company Admin`, "Approval", true); }
+    const live = k.status === "Active"; k.status = "Revoked"; k.endedWhy = "creator-left"; k.endedAt = t.now; delete k.hash; await t.update("api-key", rec.id, k, rec.version);
+    await t.audit("api.key.revoked", `${k.label} (${k.id}): ${k.createdBy}, who created it, is no longer an active Company Admin`, "System", true);
+    await flushReadHours(t, k.id, Infinity); if (live) ended.push(k);
+  }
+  if (!ended.length) return null;
+  const who = [...new Set(ended.map((k) => k.createdBy))]; const named = ended.slice(0, 5).map((k) => `"${k.label.slice(0, 40)}" (${k.id})`).join(", ");
+  const text = `${ended.length === 1 ? "An API key was" : `${ended.length} API keys were`} revoked for good because ${who.slice(0, 3).join(", ")}${who.length > 3 ? " and others" : ""}, who created ${ended.length === 1 ? "it" : "them"}, ${who.length === 1 ? "is" : "are"} no longer a Company Admin: ${named}${ended.length > 5 ? ` and ${ended.length - 5} more` : ""}. An integration that uses one needs a new key.`;
+  for (const id of admins) if (id !== actorId) await t.notify(id, text, "/ws/api");
+  return text;
 }
 
 registerFourEyes("api.key", { mod: "api", apply: async (_d, t, ap, by) => {
@@ -284,7 +306,10 @@ async function keyActor(d: Deps, r: Req, write: boolean): Promise<{ actor: Actor
   if (write && k.scope !== "Read/Write") return err(403, "This API key can only read.");
   // a key acts for the admin who created it: it stops working when that person is no longer an active admin of the company
   const still = (await d.dir.members(tenantId, k.createdById, "Active")).some((m) => m.userId === k.createdById && m.role === "admin");
-  if (!still) return err(401, "This API key's creator is no longer an admin of the company. Ask an admin to create a new key.");
+  if (!still) { // ended for good now, if the change that took their role away could not do it
+    const admins = await d.dir.admins(tenantId, ""); if (!admins.includes(k.createdById)) await d.ws.tx({ ...probe, name: "System", role: "system" }, d.now(), (t) => revokeKeysOf(t, admins)).catch((e) => logFailure("API keys of a former admin", e));
+    return err(401, "This API key's creator is no longer an admin of the company. Ask an admin to create a new key.");
+  }
   return { actor: { id: k.createdById, name: `API key ${k.label}`, role: "admin", tenantId, ip: r.ip }, key: k };
 }
 /** Counts the call (counters take their own row lock, so parallel calls do not conflict); "last used" is written at most once a minute. */

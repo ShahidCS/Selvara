@@ -2057,11 +2057,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const old: string[] = []; for (let i = 0; i < 53; i++) old.push(await ask(i, t0 + i));
       const fresh = await ask(999, Date.now());
       const status = async (id: string) => (await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status;
-      expect(await plat.sweepApprovals(lou, Date.now(), sys(null), 2)).toBe(2); // a staff request's sweep (here 2 at most)
+      expect(await plat.sweepApprovals(lou, Date.now(), sys(null), 2)).toHaveLength(2); // a staff request's sweep (here 2 at most)
       expect([await status(old[0]), await status(old[1]), await status(old[2])]).toEqual(["Expired", "Expired", "Pending"]);
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(50); // the daily job: no person, the job's own context
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(1);
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(0);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(50); // the daily job: no person, the job's own context
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(1);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(0);
       expect(await status(fresh)).toBe("Pending");
       const out = await entries("approval.platform-company-suspend.expired");
       expect(out.map((x) => x.target)).toEqual(old.map((id, i) => `Suspend cust-k (${i}) (${id})`));

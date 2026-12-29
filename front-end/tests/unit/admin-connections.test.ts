@@ -285,7 +285,7 @@ describe("an approved admin-level MFA reset is checked before the decision's tra
     expect((await ask(t.sam.cookie, t.jordan.id, t.ravi.id)).status).toBe(202);
     const a = (await approvals(t.ravi.cookie)).find((x) => x.kind === "mfa-reset-admin")!;
     expect(await decide(t.ravi.cookie, a.id)).toEqual({ status: 200, body: { status: "Approved" } });
-    expect(sent.map((m) => m.to)).toEqual(["jordan@acme.example", "jordan@acme.example"]); // when it was asked for (they are the only admin), and when it was done
+    expect(sent.map((m) => m.to)).toEqual(["ravi@platform.example", "jordan@acme.example", "jordan@acme.example"]); // the named approver was asked first (platformNotices.test.ts); the person hears when it was asked for (they are the only admin) and when it was done
     const at = (action: string, tenantId: string | null) => store.auditLog.findLastIndex((x) => x.action === action && x.tenantId === tenantId);
     expect(at("email.sent", ACME)).toBeGreaterThan(at("mfa.reset.approved", ACME)); // in the company's log, after the platform's entry there
     expect(at("email.sent", ACME)).toBeGreaterThan(at("approval.mfa-reset-admin.approved", null)); // and after the decision's own entry

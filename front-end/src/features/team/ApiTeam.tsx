@@ -257,11 +257,11 @@ function Invitations() {
     catch (x) { L.toast(why(x, "Could not send the invitation"), false); }
   };
   const revoke = async (i: svc.InvitationItem) => { try { await svc.revokeInvite(i.id); bumpData(); L.toast(`Invitation for ${i.email} revoked`); } catch (x) { L.toast(why(x, "Could not revoke the invitation"), false); } };
-  const chip = (s: svc.InvitationItem["status"]) => (s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
+  const chip = (s: string) => (s === svc.LINK_NOT_SENT ? <Chip cls="bad" icon="alert">{s}</Chip> : s === "Pending" ? <Chip cls="warn" icon="clock">Pending</Chip> : <StatusChip s={s} />);
   const cols: DTColumn<svc.InvitationItem>[] = [
     { key: "email", header: "Email", value: (i) => i.email, locked: true, render: (i) => <span className="strong">{i.email}</span> },
     { key: "role", header: "Role", value: (i) => roleName(i.role), render: (i) => roleName(i.role) },
-    { key: "status", header: "Status", value: (i) => i.status, render: (i) => chip(i.status) },
+    { key: "status", header: "Status", value: (i) => svc.invitationLabel(i), render: (i) => chip(svc.invitationLabel(i)) },
     { key: "by", header: "Invited by", value: (i) => i.invitedBy, render: (i) => i.invitedBy },
     { key: "exp", header: "Expires", value: (i) => i.expiresAt, render: (i) => <span className="num">{utcMin(i.expiresAt)}</span> },
     { key: "act", header: "Actions", render: (i) => (i.status === "Pending" ? (
@@ -277,10 +277,10 @@ function Invitations() {
         <div className="field" style={{ margin: 0 }}><label htmlFor="iv-role">Role</label><Select id="iv-role" value={role} onChange={(e) => setRole(e.target.value)}>{ASSIGNABLE_ROLES.map((r) => <option key={r} value={r}>{roleName(r)}</option>)}</Select></div>
         <button type="submit" className="btn btn-primary" disabled={busy}>Invite</button>
       </form>
-      <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {grantNeedsSecondAdmin(role) ? "Admin, owner and Billing admin invitations need a second admin's approval first; then send the invitation here." : ""}</p>
+      <p className="field help" id="iv-help">Selvara emails the person an invitation link. It works once, only for that email address, for 72 hours. {grantNeedsSecondAdmin(role) ? "Admin, owner and Billing admin invitations need a second admin's approval first; the invitation is emailed when they approve it." : ""}</p>
       <p className="field help errmsg" id="iv-err" role="alert" style={{ display: ferr ? "flex" : "none" }}><Icon name="alert" /><span>{ferr}</span></p>
       {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
-      {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${i.status}`} export={exportInv} />
+      {rows ? (rows.length ? <DataTable<svc.InvitationItem> id="team-invitations-api" label="Invitations" rows={rows} rowKey={(i) => i.id} columns={cols} searchText={(i) => `${i.email} ${roleName(i.role)} ${svc.invitationLabel(i)}`} export={exportInv} />
         : <Empty compact icon="team" title="No invitations yet" />) : err ? null : <p style={{ color: "var(--muted)" }}>Loading invitations…</p>}
     </>
   );

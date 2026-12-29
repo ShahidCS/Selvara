@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { Chip, DataTable, Empty, Icon, Page, StatusChip, type DTColumn, RowActions, IconAction } from "@/components/ui";
-import { useApp, useData, useModState } from "@/lib/store";
+import { bumpData, useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { logSafeUrl } from "@/lib/security";
@@ -27,7 +28,7 @@ export default function ApiModule() {
 type Key = svc.ApiKey; type Hook = svc.Webhook; type Test = svc.CustomTest; type Ev = svc.ApiEvent;
 
 function ApiTabs() {
-  useData();
+  const v = useData(); useEffect(() => { if (svc.endFormerAdminKeys()) bumpData(); }, [v]); // demonstration only
   const L = useLayer(); const go = useGo();
   const manage = svc.apiCanManage(useApp((s) => s.role));
   const exportKeys = useTableExport("api-keys"); const exportHooks = useTableExport("webhooks"); // phase 3c-1: never a key, prefix, secret or endpoint path
@@ -63,7 +64,7 @@ function ApiTabs() {
     { key: "last", header: "Last used", value: (k) => k.lastUsed, render: (k) => <span style={{ color: "var(--muted)" }}>{k.lastUsed}</span> },
     { key: "uses", header: "Calls", align: "end", value: (k) => k.uses ?? 0, emptyWhen: (k) => !k.uses, render: (k) => <span className="num">{k.uses ?? 0}</span> },
     ...(API_ON ? [{ key: "expires", header: "Expires", value: (k: Key) => k.expires || "", render: (k: Key) => <span style={{ color: "var(--muted)" }}>{k.expires}</span> }] : []),
-    { key: "status", header: "Status", value: (k) => k.status, render: (k) => (k.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : k.status === "Pending approval" ? <Chip cls="warn" icon="clock">Pending approval</Chip> : k.status === "Not approved" ? <Chip cls="neutral" icon="x">Not approved</Chip> : k.status === "Approved, not yet issued" ? <Chip cls="warn" icon="clock">Approved, not yet issued</Chip> : k.status === "Expired" ? <Chip cls="neutral" icon="clock">Expired</Chip> : <Chip cls="bad" icon="x">Revoked</Chip>) },
+    { key: "status", header: "Status", value: (k) => k.status, render: (k) => (k.status === "Active" ? <Chip cls="ok" icon="check">Active</Chip> : k.status === "Pending approval" ? <Chip cls="warn" icon="clock">Pending approval</Chip> : k.status === "Not approved" ? <Chip cls="neutral" icon="x">Not approved</Chip> : k.status === "Approved, not yet issued" ? <Chip cls="warn" icon="clock">Approved, not yet issued</Chip> : k.status === "Expired" ? <Chip cls="neutral" icon="clock">Expired</Chip> : <><Chip cls="bad" icon="x">Revoked</Chip>{k.endedWhy ? <span className="field help" style={{ display: "block", whiteSpace: "normal", minWidth: 200 }}>{k.endedWhy}</span> : null}</>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (k) => (manage ? (
       <RowActions of={k.label} actions={[
         svc.keyRevealable(k.id) && { label: "Show key once", icon: "access", primary: true, name: `Reveal key ${k.label} once`, run: () => L.openModal("Your new API key", (close) => <RevealKeyModal id={k.id} close={close} />) },

@@ -25,6 +25,7 @@ import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type 
 import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
 import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
+import { adminsChanged } from "./adminsLeft";
 import { afterLeaving, tellContactLeft } from "./billingContact";
 import { breakGlassDaily } from "./sso/breakGlass";
 import { settleRequirement } from "./sso/planPause";
@@ -184,6 +185,9 @@ export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
   }
   return n;
 }
+
+/** Job 32: a new Company Owner nobody was told about, and API keys whose creator is no longer an admin, for a change that could not do it then. */
+export async function adminsLeftCheck(_t: WsTx, c: ExpiryCtx): Promise<number> { c.after.push(async (d) => { await adminsChanged(d, { tenantId: c.tenantId, id: "" }); }); return 0; }
 
 /** Job 28: the billing contact who left, for one that could not be told when their membership ended. */
 export async function billingContactLeft(t: WsTx, c: ExpiryCtx): Promise<number> { const a = t.actor; c.after.push((d) => tellContactLeft(d, a)); return 0; }

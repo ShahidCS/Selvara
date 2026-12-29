@@ -18,6 +18,7 @@ import type { Log } from "./directory";
 import type { AuditRow, Deps } from "./types";
 import { isoUtc } from "./ws/store";
 import { logFailure } from "./errors";
+import { tellOutcome } from "./platformNotices";
 
 /** GAP-081: the most platform requests one sweep marks; the rest wait for the next one. */
 export const SWEEP_MAX = 50;
@@ -87,7 +88,11 @@ export async function sweepPlatform(d: Deps, actorId: string | null, force = fal
   const at = d.now(); const last = lastSweep.get(d.plat);
   if (!force && last !== undefined && at - last < SWEEP_EVERY_MS && at >= last) return 0;
   lastSweep.set(d.plat, at);
-  try { return await d.plat.sweepApprovals(actorId, at, systemLog(at, "Approval")); }
+  try {
+    const swept = await d.plat.sweepApprovals(actorId, at, systemLog(at, "Approval"));
+    for (const a of swept) await tellOutcome(d, a, "expired");
+    return swept.length;
+  }
   catch (e) { logFailure("expiry (platform requests)", e); return 0; }
 }
 /** The daily job: sweeps until none is left, at most 20 rounds (1,000 requests); the rest wait for the next run or a staff request. */

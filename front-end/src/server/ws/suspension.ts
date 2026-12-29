@@ -8,6 +8,7 @@ import { roleBlock } from "@/lib/rulesWs";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import type { AuditRow, Deps } from "../types";
 import { seatRefusal } from "../seats";
+import { adminsChanged, warnings } from "../adminsLeft";
 import { breakGlassWarning } from "../sso/breakGlass";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 import { syncAfterResume } from "../scimGroups";
@@ -37,7 +38,7 @@ export function suspensionRoutes(h: WsHelpers) {
       if (done !== "ok") throw new WsConflict(suspendBlock({ self: false, status: done === "not-active" ? "changed" : "Active", owner: done === "owner", lastAdmin: done === "last-admin", reason })!);
     });
     await endSessions(d, m.id, me.tenantId, "Membership suspended");
-    return ok({ status: "Suspended", ...(await breakGlassWarning(d, me, m, "was suspended")) });
+    return ok({ status: "Suspended", ...warnings(await breakGlassWarning(d, me, m, "was suspended"), await adminsChanged(d, me)) });
   });
   const resume = wsRoute(h, "team", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "resuming a member", "admin"));

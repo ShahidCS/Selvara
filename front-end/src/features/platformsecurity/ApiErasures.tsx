@@ -9,7 +9,7 @@ import { bumpData, useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
 
 /* Account erasure (EDGE-19, server erasure.ts). Platform super admins only, each elevated: one asks (reason, ticket), a second approves in
-   Platform requests; the account is blocked at once and erased after 14 days unless cancelled. The person must have left every company
+   Platform requests; the account is blocked at once, and a super admin erases it once 14 days have passed, unless cancelled. The person must have left every company
    first (their company offboards them). Platform staff see the list; only an elevated super admin acts. An erasure being completed
    (Completing) can no longer be cancelled; if its completion stopped part way, completing it again finishes it. */
 interface Erasure { userId: string; person: string; pseudonym: string; email: string; status: "Scheduled" | "Completing" | "Cancelled" | "Completed"; ticket: string; requestedBy: string; approvedBy: string;
@@ -33,7 +33,7 @@ export function ApiErasures({ s }: { s: ElevationState }) {
       <div className="c-head"><h2 id="era-h">Account erasure</h2>
         <div className="r">{s.canElevate ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Ask to erase an account", (close) => <Ask close={close} />)}><Icon name="plus" />Ask to erase</button> : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once and erased after 14 days, unless cancelled. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
+        <p className="field help" style={{ margin: 0 }}>Erasure on request (GDPR Art. 17). A second super admin approves in Platform requests; the account is then blocked at once. After 14 days a super admin completes the erasure here, unless it is cancelled: Selvara never does it by itself, and reminds every super admin on that day and weekly until it is done. Erasing removes the sign-in account&apos;s data, credentials and sessions, replaces the person&apos;s name with a pseudonym in audit entries and workspace records, and removes their email and client addresses. Audit entries written before migration 0014 are kept, restricted, until their retention ends.</p>
         {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !rows ? <Skeleton /> : !rows.length ? <Empty compact icon="shieldcheck" title="No erasures" /> : (
           <div style={{ margin: "0 -16px" }}>
             <Table cols={[{ t: "Person" }, { t: "Email" }, { t: "Status" }, { t: "Erased after" }, { t: "Ticket" }, { t: "" }]}>
@@ -79,7 +79,7 @@ function Ask({ close }: { close: () => void }) {
       <div className="field"><label htmlFor="era-reason">Reason (at least {MIN} characters)</label><textarea className="input" id="era-reason" rows={3} maxLength={300} style={{ resize: "vertical" }} placeholder="Who asked, how you verified them" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} /></div>
       <div className="field"><label htmlFor="era-ticket">Ticket</label><input className="input num" id="era-ticket" maxLength={12} placeholder="PRIV-123" value={ticket} onChange={(e) => { setTicket(e.target.value); setErr(""); }} /></div>
       <p className="field help errmsg" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
-      <p className="field help">The person must have left every company first. Once a second super admin approves, the account is blocked at once and erased after 14 days.</p>
+      <p className="field help">The person must have left every company first. Once a second super admin approves, the account is blocked at once. After 14 days a super admin completes the erasure; you all get a reminder.</p>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={go}>Ask to erase</button></LayerFoot>
     </>
   );

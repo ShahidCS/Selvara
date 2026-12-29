@@ -9,13 +9,13 @@ import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, OWNER_KEEPS_ADMIN, reasonBlock } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
-import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/governance";
+import { GOVERNANCE, governanceDiff, isTier, locksBlock, tierDefault, tierLimit, platformGovernanceOf, type GovernanceDiff } from "@/lib/governance";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
 import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
-import { applyGroup8, group8Check } from "./admin8";
+import { applyGroup8, group8Check, TICKET } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
@@ -29,6 +29,9 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { endLostElevation, recordRanOut, sweepPlatform } from "./expiry";
+import { requestDecision, tellOutcome } from "./platformNotices";
+import { teamDecided } from "./teamOutcome";
+import { adminsChanged } from "./adminsLeft";
 import { randomBytes } from "node:crypto";
 import { EXPORT_GRANT, EXPORT_KIND, LIST_PAGE, PLATFORM_ROPA, ROPA_NOTE, buildPackage, dayRange, exportAsk, exportSubject, exportTitle, listQuery, packageId, type ExportAsk, type ExportGrant } from "./adminlog";
 import { packageEntryText } from "@/lib/evidencePackage";
@@ -152,7 +155,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
     const none = await needSecond(d, c); if (none) return err(409, none);
     const title = `Create company ${ref} (${name}) with first admin ${adminEmail}`;
-    const id = await d.plat.requestApproval(c.p.id, { kind: "platform-company-create", title, subject: ref, payload: { ref, name, adminEmail }, ttlMs: 24 * HOUR },
+    const id = await requestDecision(d, c.p, { kind: "platform-company-create", title, subject: ref, payload: { ref, name, adminEmail }, ttlMs: 24 * HOUR },
       now, h.entry(d, r, c.p, c.a, "approval.platform-company-create.requested", title));
     return { status: 202, body: { pending: true, id } };
   });
@@ -176,7 +179,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (await d.plat.pendingApproval(c.p.id, REINVITE_KIND, co.id, now)) return err(409, "A request to invite a first admin to this company is already pending.");
       const none = await needSecond(d, c); if (none) return err(409, none);
       const title = `Invite a new first admin to ${co.ref} (${co.name}): ${adminEmail}`;
-      const id = await d.plat.requestApproval(c.p.id, { kind: REINVITE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, name: co.name, adminEmail, reason }, ttlMs: 24 * HOUR },
+      const id = await requestDecision(d, c.p, { kind: REINVITE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, name: co.name, adminEmail, reason }, ttlMs: 24 * HOUR },
         now, h.entry(d, r, c.p, c.a, `approval.${REINVITE_KIND}.requested`, `${title}; reason: ${reason}`));
       return { status: 202, body: { pending: true, id } };
     }
@@ -197,7 +200,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (await d.plat.pendingApproval(c.p.id, kind, co.id, now)) return err(409, "A request for this company is already pending.");
     const none = await needSecond(d, c); if (none) return err(409, none);
     const title = `${action === "suspend" ? "Suspend" : "Reactivate"} company ${co.ref} (${co.name})`;
-    const id = await d.plat.requestApproval(c.p.id, { kind, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, reason }, ttlMs: 24 * HOUR },
+    const id = await requestDecision(d, c.p, { kind, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, reason }, ttlMs: 24 * HOUR },
       now, h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, `${title}; reason: ${reason}`));
     return { status: 202, body: { pending: true, id } };
   });
@@ -219,6 +222,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const tier = r.body.tier; if (!isTier(tier)) return err(400, "Choose the Standard or Regulated tier.");
     const locks = r.body.locks ?? {}; const bad = locksBlock(locks); if (bad) return err(400, bad);
     const reason = s(r.body.reason).trim(); const short = reasonBlock(reason); if (short) return err(400, short);
+    const ticket = s(r.body.ticket, 12).trim().toUpperCase(); if (!TICKET.test(ticket)) return err(400, "Enter a ticket reference such as OPS-1234.");
     const cur = await d.plat.companyGovernance(c.p.id, co.id);
     const same = cur.tier === tier && JSON.stringify(Object.entries(cur.locks).sort()) === JSON.stringify(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]).sort());
     if (same) return err(409, "That is already the company's tier and locks.");
@@ -226,8 +230,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const none = await needSecond(d, c); if (none) return err(409, none);
     const clean = Object.fromEntries(Object.entries(locks as Record<string, string>).map(([k, v]) => [k, v.trim()]));
     const title = `Set governance of ${co.ref} (${co.name}): ${tier} tier, ${Object.keys(clean).length} locked`;
-    const id = await d.plat.requestApproval(c.p.id, { kind: GOVERNANCE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, tier, locks: clean, reason }, ttlMs: 24 * HOUR },
-      now, h.entry(d, r, c.p, c.a, `approval.${GOVERNANCE_KIND}.requested`, `${title}; reason: ${reason}`));
+    const id = await requestDecision(d, c.p, { kind: GOVERNANCE_KIND, title, subject: co.id, payload: { companyId: co.id, ref: co.ref, tier, locks: clean, reason, ticket }, ttlMs: 24 * HOUR },
+      now, h.entry(d, r, c.p, c.a, `approval.${GOVERNANCE_KIND}.requested`, `${title}; ticket ${ticket}; reason: ${reason}`));
     return { status: 202, body: { pending: true, id } };
   });
 
@@ -237,12 +241,15 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const now = d.now(); const live = c.a.role === "super" && !!(await d.plat.elevation(c.p.id, now, elevationSession(c.s.idHash)));
     const rows = await d.plat.approvals(c.p.id);
     const held = rows.some((x) => x.kind === CLOSE_KIND && x.status === "Pending") ? await d.plat.companyHolds(c.p.id) : null; // BP-010: shown to the approver
+    // a request about a company's tier and locks: what it changes, setting by setting, against what is in force now
+    const gov = new Map<string, GovernanceDiff>();
+    for (const x of rows) if (x.kind === GOVERNANCE_KIND && x.status === "Pending" && x.expiresAt > now) gov.set(x.id, governanceDiff(await d.plat.companyGovernance(c.p.id, String(x.payload.companyId)), platformGovernanceOf(x.payload)));
     return ok(rows.map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
       return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, asked: requestReason(x.payload),
         votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === c.p.id, ...(x.kind === CLOSE_KIND && status === "Pending" ? { holds: heldLabels(held?.get(String(x.payload.companyId)) ?? []) } : {}), named: x.payload.namedName ?? null, payload: summary(x.payload),
-        ...(RESET_REVIEW_KINDS.includes(x.kind) ? { review: resetReview(x.payload) } : {}), // what the approver reads first; platform staff only
+        ...(gov.has(x.id) ? { governance: gov.get(x.id) } : {}), ...(RESET_REVIEW_KINDS.includes(x.kind) ? { review: resetReview(x.payload) } : {}), // what the approver reads first; platform staff only
         block: rule ?? (status === "Pending" && x.payload.named && x.payload.named !== c.p.id ? `Only the named approver (${String(x.payload.namedName)}) can decide this request.` : null) ?? (status === "Pending" && !live ? ELEVATE_FIRST : null) };
     }));
   });
@@ -259,6 +266,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
     let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
+    if (row && out.ok) await tellOutcome(d, row, decision === "approve" ? "approved" : "rejected", { by: c.p.person, reason: why });
+    else if (row?.status === "Pending" && row.expiresAt <= d.now()) await tellOutcome(d, row, "expired"); // it ran out before this decision
     if (out.ok && after) warning = await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
     // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
     if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
@@ -306,7 +315,8 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (approve && row.kind === "team-role") await breakGlassLeft(d, { tenantId: row.tenantId, id: "", ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
     if (approve && row.kind === "team-role") await endLostDelegations(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: "system" }, null); // SOD_MATRIX section 9
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
-    await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
+    if (approve && (row.kind === "team-role" || row.kind === "team-owner")) await adminsChanged(d, { tenantId: row.tenantId, id: "", ip: r.ip }, row.kind === "team-owner" ? row.requestedBy : undefined);
+    await teamDecided(d, { tenantId: row.tenantId, company: row.company, a: row, approved: approve, by: "Selvara platform staff", reason: why, ip: r.ip });
     return ok({ status: approve ? "Approved" : "Rejected" });
   });
 
@@ -368,7 +378,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const subject = exportSubject(c.p.id, ask); const now = d.now();
     if (await d.plat.pendingApproval(c.p.id, EXPORT_KIND, subject, now)) return err(409, "You already asked for this export. It is waiting for approval.");
     const title = exportTitle(ask);
-    const id = await d.plat.requestApproval(c.p.id, { kind: EXPORT_KIND, title, subject, payload: { ...ask }, ttlMs: 24 * HOUR },
+    const id = await requestDecision(d, c.p, { kind: EXPORT_KIND, title, subject, payload: { ...ask }, ttlMs: 24 * HOUR },
       now, h.entry(d, r, c.p, c.a, `approval.${EXPORT_KIND}.requested`, `${title}; reason: ${ask.reason}`));
     return { status: 202, body: { pending: true, id } };
   });

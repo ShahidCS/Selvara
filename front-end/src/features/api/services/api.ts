@@ -8,7 +8,11 @@ import seed from "@/features/api/data/apiSeed.json";
 import { ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
 import { nowStamp } from "@/lib/format";
 import { isSafeWebhookUrl, randInt, secureHex } from "@/lib/security";
-import { requestApproval } from "@/lib/approvals";
+import { approvals, requestApproval } from "@/lib/approvals";
+import { CREATOR_LEFT } from "@/lib/apiKeys";
+import { DATA } from "@/lib/data";
+import { notifyDemo } from "@/lib/demoNotices";
+import { ADMIN_ROLE, memberRole } from "@/lib/teamRoles";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertRole, getActor, hasRole, isSamePerson, SodError } from "@/lib/sod";
 import { wsLog } from "@/lib/audit";
@@ -20,7 +24,7 @@ import { G6 } from "@/lib/g6";
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 /** status: Active | Revoked | "Pending approval" (write scope, no secret yet) | "Not approved" (rejected, withdrawn or expired). */
 /** Production adds: expires, uses, revealable (the signed-in requester may open it now). */
-export interface ApiKey { id: string; label: string; prefix: string; created: string; lastUsed: string; scope: string; status: string; approvalId?: string; requestedBy?: string; expires?: string; uses?: number; revealable?: boolean }
+export interface ApiKey { id: string; label: string; prefix: string; created: string; lastUsed: string; scope: string; status: string; approvalId?: string; requestedBy?: string; /** Why it was revoked, when nobody pressed Revoke. */ endedWhy?: string | null; expires?: string; uses?: number; revealable?: boolean }
 /** status: Active | Paused | "Pending approval" | "Not approved". */
 export interface Webhook { id: string; url: string; events: string[]; status: string; lastDelivery: string; approvalId?: string; failures?: number; secretRevealable?: boolean }
 export interface CustomTest { id: string; name: string; target: string; schedule: string; last: string; result: string }
@@ -70,6 +74,19 @@ registerApprovalHandler("api.webhook", {
 });
 const logSafe = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return "(invalid url)"; } };
 
+/** A key ends for good when the admin who created it stops being one (server/ws/apikeys.ts revokeKeysOf, adminsLeft.ts); the module calls it
+ *  when the people change. The other admins are told which keys. */
+export function endFormerAdminKeys(): number {
+  if (API_ON) return 0;
+  const isAdmin = (p: any) => memberRole(p) === ADMIN_ROLE && !p.suspended; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const gone = API.keys.filter((k) => k.requestedBy && ["Active", "Pending approval"].includes(k.status) && DATA.people.some((p) => isSamePerson(p.name, k.requestedBy!)) && !DATA.people.some((p) => isSamePerson(p.name, k.requestedBy!) && isAdmin(p)));
+  for (const k of gone) {
+    if (k.status === "Pending approval") approvals.set((s) => ({ list: s.list.map((x) => (x.id === k.approvalId && x.status === "Pending" ? { ...x, status: "Withdrawn" as const } : x)) }));
+    k.status = "Revoked"; k.endedWhy = CREATOR_LEFT; VAULT.delete(k.id); wsLog("api.key.revoked", `${k.label}: ${k.requestedBy}, who created it, is no longer an active Company Admin`, "System", "System");
+    for (const p of DATA.people.filter(isAdmin)) notifyDemo(p.name, `An API key was revoked for good because ${k.requestedBy}, who created it, is no longer a Company Admin: "${k.label}". An integration that uses it needs a new key.`, "/ws/api");
+  }
+  return gone.length;
+}
 /** Prototype: apiDoNewKey. Read-only: issued at once (shown once). Read/Write: a pending request; the secret exists only after a second admin approves. */
 export function createKey(input: { label: string; scope: string; days?: number }) {
   return viaApi<{ id: string; full?: string; pending: boolean }>(() => {

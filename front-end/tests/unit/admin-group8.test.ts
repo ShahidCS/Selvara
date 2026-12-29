@@ -180,10 +180,13 @@ describe("Admin Console billing ledger and rates", () => {
     expect((await call("POST", "ws/billing/plan-request", { plan: "Enterprise" }, { cookie: t.jordan.cookie })).status).toBe(200);
     expect((await call("POST", "ws/billing/plan-request", { plan: "Professional" }, { cookie: t.jordan.cookie })).status).toBe(400); // one at a time
     expect((await billing(t.dana.cookie)).accounts[0].plan).toBe("Starter"); // nothing changes at once
+    const told = (id: string, re: RegExp) => store.notices.filter((n) => n.userId === id && re.test(n.text));
+    expect(told(t.dana.id, /Enterprise/)).toEqual([expect.objectContaining({ link: "/admin/billing/plans" })]); // the super admins are told once it is kept
     const rq = body<{ planRequests: { id: string }[] }>(await call("GET", "admin/billing", {}, { cookie: t.dana.cookie })).planRequests[0];
     expect((await call("POST", `admin/billing/plan-requests/${rq.id}/accept`, { reason: "Contract amendment signed" }, { cookie: t.dana.cookie })).status).toBe(200);
     expect((await call("POST", `admin/billing/plan-requests/${rq.id}/decline`, { reason: "Changed my mind on this" }, { cookie: t.dana.cookie })).status).toBe(409); // decided once
     expect(body<{ planRequests: unknown[] }>(await call("GET", "admin/billing", {}, { cookie: t.dana.cookie })).planRequests).toEqual([]); // no longer waiting
+    expect(told(t.jordan.id, /accepted.*Enterprise|Enterprise.*accepted/)).toEqual([expect.objectContaining({ link: "/ws/billingws", tenantId: ACME })]); // the company's admins read the answer, once
     await call("POST", "admin/billing/issue", { upTo: new Date(clock).toISOString().slice(0, 10) }, { cookie: t.dana.cookie });
     expect((await billing(t.dana.cookie)).invoices[0].subtotal).toBe(980000); // Enterprise
   });

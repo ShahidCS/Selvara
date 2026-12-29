@@ -49,6 +49,7 @@ import { v1Routes } from "./ws/apikeys";
 import { SCIM_READ_ROUTES, SCIM_WRITE_ROUTES, scimRoutes } from "./scim";
 import { scimGroupRoutes, syncAfterResume } from "./scimGroups";
 import { scimError } from "@/lib/scim";
+import { joinNotice } from "@/lib/actionable";
 import { admin8Routes, stripeWebhook } from "./admin8";
 import { logFailure, logSecurityEvent, logSignInRefused, PasswordRefused, passwordRefusedMessage } from "./errors";
 import { createHmac } from "node:crypto";
@@ -62,6 +63,9 @@ import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsi
 import { settleRequirement } from "./sso/planPause";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
 import { endLostElevation, recordRanOut, sweepTeam } from "./expiry";
+import { tellAssistWaiting, tellOnce, tellPeople } from "./platformNotices";
+import { teamDecided } from "./teamOutcome";
+import { adminsChanged, warnings } from "./adminsLeft";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
 import { endLostDelegations } from "./ws/delegation";
@@ -596,6 +600,12 @@ const signOut: H = async (d, r) => {
   // The browser also clears this site's cache and storage (preferences, cached pages): a shared computer keeps nothing of the session.
   return { ...ok(undefined, [cookie("", 0)]), headers: { "Clear-Site-Data": '"cache", "storage"' } };
 };
+/** The company's active admins are told of a new request to join, once per person in a week; it is a task in their My Work until one of them
+ *  decided it. The person who asked gets the same answer, whatever happens here. */
+const tellJoinRequest = async (d: Deps, tenantId: string, company: string, userId: string, who: string) => {
+  try { if (await tellOnce(d, `${tenantId}:join-${userId}`)) await tellPeople(d, (await d.dir.admins(tenantId, "")).filter((x) => x !== userId), { tenantId, link: "/ws/team", text: joinNotice(who, company || "your company") }); }
+  catch (e) { logFailure("join request notice", e); }
+};
 /** A request to join names the company by its code. The answer is the same whether or not the email or the code is known, so neither can be
  *  probed. A new person's account stays unconfirmed in Supabase (it cannot sign in) until an admin of that company approves; a person who is
  *  already active elsewhere keeps their password and gets a pending membership. Platform staff cannot join a company this way. */
@@ -642,7 +652,8 @@ const join: H = async (d, r) => {
     }
   } else if (await d.dir.platformRole(existing.id)) return { status: 202 };
   const who = existing && existing.status === "Active" ? existing.person : name;
-  await d.dir.requestToJoin(tenantId, userId as string, d.now(), entry(d, r, { name: `${who} (not signed in)`, id: userId, tenantId }, "team.join.requested", `${who} <${email}>`));
+  const added = await d.dir.requestToJoin(tenantId, userId as string, d.now(), entry(d, r, { name: `${who} (not signed in)`, id: userId, tenantId }, "team.join.requested", `${who} <${email}>`));
+  if (added) await tellJoinRequest(d, tenantId, policy.company, userId as string, who);
   return { status: 202 };
 };
 /** Joining with an invitation link (slice 2c): the token's hash names one pending invitation, and the email must be the invited one. The answer
@@ -1184,6 +1195,9 @@ async function inviteOut(d: Deps, r: Req, c: { p: Profile; company: Company }, e
   // The link goes only by email (owner decision 2026-11-24; design ruling DA-09): it is never returned to the inviter's browser.
   return m.sent ? { emailed: true, email, expiresAt } : { emailed: false, mail: m.reason, expiresAt };
 }
+/** A people decision Selvara makes because the company has no second admin: the platform's super admins are told it waits. */
+const askSelvara = (d: Deps, r: Req, c: { p: Profile; company: Company }, id: string, kind: string, hours: number) =>
+  tellAssistWaiting(d, { id, kind, company: c.company.name, ref: c.company.ref, requestedBy: c.p.id, expiresAt: d.now() + hours * HOUR }, { name: c.p.person, ip: r.ip });
 const outcome = (o: Outcome): Res => ("error" in o ? err(o.code, o.error) : ok({ status: o.status }));
 const logFor = (d: Deps, r: Req, c: Ctx): Log => (action, target) => entry(d, r, actorOf(c.p, c.a), action, target);
 const wsActor = (c: { p: Profile; a: Ctx["a"]; company: Company }, r: Req): WsActor => ({ id: c.p.id, name: c.p.person, role: c.a.role, tenantId: c.company.id, ip: r.ip });
@@ -1216,6 +1230,7 @@ const roleChange = admin(async (d, r, c) => {
   const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-role", title, subject: id, payload: { userId: id, name: who.person, from: m.role, to }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-role.requested", assisted ? `${title}; platform-assisted` : title));
+  if (assisted) await askSelvara(d, r, c, ap, "team-role", ROLE_REQUEST_TTL_H);
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
 /** The company's four-eyes requests, with what the viewer may do on each (the shared rule explains a refusal before it happens). */
@@ -1236,9 +1251,8 @@ const approvalDecide = admin(async (d, r, c) => {
   const actor = { id: c.p.id, role: c.a.role };
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
-  let enforcing = false; let ap: Awaited<ReturnType<typeof d.dir.approvals>>[number] | undefined;
+  let enforcing = false; const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
-    ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip, ap!.payload.to); if (b) return err(409, b); }
     if (!ap) return err(404, "Request not found."); // not among the requests Team lists: its kind is not known, so it is not approved
@@ -1249,13 +1263,18 @@ const approvalDecide = admin(async (d, r, c) => {
     if (approvalNeedsStepUp(ap.kind) && !decisionRefusal(ap, actor, d.now())) { const confirm = await confirmGate(d, r, c, approvePurpose(ap.id), APPROVE_STEP_UP_MSG); if (confirm) return confirm; }
   }
   const o = await d.dir.decideApproval(c.company.id, actor, id, decision === "approve", why, d.now(), logFor(d, r, c));
+  if (o.ok && ap) await teamDecided(d, { tenantId: c.company.id, company: c.company.name, a: ap, approved: o.status === "Approved", by: c.p.person, reason: why, ip: r.ip });
+  if (o.ok && o.status === "Approved" && ap?.kind === OWNER_KIND) await adminsChanged(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, ap.requestedBy);
   if (o.ok && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip); // a pause for the plan ends with what made it wait
-  if (o.ok && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
-  if (o.ok && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
-  if (o.ok && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
-  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") return ok({ status: o.status, ...(await breakGlassWarning(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin")) });
+  if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip); // gap G2: password sessions of the people now covered end
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await endLostDelegations(d, wsActor(c, r), String(ap.payload.userId)); // SOD_MATRIX section 9
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person);
+  if (o.ok && o.status === "Approved" && ap?.kind === "team-role") {
+    const me = { tenantId: c.company.id, id: c.p.id, ip: r.ip };
+    return ok({ status: o.status, ...warnings(await breakGlassWarning(d, me, { id: ap.subject, name: String(ap.payload.name) }, "is no longer a company admin"), await adminsChanged(d, me)) });
+  }
   const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
-  if (o.ok && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
+  if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND) await flagGovernanceChange(d, c.company.id, ap.title).catch(() => undefined); // gap G4: to the auditors of a covered period
   return o.ok ? ok({ status: o.status, ...warn }) : outcome(o);
 });
 const inviteList = admin(async (d, _r, { p: me, company }) => {
@@ -1282,6 +1301,7 @@ const inviteCreate = admin(async (d, r, c) => {
     const title = `Invite ${email} as ${role}`;
     const id = await d.dir.requestApproval(company.id, me.id, { kind: "team-invite", title, subject: email, payload: { email, role }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: INVITE_TTL_H * HOUR },
       now, entry(d, r, actorOf(me, c.a), "approval.team-invite.requested", assisted ? `${title}; platform-assisted` : title));
+    if (assisted) await askSelvara(d, r, c, id, "team-invite", INVITE_TTL_H);
     return { status: 202, body: { pending: true, id, assisted } };
   }
   const token = randomId(32);
@@ -1348,6 +1368,7 @@ const ownerTransfer = admin(async (d, r, c) => {
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: OWNER_KIND, title, subject: "owner", payload: { to: id, toName: who.person, fromName: me.person, reason: why }, needs: 1,
     approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-owner.requested", `${title}; reason: ${why}${assisted ? "; platform-assisted" : ""}`));
+  if (assisted) await askSelvara(d, r, c, ap, OWNER_KIND, 72);
   await tellAdmins(d, company.id, me.id, `${me.person} asked to make ${who.person} ${DESIGNATION_LABEL.owner} of ${company.name}.`);
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
@@ -1396,6 +1417,7 @@ const governanceSet = admin(async (d, r, c) => {
   const title = `${changeOf(def!, from!, value) === "loosen" ? "Loosen" : "Change"} ${def!.label.toLowerCase()}: ${labelOf(def!, from!)} → ${labelOf(def!, value)}`;
   const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: 72 * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}${assisted ? "; platform-assisted" : ""}`));
+  if (assisted) await askSelvara(d, r, c, id, SETTING_KIND, 72);
   for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
   return { status: 202, body: { pending: true, id, assisted } };
 });

@@ -633,7 +633,7 @@ describe("Admin Console (slice 3a): elevation, companies through four-eyes, plat
     expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Confirmed with finance today" }, { cookie: riley.cookie })).body).toEqual({ status: "Approved" });
     expect(dir.companies.get(ACME)!.status).toBe("Suspended");
     expect((await call("GET", "auth/session", {}, { cookie: member.cookie })).status).toBe(401);
-    expect((await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW })).body).toEqual({ error: NO_COMPANY });
+    expect((await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW })).body).toEqual({ error: "Access to this company's workspace is paused. Contact Selvara support." });
     expect(store.auditLog.find((x) => x.action === "tenant.suspended")).toEqual(expect.objectContaining({ tenantId: ACME, target: "acme-eu; reason: Unpaid invoices for three months" }));
     const back = ((await call("POST", "admin/companies/acme-eu/reactivate", { reason: "Invoices paid in full now" }, { cookie: riley.cookie })).body as { id: string }).id;
     expect((await call("POST", `admin/approvals/${back}/reject`, { reason: "Wait for the bank transfer" }, { cookie: riley.cookie })).status).toBe(403); // own request

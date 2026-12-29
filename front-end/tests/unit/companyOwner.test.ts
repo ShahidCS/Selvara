@@ -233,7 +233,7 @@ describe("platform-assisted approval: people decisions of a company with one adm
     expect(dir.invites.filter((i) => i.tenantId === ACME && i.email === "casey@company.example" && i.status === "Pending")).toHaveLength(1);
     expect(log("member.invited").at(-1)).toEqual(expect.objectContaining({ tenantId: ACME, actor: "Platform", target: "casey@company.example (admin); requested by the company, approved by Selvara platform staff (platform-assisted)" }));
     expect(log("platform.assist.approved").at(-1)).toEqual(expect.objectContaining({ tenantId: null, actorId: dana.id }));
-    expect(noticesOf(jordan.id).at(-1)).toBe("Selvara platform staff approved your request: Invite casey@company.example as admin.");
+    expect(noticesOf(jordan.id).at(-1)).toMatch(/^Selvara platform staff approved your request: Invite casey@company\.example as admin\. /);
     expect((await call("POST", `admin/assisted-requests/${id}/approve`, { reason: "Verified with the customer on a call" }, dana.cookie)).status).toBe(404); // decided
   });
 

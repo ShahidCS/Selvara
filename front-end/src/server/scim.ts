@@ -29,6 +29,7 @@ import { endLostDelegations } from "./ws/delegation";
 import type { Req, Res } from "./core";
 import type { AuditRow, Deps } from "./types";
 import { companyClosing, NOT_AVAILABLE } from "./closing";
+import { adminsChanged, warnings } from "./adminsLeft";
 import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
@@ -176,6 +177,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
       if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
       await endLostDelegations(d, me, h.userId); // SOD_MATRIX section 9
+      if (h.from === "admin") await adminsChanged(d, me);
       await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied" });
     }
     if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
@@ -213,7 +215,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       return ok({ id: h.id, status: "Applied" });
     });
     if (ended) {
-      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"));
+      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, warnings(await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"), await adminsChanged(d, me)));
       await afterLeaving(d, me);
     }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
@@ -486,7 +488,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await settleRequirement(d, a.tenantId, a.ip); }
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await adminsChanged(d, a); await settleRequirement(d, a.tenantId, a.ip); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;

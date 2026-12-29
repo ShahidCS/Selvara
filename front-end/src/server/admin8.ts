@@ -28,6 +28,8 @@ import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, 
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { requestDecision, tellPlanAnswer } from "./platformNotices";
+import { tellClosure } from "./closureNotices";
 import { contactLeft } from "./billingContact";
 import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
@@ -47,7 +49,7 @@ export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promis
 const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 const s = (v: unknown, max = 300) => scalarText(v).slice(0, max).trim();
-const TICKET = /^[A-Z]{2,6}-\d{1,6}$/; const HOUR = 3600_000; const MIN_REASON = 15;
+export const TICKET = /^[A-Z]{2,6}-\d{1,6}$/; const HOUR = 3600_000; const MIN_REASON = 15;
 const ELEVATE = "Elevate to make changes.";
 const addOnText = (a: PriceList["addOns"]) => (a && Object.keys(a).length ? `; add-ons: ${Object.entries(a).map(([k, v]) => `${addOnName(k)} ${money(v.monthly, "USD")}/month`).join(", ")}` : "");
 const FINANCE_TITLE: Record<FinanceKind, string> = { credit: "Credit", refund: "Refund", markpaid: "Mark paid", writeoff: "Write off", void: "Void" };
@@ -134,8 +136,8 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     // download also reads this request again and refuses unless it is approved, so a grant left by a decision that did not commit opens nothing.
     await d.store.kvSet(EXPORT_GRANT.NS, a.id, { requestedBy: a.requestedBy, approvedAt: d.now() } satisfies ExportGrant, EXPORT_GRANT.MS); return undefined;
   }
-  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return undefined; }
-  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return undefined; }
+  if (a.kind === CLOSE_KIND) { await within(d, q, decider, (t) => applyClose(d, q, t, a, approvers, decider.id!)); return () => tellClosure(d, String(p.companyId), "approved"); }
+  if (a.kind === CANCEL_CLOSE_KIND) { await within(d, q, decider, (t) => applyCancelClose(d, q, t, a, approvers, decider.id!)); return () => tellClosure(d, String(p.companyId), "cancelled"); }
   if (a.kind === CHAIN_CLEAR_KIND) {
     const scope = String(p.scope);
     await within(d, q, decider, async (t) => {
@@ -241,7 +243,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const request = async (d: Deps, r: Req, c: Ctx, kind: string, subject: string, title: string, payload: Record<string, unknown>, forbid: string[] = []) => {
     const none = await second(d, c); if (none) return err(409, none);
     if (await d.plat.pendingApproval(c.p.id, kind, subject, d.now())) return err(409, "A request for this item is already waiting for approval.");
-    const id = await d.plat.requestApproval(c.p.id, { kind, title, subject, payload, ttlMs: 24 * HOUR, forbid }, d.now(), h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, title));
+    const id = await requestDecision(d, c.p, { kind, title, subject, payload, ttlMs: 24 * HOUR, forbid }, d.now(), h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, title));
     return { status: 202, body: { pending: true, id } } as Res;
   };
   /** A platform store unit of work that may need a second super admin decides inside and returns `ask`; the request (the platform's own
@@ -434,7 +436,8 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   /** A company admin asked for another plan from the next period: accepted (it applies at the next invoice) or declined. */
   const planDecide = elevated(async (d, r, c) => {
     const accept = r.path[4] === "accept"; const why = s(r.body.reason); if (why.length < 10) return err(400, "Give a reason of at least 10 characters.");
-    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    let told: Parameters<typeof tellPlanAnswer>[1] | null = null; // the company is told once it is kept
+    const out = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const rq = await t.get<{ plan: string; at: number; status?: string; byName?: string }>("billing-plan-request", s(r.path[3], 60)); if (!rq) return err(404, "Request not found.");
       if (await t.get("billing-plan-answer", rq.id)) return err(409, "This request has already been decided.");
       const acc = rq.tenantId ? await t.get<Account>("billing-account", rq.tenantId) : null; if (!acc) return err(409, "This company has no billing account yet.");
@@ -442,8 +445,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       // the request row is the company's; the platform's answer is kept beside it
       await t.insert("billing-plan-answer", rq.id, rq.tenantId, { accepted: accept, by: c.p.person, at: t.now, reason: why });
       await t.audit(accept ? "billing.plan_change.accepted" : "billing.plan_change.declined", `${acc.data.ref}: ${rq.data.plan} from the next period; ${why}`, "Billing", rq.tenantId);
+      told = { id: rq.id, tenantId: rq.tenantId!, plan: rq.data.plan, accepted: accept, reason: why, from: acc.data.nextPeriod };
       return ok({ accepted: accept });
     });
+    if (told) await tellPlanAnswer(d, told, r.ip);
+    return out;
   });
 
   /* ---------- rates and tax ---------- */
@@ -551,18 +557,18 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const tell = () => (kept ? sendMail(d, who.email, { t: "reset-asked", recovery, company: who.company, link: `${d.site.origin}/login` }, { tenantId, actor: "Platform", ip: "platform" }).catch(() => undefined) : undefined);
     if (recovery) {
       const title = `Password recovery for ${who.person} (${who.role}, ${who.company})`;
-      const id = await d.plat.requestApproval(c.p.id, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
+      const id = await requestDecision(d, c.p, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
         payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, ...asked } },
         d.now(), h.entry(d, r, c.p, c.a, `approval.${RECOVERY_ADMIN}.requested`, `${title}; reason: ${reason}; ticket ${ticket}; named approver ${namedName}; ${checksText(kept)}`));
       await endRecoveryLink(d, userId); // a newer request ends an earlier link
-      await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve a password recovery for ${who.person} (${who.company}), ticket ${ticket}.` }); await tell();
+      await tell();
       return { status: 202, body: { pending: true, id } };
     }
     const title = `Reset MFA of ${who.person} (${who.role}, ${who.company})`;
-    const id = await d.plat.requestApproval(c.p.id, { kind: "mfa-reset-admin", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
+    const id = await requestDecision(d, c.p, { kind: "mfa-reset-admin", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
       payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, ...asked } },
       d.now(), h.entry(d, r, c.p, c.a, "approval.mfa-reset-admin.requested", `${title}; reason: ${reason}; ticket ${ticket}; named approver ${namedName}; ${checksText(kept)}`));
-    await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve an MFA reset of ${who.person} (${who.company}), ticket ${ticket}.` }); await tell();
+    await tell();
     return { status: 202, body: { pending: true, id } };
   });
   /** The requester withdraws (safe direction: support may, without elevation); an approved password recovery too, while its link is unused. */

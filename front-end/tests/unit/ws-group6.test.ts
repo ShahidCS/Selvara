@@ -307,10 +307,9 @@ describe("group 6 cross-check fixes", () => {
     const t = await team();
     const k = body<{ full: string }>(await call("POST", "ws/api-keys", { label: "Reporting", scope: "Read" }, t.riley.cookie)).full;
     expect((await v1("GET", "v1/risks", k)).status).toBe(200);
-    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028: nor while they are suspended
-    expect((await v1("GET", "v1/risks", k)).status).toBe(401); row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(200);
-    await dir.setRole(ACME, t.jordan.id, t.riley.id, "admin", "analyst", clock, { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" });
-    expect(body<{ error: string }>(await v1("GET", "v1/risks", k)).error).toMatch(/no longer an admin/);
+    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028; a suspended admin's key ends for good (adminsLeft.test.ts)
+    const stopped = await v1("GET", "v1/risks", k); expect(stopped.status).toBe(401); expect(body<{ error: string }>(stopped).error).toMatch(/no longer an admin/);
+    row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(401);
     await call("POST", "ws/api-keys", { label: "Writer", scope: "Read/Write" }, t.jordan.cookie);
     await four(t.casey.cookie, pending((await apidata(t.casey.cookie)).approvals, "api.key").id, "reject");
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Not approved");

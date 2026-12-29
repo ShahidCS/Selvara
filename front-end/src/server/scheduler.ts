@@ -56,8 +56,10 @@ import { ackersOf, contentHash } from "./ws/policyReading";
 import { once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
 import { accessRecertification, aiSystemReview, vendorDocExpiry, vendorReassessment } from "./reviewJobs";
+import { remindWaiting } from "./platformNotices";
+import { remindClosing, remindErasures } from "./closureNotices";
 import { controlTestDue, evidenceValidity } from "./controlJobs";
-import { accessGrantExpiry, auditorAccess, billingContactLeft, dormantMembers, contractorEnds, ssoRequirementPause, suspendedMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
+import { accessGrantExpiry, adminsLeftCheck, auditorAccess, billingContactLeft, dormantMembers, contractorEnds, ssoRequirementPause, suspendedMembers, trustGrantExpiry, vendorLinkReminders, type ExpiryCtx } from "./expiryJobs";
 
 const DAY = 86_400_000;
 /** The hour (UTC) whose tick also runs the daily jobs. */
@@ -236,6 +238,11 @@ export const JOBS: Job[] = [
   { n: 28, id: "billing-contact", name: "Billing contact who left", cadence: "daily", ready: true, note: "Tells the admins and Billing admins once; they are told at once when a membership ends.", company: billingContactLeft },
   /* owner decision 2026-12-29: "Single sign-on required" while the plan does not include it (server/sso/planPause.ts) */
   { n: 29, id: "sso-requirement", name: "Single sign-on requirement and the plan", cadence: "daily", ready: true, note: "Tells the admins once when nobody is on the break-glass list. Pauses it without the plan, and lets it apply again once nobody would be locked out; the admins are told once each time. Most changes settle it at once.", company: ssoRequirementPause },
+  /* owner decisions of 2026-12-29: who waits for a decision or a date (server/platformNotices.ts, closureNotices.ts, adminsLeft.ts) */
+  { n: 30, id: "account-erasures-due", name: "Account erasures due", cadence: "daily", ready: true, note: "Reminds every platform super admin on the day and weekly; a person completes the erasure.", noShare: true, all: (d) => remindErasures(d) },
+  { n: 31, id: "company-closing-reminders", name: "Closing company reminders", cadence: "daily", ready: true, note: "Emails the company's admins at least 7 days and 1 day before its data is deleted.", noShare: true, all: (d) => remindClosing(d) },
+  { n: 32, id: "former-admins", name: "Former admins", cadence: "daily", ready: true, note: "Ends API keys whose creator is no longer an admin, and tells the admins of a new Company Owner; both happen at once when an admin leaves.", company: adminsLeftCheck },
+  { n: 33, id: "platform-decision-reminders", name: "Platform decision reminders", cadence: "hourly", ready: true, note: "Tells the platform super admins who may decide when half and 90 percent of a request's time has passed.", all: (d, turns) => remindWaiting(d, turns) },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
