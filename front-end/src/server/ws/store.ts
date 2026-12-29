@@ -6,13 +6,13 @@ import { STALE_COPY } from "@/lib/rulesWs";
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
 import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, REJECT_SQL, type ApprovalRow, type ApprovalStatus } from "../directory";
-import { PassThrough, UpstreamError, logWarning } from "../errors";
+import { PassThrough, UpstreamError, logWarning, upstream } from "../errors";
 import type { AuditRow, NoticeRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import { Tracker, approvalRecord, type AuditExtra, type HookFact } from "./structured";
 import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
-import { connectionFree, holding } from "../connGuard";
+import { SecondConnection, connectionFree, holding } from "../connGuard";
 import type { Duty } from "@/lib/duties";
 import type { Tier } from "@/lib/governance";
 
@@ -639,7 +639,7 @@ export class MemoryWsStore implements WsStore {
     } catch (e) {
       st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests; for (const x of snap.team) x.r.status = x.status;
       rewindAudit(store, snap.log);
-      throw e;
+      throw e instanceof UpstreamError || e instanceof PassThrough || e instanceof SecondConnection ? e : upstream("db.tx", e); // as db.ts Db.tx: only these pass unchanged
     }
   }
 }

@@ -56,6 +56,7 @@ import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
 import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
+import { PassThrough } from "../errors";
 import { LIB_FRAMEWORKS } from "./catalogue";
 import { approvalsView, err, invalid, membersOf, modAllowed, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers, tellAboutRecord } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
@@ -109,7 +110,7 @@ const VERDICTS_KEPT = 20;
 const LOG_EXPORTS = 10; const HOUR = 3600_000;
 const exportHour = (ms: number) => `auditx-${Math.floor(ms / HOUR)}`;
 const exportsFull = (ms: number) => `At most ${LOG_EXPORTS} exports an hour. You can export again from ${stamp((Math.floor(ms / HOUR) + 1) * HOUR).slice(11)} UTC.`;
-class ExportsFull extends Error {}
+class ExportsFull extends PassThrough {} // it reaches the route as it is (db.ts Db.tx)
 /** Phase 4e: a control test the engagement's auditor performed: the procedure, the population and the sample the stored seed picked (anyone
  *  can pick it again with lib/rulesWs.ts pickSample), then the result for those items (missing until it is recorded). `redraws`: the samples
  *  drawn before the one that counts, each with why it was replaced. */

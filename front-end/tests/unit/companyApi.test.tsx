@@ -77,4 +77,11 @@ describe("the hourly limit on exports of the audit log", () => {
     expect(c.logged("auditlog.exported")).toHaveLength(10);
     c.clock += 3600_000; jordan.cookie = await c.login(jordan.email); expect(body<{ code: string }>(await out()).code).toBe("STEP_UP_REQUIRED"); await make("csv");
   });
+  it("holds for exports made at the same time: the one over it gets the same answer and is recorded", async () => {
+    const { c, jordan } = await start(); const token = () => mintStepUp(c.d, jordan.cookie, exportPurpose(STEP_UP_AUDITLOG)); const send = (stepUp: string) => c.call("POST", "ws/auditlog/exports", { format: "json", stepUp }, jordan);
+    for (let i = 0; i < 9; i++) expect((await send(await token())).status).toBe(200);
+    const two = [await token(), await token()]; const got = await Promise.all(two.map(send)); // both read nine, then take turns
+    expect(got.map((r) => r.status).sort()).toEqual([200, 400]); expect(body<{ error: string }>(got.find((r) => r.status === 400)!).error).toMatch(/^At most 10 exports an hour\. You can export again from \d\d:\d\d UTC\.$/);
+    expect(c.logged("auditlog.export.refused")).toHaveLength(1); expect(c.logged("auditlog.exported")).toHaveLength(10);
+  });
 });

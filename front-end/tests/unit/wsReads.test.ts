@@ -69,6 +69,13 @@ const REVIEWED_FIELDS = [
   "vendor-questionnaire.vendorId (w.data ->> 'vendorId')", "vendor-questionnaire.status (w.data ->> 'status')", "vendor-questionnaire.portalEmail (w.data -> 'portal' ->> 'email')",
 ];
 
+describe("what a unit of work passes on when it fails", () => {
+  it("the stand-in as Db.tx: an expected refusal unchanged, any other error as a failed step", async () => {
+    const run = (e: Error) => new MemoryWsStore(new MemoryStore(() => 0)).tx(actor(X), 0, async () => { throw e; }).catch((x: unknown) => x);
+    const no = new WsConflict("Someone else changed it."); expect(await run(no)).toBe(no); expect(await run(new Error("unexpected"))).toMatchObject({ name: "UpstreamError", step: "db.tx" });
+  });
+});
+
 describe("paging phase 1a: the reviewed field registry and the where compiler", () => {
   it("holds exactly the reviewed fields", () => {
     expect(Object.entries(WS_FIELDS).flatMap(([k, fs]) => Object.entries(fs).map(([n, f]) => `${k}.${n} ${f.sql}`))).toEqual(REVIEWED_FIELDS);
