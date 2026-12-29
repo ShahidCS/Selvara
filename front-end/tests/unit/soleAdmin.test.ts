@@ -39,7 +39,9 @@ describe("who may confirm in place of an admin or owner", () => {
   });
   it("keeps no phone number", () => {
     for (const x of ["+44 20 7946 0000", "call 0300 555 0100", "555-0100-222", "MSA-1 (tel. +1 202 555 0100)"]) expect(holdsPhone(x), x).toBe(true);
-    for (const x of ["MSA-2026-0142", "Order form 12, 2026-03-02", "NOM/2026/000123", "Clause 14.2"]) expect(holdsPhone(x), x).toBe(false);
+    for (const x of ["MSA-2026-0142", "Order form 12, 2026-03-02", "NOM/2026/000123", "Clause 14.2", "Checked the passport on 28/12/2026", "Agreement of 02.03.2026", "Passport seen 28-12-2026 at 14:30", "Signed 3/2/2026", "PO-4500012345"]) expect(holdsPhone(x), x).toBe(false);
+    for (const x of ["4500012345", "555-28-12-2026", "28/12/2026 0300 555 0100", "99/12/2026"]) expect(holdsPhone(x), x).toBe(true);
+    expect(why({ reference: "4500012345" })).toMatch(/only of digits needs its prefix, such as PO-4500012345/);
     expect(why({ reference: "Agreement, 0300 555 0100" })).toMatch(/Do not write a phone number/); expect(why({ name: "Morgan +44 20 7946 0000" })).toMatch(/Do not write a phone number/);
   });
   it("names the record in Selvara's log only, and the contact in none", () => {
@@ -81,6 +83,15 @@ describe("on the server", () => {
     const id = body<{ id: string }>(await x.ask()).id; m.status = "Active";
     const late = await x.say(id); expect(late.status).toBe(409); expect(error(late)).toMatch(/another active admin or owner now.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true); expect((await x.say(id, "reject")).status).toBe(200);
     const usual = await x.ask({ checks: ["call-back", "sponsor", "id"], confirmation: undefined }); expect(usual.status).toBe(202); expect(x.mails(x.robin.email)).toHaveLength(1); // told by email only when nobody else in the company is
+  });
+  it("a colleague's word counts only while the company has another active admin or owner: checked again at the decision", async () => {
+    const x = await setup(); const usual = { checks: ["call-back", "sponsor", "id"], confirmation: undefined }; const late = async (over: Record<string, unknown>, userId: string, tenantId: string) => {
+      const casey = await x.person(over.recovery ? "casey.moss@north.example" : "casey@north.example", "Casey Moss", [tenantId, "admin"]); const r = await x.ask({ ...usual, userId, tenantId, ...over }); expect(r.status, error(r)).toBe(202);
+      const m = x.dir.memberships.find((y) => y.userId === casey)!; m.status = "Suspended"; const no = await x.say(body<{ id: string }>(r).id); m.status = "Active"; return { no, id: body<{ id: string }>(r).id };
+    };
+    const reset = await late({}, x.robin.id, x.NORTH); expect(reset.no.status).toBe(409); expect(error(reset.no)).toMatch(/no other active admin or owner now.*contact on record.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true);
+    const back = await late({ recovery: true, reason: RECOVERY_REASONS[0] }, x.sam, x.CONTOSO); expect(back.no.status).toBe(409); expect(error(back.no)).toMatch(/no other active admin or owner now/); expect(x.mails("sam@north.example")).toHaveLength(0);
+    expect((await x.say(reset.id)).status).toBe(200); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(false); // the colleague is active again
   });
   it("applies to a password recovery too, and the person is told when it is asked for", async () => {
     const x = await setup(); const over = { recovery: true, userId: x.sam, tenantId: x.CONTOSO, reason: RECOVERY_REASONS[0] };
@@ -141,6 +152,13 @@ describe("in the demonstration", () => {
     const rows = JSON.stringify(ADMIN_AUDIT.filter((x) => x.action === "mfa.reset.requested")); expect(rows).toMatch(/signatory of the contract/); expect(rows).not.toMatch(/Morgan/);
     TENANT_ADMINS.push({ ...only(), id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); // a colleague became an admin meanwhile
     try { appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/another active admin or owner now/); } finally { TENANT_ADMINS.pop(); endElevation("ended"); }
+  });
+  it("a colleague's word no longer counts once the company has no other admin", async () => {
+    const a = TENANT_ADMINS.find((y) => y.id === "TA-04")!; TENANT_ADMINS.push({ ...a, id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); let there = true; const leave = () => { if (there) TENANT_ADMINS.pop(); there = false; };
+    try {
+      await requestReset({ ...f, checks: { ...f.checks, sponsor: true }, confirmation: undefined, reason: "Lost authenticator device", adminId: a.id }); leave();
+      appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/no other active admin or owner now/);
+    } finally { leave(); endElevation("ended"); }
   });
   it("so does a password recovery", async () => {
     const a = TENANT_ADMINS.find((x) => x.id === "TA-05")!; const reason = RECOVERY_REASONS[0];

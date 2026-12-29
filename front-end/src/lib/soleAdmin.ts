@@ -18,6 +18,7 @@ export const NEEDS_CONTACT = "This company has no other active admin or owner to
 export const HAS_SPONSOR = "This company has another active admin or owner. They confirm the request, not a contact on record.";
 export const CONTACT_ENDED = "The contact's access to the company is suspended or ended, so they cannot confirm the request.";
 export const SPONSOR_SINCE = "The company has another active admin or owner now, who confirms a reset.";
+export const SPONSOR_GONE = "The company has no other active admin or owner now, so a contact on record confirms a reset.";
 export const CONFIRM_CALLED = "I called this contact on the phone number already in Selvara's records, not one given in this request.";
 export const CONFIRM_OTHER = "This contact is not the person who is locked out.";
 
@@ -35,13 +36,15 @@ const same = (a: string, b: string) => isSamePerson(a, b) || (!!words(a) && word
 /** Whether the contact is somebody whose access to the company is suspended or ended: the same name in full, in any order. */
 export const contactEnded = (name: string, ended: readonly string[]) => !!words(name) && ended.some((x) => words(x) === words(name));
 const isDay = (x: string) => /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x)) && dayOf(Date.parse(x)) === x;
+/** 28/12/2026, 02.03.2026, 12-28-2026: two numbers up to 31 and a year, not part of a longer run of digits. */
+const WRITTEN_DAY = /(?<![\d./-])(?:0?[1-9]|[12]\d|3[01])([./-])(?:0?[1-9]|[12]\d|3[01])\1(?:19|20)\d{2}(?![./-]?\d)/g;
 /** Whether a text looks as if it holds a phone number. Dates and references such as MSA-2026-0142 do not count. */
 export function holdsPhone(text: string): boolean {
   const digits = (x: string) => x.replace(/\D/g, "").length; const runs = (x: string, re: RegExp) => (x.match(re) ?? []).some((m) => digits(m) >= 7);
   if (runs(text, /\+[\d\s().\-/]+/g)) return true;
-  return runs(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(/[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)+/g, " "), /\d[\d\s().\-/]+/g);
+  return runs(text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").replace(WRITTEN_DAY, " ").replace(/[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)+/g, " "), /\d[\d\s().\-/]+/g);
 }
-export const NO_PHONE = "Do not write a phone number here. Say only which record has it.";
+export const NO_PHONE = "Do not write a phone number here. Say only which record has it. A reference made only of digits needs its prefix, such as PO-4500012345.";
 /** Why the billing contact cannot confirm, or null. */
 export function billingBlock(b: BillingOnRecord | null, person: { name: string; email: string }, now: number): string | null {
   if (!b || !b.name.trim()) return "This company has no billing contact on record.";

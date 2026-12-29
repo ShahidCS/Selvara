@@ -35,7 +35,7 @@ import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
 import { endRecoveryLink, recoveryEnds, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
 import { sameMailbox } from "@/lib/billingContact";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -77,10 +77,10 @@ async function billingOnRecord(d: Deps, by: PActor, tenantId: string): Promise<B
   return { ...rec.data.contact, since: contactSince(rec, d.now()), left: !!(await contactLeft(d, { tenantId, id: "" }, rec.data)),
     suspended: (await d.dir.members(tenantId, "", "Suspended")).some((m) => sameMailbox(m.email, rec.data.contact.email)), reference: `Billing account ${rec.data.ref}` };
 }
-/** Why a request that a contact on record confirmed can no longer be approved, or null (also for any other request). */
+/** Why whoever confirmed the request, a colleague or a contact on record, no longer counts at the approval, or null. */
 async function contactStale(d: Deps, p: Record<string, unknown>, people: Resettable, deciderId: string): Promise<string | null> {
-  const c = keptConfirmation(p); if (!c) return null;
-  const tenantId = String(p.tenantId); const userId = String(p.userId); if (hasSponsor(people, tenantId, userId)) return SPONSOR_SINCE;
+  const c = keptConfirmation(p); const tenantId = String(p.tenantId); const userId = String(p.userId); const sponsor = hasSponsor(people, tenantId, userId);
+  if (!c) return sponsor ? null : SPONSOR_GONE; if (sponsor) return SPONSOR_SINCE;
   if (contactEnded(c.name, await endedNames(d, tenantId))) return CONTACT_ENDED;
   if (c.kind !== "billing") return null;
   const person = people.find((x) => x.userId === userId && x.tenantId === tenantId); const b = await billingOnRecord(d, { id: deciderId, name: "", ip: "" }, tenantId);

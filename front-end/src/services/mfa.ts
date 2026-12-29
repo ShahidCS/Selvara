@@ -13,7 +13,7 @@ import { endedBy, settle, registerKind, TICKET_RE } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import { billingBlock, checksText, confirmationOf, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_SINCE, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { billingBlock, checksText, confirmationOf, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
 import { wsLog } from "@/lib/audit";
 import { assertElevated } from "@/lib/elevation";
 import { nowStamp } from "@/lib/format";
@@ -73,9 +73,10 @@ function confirmed(i: ResetFields, a: TenantAdmin, approver: string): Confirmati
   if (sponsor) return null; if (holdsPhone(i.reasonText)) throw new SodError(NO_PHONE);
   const c = confirmationOf(i.confirmation, { person: a, staff: [getActor().name, approver], ended: [], billing: billingOf(a), now: Date.now() }); if ("error" in c) throw new SodError(c.error); return c;
 }
-/** Why a request that a contact on record confirmed can no longer be approved, or null (also for any other request). */
+/** Why whoever confirmed the request, a colleague or a contact on record, no longer counts at the approval, or null (the seed row records no check). */
 const contactStale = (p: Record<string, unknown>): string | null => {
-  const c = keptConfirmation(p); const a = c && TENANT_ADMINS.find((x) => x.id === p.adminId); if (!c || !a) return null;
+  const c = keptConfirmation(p); const a = TENANT_ADMINS.find((x) => x.id === p.adminId); if (!a) return null;
+  if (!c) return (p.checks as { sponsor?: boolean } | undefined)?.sponsor && !hasSponsor(a) ? SPONSOR_GONE : null;
   return hasSponsor(a) ? SPONSOR_SINCE : c.kind === "billing" ? billingBlock(billingOf(a), a, Date.now()) : null;
 };
 const asked = (c: Confirmation | null) => (c ? { checks: { callback: true, sponsor: false, idCheck: true }, confirmation: c } : { checks: { callback: true, sponsor: true, idCheck: true } });
