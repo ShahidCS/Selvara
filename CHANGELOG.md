@@ -107,12 +107,7 @@ Settle these before going back:
 
 Also ask people to save their work first: text kept from an ended session may not come back on v0.7.2.
 
-While v0.7.2 is live, its own rules apply again, except those of migration 0051:
-- **Company plans:** do not move a company with a paused requirement to a plan with single sign-on.
-- **Role changes:** end the person's delegations by hand.
-- **Auditor access:** when it ends, stop sharing the audit log by hand.
-- **Billing contacts:** do not change them. If one had to be changed, use another contact on record to confirm a reset for the next 30 days.
-- **Evidence verdicts:** a new verdict on the same evidence replaces the earlier ones on the engagement. The audit log keeps them.
+While v0.7.2 is live, its own rules apply again, except those of migration 0051. The owner has the list of what to do by hand meanwhile.
 
 After moving forward again, check the auditor access granted meanwhile: hand the earlier work over again where it is meant to be seen. The daily jobs settle the paused single sign-on, the lost delegations and the billing contacts that left.
 
