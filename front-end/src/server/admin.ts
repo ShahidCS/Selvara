@@ -32,7 +32,7 @@ import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
 import { endLostElevation, recordRanOut, sweepPlatform } from "./expiry";
-import { quiet, requestDecision, tellGovernance, tellOutcome } from "./platformNotices";
+import { quiet, requestDecision, tellGovernance, tellNowYours, tellOutcome } from "./platformNotices";
 import { teamDecided } from "./teamOutcome";
 import { adminsChanged } from "./adminsLeft";
 import { randomBytes } from "node:crypto";
@@ -321,6 +321,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
       return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
+    if (out === "has-approver") await tellNowYours(d, row);
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") { // as when a company admin approves it (core.ts approvalDecide)
       if (row.detail.to === "off") await settleRequirement(d, row.tenantId, r.ip); else { await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); await endUncoveredSessions(d, row.tenantId, r.ip); }

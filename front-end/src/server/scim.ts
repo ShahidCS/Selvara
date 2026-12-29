@@ -18,6 +18,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { isPrivilegedRole, ROLE_LABEL, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
+import { TEAM_SCIM } from "@/lib/requestPath";
 import { DUTY_LABEL, dutyChangeBlock, isDuty } from "@/lib/duties";
 import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
@@ -77,7 +78,7 @@ registerFourEyes(SCIM_KIND, { mod: "team", apply: async (_d, t, ap, by) => {
   if ((await activeCount(t)) >= SCIM_TOKENS_ACTIVE_MAX) invalid(`A company has at most ${SCIM_TOKENS_ACTIVE_MAX} SCIM tokens. Revoke one first.`);
   k.status = "Approved"; k.approvedAt = t.now; await t.update("scim-token", rec!.id, k, rec!.version);
   await t.audit("scim.token.approved", `${k.label} (${k.id}; approved by ${by}; requested by ${ap.requestedByName}); the requester has ${SCIM_REVEAL_MIN} minutes to open it`, "Access");
-  await t.notify(k.createdById, `Your SCIM token "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${SCIM_REVEAL_MIN} minutes in Team & Rules, Provisioning.`);
+  await t.notify(k.createdById, `Your SCIM token "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${SCIM_REVEAL_MIN} minutes in Team & Rules, Provisioning.`, TEAM_SCIM);
 } });
 
 /* ---------------- Team & Rules › Provisioning (company admins) ---------------- */
@@ -481,7 +482,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: cur.id, userName: cur.userName, person: cur.displayName, action, why, at: t.now, tokenId: c.token.id, tokenLabel: c.token.label } satisfies ScimHeld);
         await t.audit("scim.user.held", `${action === "delete" ? "Removal" : "Deactivation"} of ${cur.displayName} <${cur.userName}> (${id}) held: ${why === "privileged" ? "a privileged person" : `more than ${c.bulkHold} changes in 10 minutes`}`, "Access");
-        for (const x of admins) if (x !== cur.id) await t.notify(x, `The identity provider asked to ${action === "delete" ? "remove" : "deactivate"} ${cur.displayName}. Apply or discard it in Team & Rules, Provisioning.`);
+        for (const x of admins) if (x !== cur.id) await t.notify(x, `The identity provider asked to ${action === "delete" ? "remove" : "deactivate"} ${cur.displayName}. Apply or discard it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       return scimRes(409, why === "privileged" ? "Held: this person is privileged in Selvara. A company admin applies or discards the change in Team & Rules, Provisioning." : `Held: more than ${c.bulkHold} deactivations in 10 minutes. A company admin reviews them in Team & Rules, Provisioning.`);
     }

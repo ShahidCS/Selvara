@@ -19,6 +19,7 @@ import type { AuditRow, Deps } from "./types";
 import { noticeLink } from "./ws/store";
 import { governanceDiff, TIER_LABEL, type PlatformGovernance } from "@/lib/governance";
 import { RECOVERY_ADMIN } from "@/lib/passwordRecovery";
+import { TEAM_REQUESTS } from "@/lib/requestPath";
 import { EXPORT_KIND } from "./adminlog";
 
 const TOLD = "platform-told"; const TOLD_MS = 7 * 86_400_000; const SEND_MS = 8_000;
@@ -83,6 +84,12 @@ const ofCompany = (a: Pick<AssistRequest, "id" | "company" | "ref" | "kind" | "r
   return { id: a.id, from: { id: a.ref, company: true }, text: `${what}.`, what, requestedBy: a.requestedBy, expiresAt: a.expiresAt, path: "/admin/customers/assisted" };
 };
 export const tellAssistWaiting = (d: Deps, a: Parameters<typeof ofCompany>[0], by: { name: string; ip: string }) => quiet("company request", () => tellWaiting(d, ofCompany(a), "new", by));
+
+/** The company has an admin of its own who can decide it now: whoever asked reads what to do, once, when Selvara staff meet the request. */
+export const tellNowYours = (d: Deps, a: Pick<AssistRequest, "id" | "tenantId" | "title" | "requestedBy">) => quiet("company request", async () => {
+  if (!(await d.dir.admins(a.tenantId, "")).includes(a.requestedBy) || !(await tellOnce(d, `${a.id}:now-yours`))) return;
+  await tellPeople(d, [a.requestedBy], { tenantId: a.tenantId, link: TEAM_REQUESTS, text: `Your company can now decide it: ${a.title.slice(0, 200)}. Withdraw this request and ask again, and another company admin decides it instead of Selvara.` });
+});
 
 /* ---------- reminders (scheduler.ts job 33) ---------- */
 /** The stage a request is in: 90 percent, half, or neither yet. */

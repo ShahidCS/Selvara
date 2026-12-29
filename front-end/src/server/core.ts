@@ -24,7 +24,8 @@ import { managerBlock } from "@/lib/managers";
 import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { accessSuspended, SUSPENDED_INVITE_MSG } from "@/lib/suspension";
-import { approvalBlock, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
+import { TEAM_REQUESTS } from "@/lib/requestPath";
+import { approvalBlock, ASSIST_NOW_YOURS, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -150,7 +151,7 @@ const actorOf = (p: Profile, a: Access | null): Actor => ({ name: p.person, id: 
 const entry = (d: Deps, r: Req, a: Actor, action: string, target: string, cat = "Access") =>
   ({ at: d.now(), actor: a.name, actorId: a.id ?? null, tenantId: a.tenantId ?? null, action, target, cat, space: a.platform ? "admin" as const : "ws" as const, ip: r.ip });
 async function audit(d: Deps, r: Req, a: Actor, action: string, target: string) { await d.store.audit(entry(d, r, a, action, target)); }
-const notify = (d: Deps, userId: string, text: string, link?: string) => d.store.insertNotice({ id: randomId(9), userId, at: d.now(), text, ...(link ? { link: noticeLink(link) } : {}) });
+const notify = (d: Deps, userId: string, text: string, link?: string, tenantId?: string) => d.store.insertNotice({ id: randomId(9), userId, at: d.now(), text, ...(link ? { link: noticeLink(link) } : {}), ...(tenantId ? { tenantId } : {}) });
 
 /* ---------- network guard ---------- */
 interface IpRec { fails: number[]; level: number; until: number; lastBlockAt: number; blocks: number; acts: Record<string, number[]> }
@@ -1243,13 +1244,15 @@ const roleChange = admin(async (d, r, c) => {
   if (assisted) await askSelvara(d, r, c, ap, "team-role", ROLE_REQUEST_TTL_H);
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
+/** What everyone reads about a request sent to Selvara once the company has an admin who could decide it (SOD_MATRIX section 23), or null. */
+const nowYours = (x: { approverRoles: string[]; requestedBy: string; forbid: string[] }, admins: readonly string[]) => (isAssisted(x.approverRoles) && admins.some((y) => y !== x.requestedBy && !x.forbid.includes(y)) ? ASSIST_NOW_YOURS : null);
 /** The company's four-eyes requests, with what the viewer may do on each (the shared rule explains a refusal before it happens). */
 const approvalList = admin(async (d, _r, { p: me, a, company }) => {
   await sweepTeam(d, company.id, me.id); // GAP-065: what ran out is recorded before it is listed
-  const now = d.now();
+  const now = d.now(); const admins = await d.dir.admins(company.id, me.id);
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
-    const block = status === "Pending" ? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
+    const block = status === "Pending" ? nowYours(x, admins) ?? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
     const rejectedBy = status !== "Rejected" ? undefined : x.rejectedBy || (isAssisted(x.approverRoles) ? "Selvara platform staff" : undefined);
     return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, ...(rejectedBy ? { rejectedBy } : {}), asked: requestReason(x.payload), assisted: isAssisted(x.approverRoles),
       votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
@@ -1264,6 +1267,7 @@ const approvalDecide = admin(async (d, r, c) => {
   if (decision === "withdraw") { const o = await d.dir.withdrawApproval(c.company.id, actor, id, d.now(), logFor(d, r, c)); return outcome(o); }
   const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
   let enforcing = false; const ap = (await d.dir.approvals(c.company.id, c.p.id)).find((x) => x.id === id);
+  const ours = ap?.status === "Pending" ? nowYours(ap, await d.dir.admins(c.company.id, c.p.id)) : null; if (ours) return err(403, ours);
   if (decision === "approve") { // SSO phase S3: requiring single sign-on is checked again when it is approved
     enforcing = ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce" && ap.payload.to !== "off";
     if (enforcing) { const b = await enforceBlock(d, c.company.id, r.ip, ap!.payload.to); if (b) return err(409, b); }
@@ -1341,7 +1345,7 @@ const inviteAction = admin(async (d, r, c) => {
 /* ---------- Company Owner and deputy (migration 0034; DECISIONS.md "Role journeys review" 3 to 5; SOD_MATRIX section 23) ---------- */
 const OWNER_KIND = "team-owner";
 /** Tells every active company admin, so a change to who holds the Company Owner role never goes unnoticed. */
-const tellAdmins = async (d: Deps, tenantId: string, me: string, text: string) => { for (const id of await d.dir.admins(tenantId, me)) await notify(d, id, text); };
+const tellAdmins = async (d: Deps, tenantId: string, me: string, text: string, link = "/ws/team") => { for (const id of await d.dir.admins(tenantId, me)) await notify(d, id, text, link, tenantId); };
 /** Who is Company Owner and deputy, and the transfer waiting for approval, if any (Team & Rules). */
 const ownerGet = admin(async (d, _r, { p: me, company }) => {
   const des = await d.dir.designations(company.id, me.id); const now = d.now();
@@ -1381,7 +1385,7 @@ const ownerTransfer = admin(async (d, r, c) => {
     approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [id], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, c.a), "approval.team-owner.requested", `${title}; reason: ${why}${assisted ? "; platform-assisted" : ""}`));
   if (assisted) await askSelvara(d, r, c, ap, OWNER_KIND, 72);
-  await tellAdmins(d, company.id, me.id, `${me.person} asked to make ${who.person} ${DESIGNATION_LABEL.owner} of ${company.name}.`);
+  await tellAdmins(d, company.id, me.id, `${me.person} asked to make ${who.person} ${DESIGNATION_LABEL.owner} of ${company.name}.`, TEAM_REQUESTS);
   return { status: 202, body: { pending: true, id: ap, assisted } };
 });
 
@@ -1430,7 +1434,7 @@ const governanceSet = admin(async (d, r, c) => {
   const id = await d.dir.requestApproval(company.id, me.id, { kind: SETTING_KIND, title, subject: def!.key, payload: { key: def!.key, from, to: value, reason }, needs: 1, approverRoles: assisted ? [PLATFORM_APPROVER] : ["admin"], forbid: [], ttlMs: 72 * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-setting.requested", `${title}; reason: ${reason}${assisted ? "; platform-assisted" : ""}`));
   if (assisted) await askSelvara(d, r, c, id, SETTING_KIND, 72);
-  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`);
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id) await notify(d, x, `${me.person} asked to ${changeOf(def!, from!, value) === "loosen" ? "loosen" : "change"} a governance setting of ${company.name}: ${def!.label}. A second admin decides it (Team & Rules › Requests).`, TEAM_REQUESTS, company.id);
   return { status: 202, body: { pending: true, id, assisted } };
 });
 /* ---------- A member's manager (gap G4; migration 0044) ---------- */
@@ -1491,7 +1495,7 @@ const dutyChange = admin(async (d, r, c) => {
   const title = `Give ${label} to ${m.person}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: DUTY_KIND, title, subject: id, payload: { userId: id, name: m.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [id], ttlMs: ROLE_REQUEST_TTL_H * HOUR },
     now, entry(d, r, actorOf(me, c.a), "approval.team-duty.requested", `${title}; reason: ${reason}`));
-  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id && x !== id) await notify(d, x, `${me.person} asked to give ${m.person} the ${label} duty. Another admin decides it (Team & Rules › Requests).`);
+  for (const x of await d.dir.admins(company.id, me.id)) if (x !== me.id && x !== id) await notify(d, x, `${me.person} asked to give ${m.person} the ${label} duty. Another admin decides it (Team & Rules › Requests).`, TEAM_REQUESTS, company.id);
   return { status: 202, body: { pending: true, id: ap } };
 });
 /** The Company Owner delegates managing settings to another active company admin, or takes it back. Audited; the admin is told. */

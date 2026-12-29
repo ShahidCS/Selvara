@@ -20,6 +20,7 @@
 import { randomUUID } from "node:crypto";
 import { effectiveAll, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { ROLE_LABEL } from "@/lib/rules";
+import { TEAM_SCIM } from "@/lib/requestPath";
 import { canHoldDuties, DUTY_HELP, DUTY_LABEL, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, type Duty } from "@/lib/duties";
 import { recordedForAll } from "@/lib/dutyEffect";
 import {
@@ -96,7 +97,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: u, userName: link.userName, person: link.displayName, action: "grant", why: "mapping", at: t.now, tokenId: "", tokenLabel: why, to: reviewed } satisfies ScimHeld);
         await t.audit("scim.role.grant_held", `${label(reviewed)} for ${link.displayName} <${link.userName}> (${id}): a mapped group asks for it; a company admin decides (${why})`, "Access");
-        for (const x of admins) if (x !== u) await t.notify(x, `A mapped group asks for ${label(reviewed)} for ${link.displayName}. Decide it in Team & Rules, Provisioning.`);
+        for (const x of admins) if (x !== u) await t.notify(x, `A mapped group asks for ${label(reviewed)} for ${link.displayName}. Decide it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       // the direct role, only for people whose role groups manage
       let role = m.role;
@@ -136,7 +137,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: u, userName: link.userName, person: link.displayName, action: "duty", why: "mapping", at: t.now, tokenId: "", tokenLabel: why, to: x } satisfies ScimHeld);
         await t.audit("scim.duty.held", `${DUTY_LABEL[x]} for ${link.displayName} <${link.userName}> (${id}): a mapped group asks for it; a company admin decides (${why})`, "Access");
-        for (const y of admins) if (y !== u) await t.notify(y, `A mapped group asks for the ${DUTY_LABEL[x]} duty for ${link.displayName}. Decide it in Team & Rules, Provisioning.`);
+        for (const y of admins) if (y !== u) await t.notify(y, `A mapped group asks for the ${DUTY_LABEL[x]} duty for ${link.displayName}. Decide it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       if (added.length || plan.remove.length) duties.push({ userId: u, person: link.displayName, from: stored, to: next, added, removed: plan.remove, managed: [...managed.filter((x) => want.includes(x) && !plan.remove.includes(x as Duty)), ...added] });
       else if (managed.some((x) => !want.includes(x))) dropped.push({ userId: u, managed: managed.filter((x) => want.includes(x)) });

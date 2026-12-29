@@ -9,9 +9,12 @@ const HOME: readonly (readonly [string, string])[] = [
 ];
 /** The module a request of this kind is raised and decided in; undefined for a kind the workspace does not know. */
 export const requestHome = (kind: string): string | undefined => (Object.hasOwn(FOUR_EYES_DECIDED_IN, kind) ? FOUR_EYES_DECIDED_IN[kind] : HOME.find(([p]) => kind.startsWith(p))?.[1]);
+/** The tabs of Team & Rules where a company admin decides a Team request, and what the identity provider asks for. */
+export const TEAM_REQUESTS = "/ws/team/requests", TEAM_SCIM = "/ws/team/scim";
 export function requestPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
-  if (kind.startsWith("team-")) return "/ws/team/requests";
+  if (kind.startsWith("team-")) return TEAM_REQUESTS;
+  if (kind.startsWith("scim.")) return TEAM_SCIM; // decided on Team & Rules › Provisioning
   if (kind.startsWith("export.")) return "/ws/team/exports"; // decided on Team & Rules › Export permissions (phase 3c-1c)
   if (kind === "policy.approve" && subject) return `/ws/policies/${subject}`;
   if (mod === "vendors" && typeof payload?.vendorId === "string") return `/ws/vendors/${encodeURIComponent(payload.vendorId)}`;

@@ -16,7 +16,7 @@ import type { SettingValue } from "@/lib/governance";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
 import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, auditItemTask, manageAuditBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, testSignoffBlock } from "@/lib/rulesWs";
-import { requestPath } from "@/lib/requestPath";
+import { requestPath, TEAM_REQUESTS } from "@/lib/requestPath";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./fields";
 import { actionable, joinTask, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedNote } from "@/lib/actionable";
@@ -150,7 +150,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   if (role === "admin" && can("team")) for (const a of team) {
     if (!a.kind.startsWith("team-") || a.status !== "Pending" || a.expiresAt <= t.now) continue;
     if (approvalBlock({ key: me.id, base: role }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
-    tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: "/ws/team", due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
+    tasks.push({ id: `team:${a.id}`, kind: "approval", title: a.title, detail: `Requested by ${a.requestedByName}`, path: TEAM_REQUESTS, due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium" });
   }
   if (role === "admin" && can("team")) for (const j of joins) if (j.id !== me.id) tasks.push(joinTask(j)); // decided in Team & Rules, Members (core.ts joinDecide)
   // phase 3c-1c: flagged exports waiting for a company admin's decision (never the person who asked; a blocked one needs no decision)
