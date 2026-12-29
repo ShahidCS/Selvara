@@ -214,7 +214,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| A new vendor is requested | every active admin and owner except the requester | in-app (also a My Work task) |
+| A new vendor is requested | the active admins and owners who may decide it, never the requester | in-app (also a My Work task) |
 | A vendor request is approved or dismissed | the requester (not when they dismiss their own) | in-app (opens My Work, where the state stays listed) |
 | A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected | its requester | in-app |
 | A vendor whose gate was approved is raised to Critical, so the gate needs approval again | every active Company Admin and Owner | in-app (opens the vendor's page) |
@@ -227,7 +227,6 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |
 | A vendor is blocked while a request about it waits | the requester of each request the block withdrew | in-app |
-| A new vendor is requested | the active admins and owners who may decide it, never the requester | in-app (also a My Work task) |
 | A four-eyes request runs out before it is decided | its requester, once | in-app |
 
 ## 9. Audit log events

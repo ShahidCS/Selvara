@@ -261,7 +261,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Account locked under the company's lockout preset | the locked person | in-app |
 | Support grant given; support session opened | nobody | none (support sessions are listed in Support access from the company's audit log) |
 | A member has been suspended for 14 days (daily job 24) | the company admins, once | in-app |
-| A Team & Rules request is approved, rejected or runs out | the admin who asked for it, once | in-app |
+| A request decided on its own tab of Team & Rules (exports, provisioning, policy approvals) is approved, rejected or runs out | the admin who asked for it, once | in-app |
 | On the Regulated plan, a role or duty change, a suspension, an offboarding or the identity provider leaves nobody active with Compliance Lead or Risk Committee member | the person who made the change (in its answer) and the other active company admins | in-app |
 
 ## 9. Audit log events

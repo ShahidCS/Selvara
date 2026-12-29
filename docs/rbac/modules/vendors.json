@@ -218,7 +218,7 @@
   "notifications": [
     {
       "trigger": "A new vendor is requested",
-      "recipients": "every active admin and owner except the requester",
+      "recipients": "the active admins and owners who may decide it, never the requester",
       "channel": "in-app (also a My Work task)"
     },
     {
@@ -280,11 +280,6 @@
       "trigger": "A vendor is blocked while a request about it waits",
       "recipients": "the requester of each request the block withdrew",
       "channel": "in-app"
-    },
-    {
-      "trigger": "A new vendor is requested",
-      "recipients": "the active admins and owners who may decide it, never the requester",
-      "channel": "in-app (also a My Work task)"
     },
     {
       "trigger": "A four-eyes request runs out before it is decided",
