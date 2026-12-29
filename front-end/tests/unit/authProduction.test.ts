@@ -177,6 +177,53 @@ describe("production workspace loading", () => {
       expect(DATA.risks[0]).toMatchObject({ id: "#1", title: "" }); expect(DATA.audits[0]).toMatchObject({ id: "#1", findings: [] });
     } finally { setDutyMods([]); }
   });
+  it("a duty that ended closes and empties the modules it opened in the next load, and leaves the records the role itself is sent", async () => {
+    const ws = await import("@/services/ws"); const { DATA } = await import("@/lib/data"); const { WS_AUDIT } = await import("@/lib/audit"); const { modAllowed, setDutyMods } = await import("@/lib/rbac"); const { AUDITOR_READ_MODS } = await import("@/lib/duties"); const { approvals } = await import("@/lib/approvals");
+    const draft = { id: "P-002", name: "Backup policy", status: "Draft" }, published = { id: "P-001", name: "Access policy", status: "Approved" };
+    const full: Record<string, unknown> = {
+      frameworks: { library: [{ id: "iso", name: "ISO 27001" }], custom: [], state: {} }, controls: { controls: [{ id: "GOV-1", title: "Policy set" }], tests: [], approvals: [] }, policies: { policies: [published, draft], approvals: [{ id: "EA-1", kind: "policy.emergency", status: "Pending" }] },
+      me: { published: [published] }, people: { people: [{ name: "Owen Hart" }], approvals: [] }, evidence: { evidence: [{ id: "EV-1", name: "Board minutes" }], approvals: [] }, commitments: { commitments: [{ id: "C-1", name: "Uptime" }], terms: [], incident: {}, incidents: [] },
+      ai: { systems: [{ id: "AI-01", name: "Triage" }], shadow: [], approvals: [] }, auditlog: { entries: [{ seq: 1, action: "member.suspended", target: "Ana Silva" }], ropaApprovals: [] }, actionable: { tasks: [], acks: 0 },
+      risk: { risks: [], parties: [], snapshots: [], approvals: [] }, issues: { issues: [], approvals: [] }, vendors: { vendors: [], requests: [], approvals: [], contacts: [], questionnaires: [] } };
+    const analyst = ["overview", "me", "actionable", "risk", "issues", "controls", "evidence", "vendors"];
+    const answer = (ended: boolean) => (url: string) => { const m = url.split("/ws/data/")[1]; return ended && m && m !== "evidence-requests" && !analyst.includes(m) ? { status: 403, json: { error: "Not permitted." } } : { status: 200, json: full[m] ?? {} }; };
+    store.appStore.set({ role: "analyst", signedIn: true, company: { ref: "acme-eu", name: "Acme" } });
+    try {
+      setDutyMods(AUDITOR_READ_MODS); reply = answer(false); await ws.loadWorkspace();
+      expect(DATA.policies).toHaveLength(2); expect(DATA.people).toHaveLength(1); expect(WS_AUDIT).toHaveLength(1); expect(approvals.get().list.map((x) => x.id)).toContain("EA-1");
+      // the duty ends between two reads: what was read before the first refusal is read again too
+      let asked = 0; reply = (url) => { if (url.includes("/ws/data/")) asked += 1; return answer(asked > 1)(url); }; await ws.loadWorkspace();
+      for (const m of ["auditlog", "people", "commitments", "ai", "policies", "frameworks"]) expect(modAllowed("analyst", "ws", m), m).toBe(false);
+      expect([DATA.frameworks, DATA.people, DATA.commitments, DATA.ai, WS_AUDIT].map((x) => x.length)).toEqual([0, 0, 0, 0, 0]);
+      expect(DATA.policies.map((x) => x.id)).toEqual(["P-001"]); expect(approvals.get().list.map((x) => x.id)).not.toContain("EA-1");
+      expect(DATA.evidence).toHaveLength(1); expect(DATA.controls).toHaveLength(1); expect(ws.wsMeta.get().error).toBe(ws.DUTIES_CHANGED); expect(ws.wsMeta.get().loaded).not.toHaveProperty("people");
+      await ws.loadWorkspace(); expect(ws.wsMeta.get().error).toBe("");
+    } finally { setDutyMods([]); }
+  });
+  it("a module the person's role no longer opens is emptied, and the page takes the role they have now", async () => {
+    const ws = await import("@/services/ws"); const { DATA } = await import("@/lib/data");
+    const company = { ref: "acme-eu", name: "Acme" }; let role = "analyst";
+    const opens: Record<string, string[]> = { analyst: ["overview", "me", "actionable", "risk", "issues", "controls", "evidence", "vendors"], employee: ["overview", "me", "actionable", "policies", "access", "questionnaires"] };
+    const full: Record<string, unknown> = { risk: { risks: [{ id: "RK-01", title: "Ransomware", owner: "Owen Hart", status: "Open", l: 3, i: 3, rl: 2, ri: 2 }], parties: [], snapshots: [], approvals: [] }, evidence: { evidence: [{ id: "EV-1", name: "Board minutes" }], approvals: [] }, policies: { policies: [{ id: "P-001" }], approvals: [] } };
+    reply = (url) => { if (url.endsWith("/auth/session")) return { status: 200, json: { roleId: role, who: "Ana Silva", company } }; const m = url.split("/ws/data/")[1]; return m && m !== "evidence-requests" && !opens[role].includes(m) ? { status: 403, json: { error: "Not permitted." } } : { status: 200, json: full[m] ?? {} }; };
+    expect(await auth.confirmSession()).toBe(true); await ws.loadWorkspace(); expect(DATA.risks).toHaveLength(1); expect(DATA.evidence).toHaveLength(1);
+    role = "employee"; await ws.loadWorkspace();
+    expect(store.appStore.get().role).toBe("employee"); expect(DATA.risks).toHaveLength(0); expect(DATA.evidence).toHaveLength(0); expect(DATA.policies.map((x) => x.id)).toEqual(["P-001"]); expect(ws.wsMeta.get().error).not.toMatch(/Risk|Evidence Library/);
+    // the role is the same and the module is still refused: its records do not stay, and the page says it could not be loaded
+    reply = (url) => (url.endsWith("/auth/session") ? { status: 200, json: { roleId: role, who: "Ana Silva", company } } : url.endsWith("/ws/data/policies") ? { status: 403, json: { error: "Not permitted." } } : { status: 200, json: {} });
+    await ws.loadWorkspace(); expect(DATA.policies).toHaveLength(0); expect(ws.wsMeta.get().error).toMatch(/Could not load .*Policies/);
+  });
+});
+
+describe("Export permissions: every change is read again", () => {
+  it("each of the five changes makes the screens read the data again once the server accepted it, and none does when it was refused", async () => {
+    const exp = await import("@/services/exports"); const read = vi.spyOn(store, "bumpData");
+    const five = [() => exp.decideFlag("XF-1", "refuse"), () => exp.liftFlagBlock("company", null, "Reviewed the records"), () => exp.setExportRoles("vendors", ["admin"], ""), () => exp.decideExportRequest("EX-1", "withdraw"), () => exp.setStepUpList(["people"], "")];
+    for (const change of five) {
+      reply = () => ({ status: 200, json: { roles: [], stepUp: [], pending: null, held: [] } }); read.mockClear(); await change(); expect(read).toHaveBeenCalledTimes(1);
+      reply = () => ({ status: 403, json: { error: "Not permitted." } }); await expect(change()).rejects.toThrow("Not permitted."); expect(read).toHaveBeenCalledTimes(1);
+    }
+  });
 });
 
 describe("a change's reload never reuses a load that began before the change (Low batch 4b)", () => {

@@ -205,6 +205,10 @@ const demoFlagView = (): { flags: FlagRow[]; blocks: FlagBlocksView } => {
     },
   };
 };
+/** Production: once the server has answered a change, what this person may export and every screen that shows the settings are read again. */
+async function changed<T>(sent: Promise<T>): Promise<T> {
+  const out = await sent; await loadExportAccess(true).catch(() => undefined); bumpData(); return out;
+}
 /** A company admin decides a flagged export (never their own): allow once, refuse, block this person, block for the whole company. */
 export function decideFlag(id: string, decision: FlagDecision, note = ""): Promise<{ id: string; status: FlagStatus }> {
   return viaApi(() => {
@@ -228,7 +232,7 @@ export function decideFlag(id: string, decision: FlagDecision, note = ""): Promi
       : `${a.name} refused your ${f.datasetLabel} export (${f.id}) and blocked exports with secret-looking values for the whole company: such exports are now refused at once.`, exportPageOf(f.dataset));
     bumpData();
     return { id: f.id, status: f.status };
-  }, () => apiFetch<{ id: string; status: FlagStatus }>(`/ws/export-flags/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ note }) }));
+  }, () => changed(apiFetch<{ id: string; status: FlagStatus }>(`/ws/export-flags/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ note }) })));
 }
 /** Asks a second company admin to lift a block (one person's, by member id, or the company's). */
 export function liftFlagBlock(scope: "person" | "company", userId: string | null, reason: string): Promise<{ pending: string }> {
@@ -243,7 +247,7 @@ export function liftFlagBlock(scope: "person" | "company", userId: string | null
     wsLog(`approval.${EXPORT_UNBLOCK_KIND}.requested`, `${unblockTitle(scope, userId)} (${pending})`, "Approval");
     bumpData();
     return { pending };
-  }, () => apiFetch<{ pending: string }>("/ws/export-flags/unblock", { method: "POST", body: JSON.stringify({ scope, userId, reason }) }));
+  }, () => changed(apiFetch<{ pending: string }>("/ws/export-flags/unblock", { method: "POST", body: JSON.stringify({ scope, userId, reason }) })));
 }
 const unblockTitle = (scope: "person" | "company" | undefined, person: string | null | undefined) => (scope === "company" ? "Lift the company-wide block on exports with secret-looking values" : `Lift the block on ${person}'s exports with secret-looking values`);
 
@@ -295,10 +299,7 @@ export function setExportRoles(module: string, roles: string[], reason = ""): Pr
     }
     bumpData(); void loadExportAccess(true);
     return { roles: now, pending, held };
-  }, async () => {
-    const out = await apiFetch<{ roles: string[]; pending: string | null; held: string[] }>("/ws/export-settings", { method: "POST", body: JSON.stringify({ module, roles, reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+  }, () => changed(apiFetch<{ roles: string[]; pending: string | null; held: string[] }>("/ws/export-settings", { method: "POST", body: JSON.stringify({ module, roles, reason }) })));
 }
 /** A second company admin approves or rejects a widening (with a reason); the requester may withdraw it. */
 export function decideExportRequest(id: string, decision: "approve" | "reject" | "withdraw", reason = ""): Promise<unknown> {
@@ -327,10 +328,7 @@ export function decideExportRequest(id: string, decision: "approve" | "reject" |
     } else wsLog(`approval.${kind}.rejected`, `${x.id}; reason: ${reason.trim()}`, "Approval");
     bumpData(); void loadExportAccess(true); return true;
     });
-  }, async () => {
-    const out = await apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+  }, () => changed(apiFetch<unknown>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { method: "POST", body: JSON.stringify({ reason }) })));
 }
 /** Phase 3c-1: which exports need a step-up (the whole list wanted). Adding applies at once; taking one off becomes a request for a second
  *  company admin (`pending`). */
@@ -357,10 +355,7 @@ export function setStepUpList(datasets: string[], reason = ""): Promise<{ stepUp
     }
     bumpData(); void loadExportAccess(true);
     return { stepUp: now, pending };
-  }, async () => {
-    const out = await apiFetch<{ stepUp: string[]; pending: string | null }>("/ws/export-settings/step-up", { method: "POST", body: JSON.stringify({ datasets, reason }) });
-    await loadExportAccess(true).catch(() => undefined); return out;
-  });
+  }, () => changed(apiFetch<{ stepUp: string[]; pending: string | null }>("/ws/export-settings/step-up", { method: "POST", body: JSON.stringify({ datasets, reason }) })));
 }
 export const isDemoAdmin = () => baseRoleOf(appStore.get().role) === "admin";
 /** The demonstration build's export gate for the audit log's own exports (as server/ws/exportSettings.ts exportGate): the company's export
