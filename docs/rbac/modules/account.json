@@ -270,7 +270,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. The account, password and factors remain until the platform erases it."
+      "behaviour": "When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. When their company is suspended or closing, a correct password is answered with \"Access to this company's workspace is paused. Contact Selvara support.\", never why; a wrong password gets the same answer as ever. The account, password and factors remain until the platform erases it."
     },
     {
       "case": "Role downgraded mid-workflow",

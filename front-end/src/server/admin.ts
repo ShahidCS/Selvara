@@ -28,7 +28,7 @@ import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
 import { checkpointSetup, listCheckpoints, readCheckpoint, verifyHere } from "./checkpoint";
-import { recordRanOut, sweepPlatform } from "./expiry";
+import { endLostElevation, recordRanOut, sweepPlatform } from "./expiry";
 import { randomBytes } from "node:crypto";
 import { EXPORT_GRANT, EXPORT_KIND, LIST_PAGE, PLATFORM_ROPA, ROPA_NOTE, buildPackage, dayRange, exportAsk, exportSubject, exportTitle, listQuery, packageId, type ExportAsk, type ExportGrant } from "./adminlog";
 import { packageEntryText } from "@/lib/evidencePackage";
@@ -83,6 +83,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   /** Phase 4a: the elevation of this session; `elsewhere` when one is live in another session of the same person (it allows nothing here). */
   const elevationGet = staff(async (d, _r, c) => {
     const mine = await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash));
+    if (!mine) await endLostElevation(d, c.p.id);
     const elsewhere = !mine && !!(await d.plat.elevation(c.p.id, d.now(), null));
     return ok({ elevation: mine, canElevate: c.a.role === "super", elsewhere });
   });
@@ -115,10 +116,10 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const count = await verifyAssertion(a, { ...key }, { challenge: ch.challenge, origin: d.site.origin, rpId: d.site.rpId }); // user presence and verification, signature, counter
     if (count === null) return refused("the assertion did not verify");
     await d.store.updatePasskey(key.id, { signCount: count });
-    const at = d.now();
+    await endLostElevation(d, c.p.id); const at = d.now();
     const row = await d.plat.startElevation(c.p.id, e, at, h.entry(d, r, c.p, c.a, "platform.elevation.started",
       `${e.minutes} minutes; ticket ${e.ticket}; reason: ${e.reason}; passkey confirmed with user verification (${key.label || "passkey"}, ${new Date(at).toISOString().slice(0, 19)}Z); this session only`), elevationSession(c.s.idHash));
-    if (!row) return err(409, (await d.plat.elevation(c.p.id, at, null)) ? "You are elevated in another session. End it there, or wait for it to run out." : "This account is already elevated, or has a support session open. End it first.");
+    if (!row) return err(409, (await d.plat.elevation(c.p.id, at, null)) ? "You are elevated in another session. End that elevation on Elevated Access, then elevate here." : "This account is already elevated, or has a support session open. End it first.");
     await alertElevation(d, r, c, e, row.expiresAt);
     return ok({ elevation: row });
   });

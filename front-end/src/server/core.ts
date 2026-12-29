@@ -61,7 +61,7 @@ import { breakGlassAfterSave, breakGlassWarning } from "./sso/breakGlass";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { settleRequirement } from "./sso/planPause";
 import { begin as ssoBegin, clearCookie as ssoClear, connectionOf, identityBlock, noteAdminSignIn, personOf as ssoPersonOf, recordTest, returned as ssoReturned, trustsIdpMfa } from "./sso/connection";
-import { recordRanOut, sweepTeam } from "./expiry";
+import { endLostElevation, recordRanOut, sweepTeam } from "./expiry";
 import { noticeRoutes } from "./notices";
 import { confirmGate } from "./ws/decisionGate";
 import { endLostDelegations } from "./ws/delegation";
@@ -97,6 +97,9 @@ const ok = (body?: unknown, cookies?: string[]): Res => ({ status: body === unde
 const err = (status: number, error: string): Res => ({ status, body: { error } });
 export const SIGNIN_FAILED = "Email or password is incorrect.";
 export const NO_COMPANY = "Your account is not an active member of any company yet. Ask a company admin to approve your request to join.";
+/** Owner decision 2026-12-29: said only after a correct password, and never why the company's workspace is paused. */
+export const COMPANY_PAUSED = "Access to this company's workspace is paused. Contact Selvara support.";
+const noCompany = async (d: Deps, userId: string) => err(409, (await d.dir.inPausedCompany(userId)) ? COMPANY_PAUSED : NO_COMPANY);
 const THROTTLED = "Too many attempts. Wait a few minutes, then try again.";
 export const COOKIE = "__Host-sv";
 const MIN = 60_000;
@@ -251,7 +254,7 @@ async function finish(d: Deps, r: Req, ticketId: string, t: Ticket, extra: Recor
   // AUTH-30: the company may have turned sign-in links off, or the person may have left it, since the link was opened
   if (t.via === "magic" && !(t.tenantId && (await magicAllowedIn(d, t.tenantId, p, r.ip)))) return err(400, MAGIC_BAD);
   // SSO: the session works in the company whose single sign-on was used, and only while the person is an active member of it
-  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return err(409, NO_COMPANY);
+  const acc = t.tenantId ? await accessOf(d, p.id, t.tenantId) : await accessAtSignIn(d, p.id); if (!acc || (t.tenantId && acc.closing)) return t.sso || t.via === "magic" ? err(409, NO_COMPANY) : noCompany(d, p.id);
   if (t.tenantId) await d.store.kvSet("lastCompany", p.id, t.tenantId);
   const previous = await d.store.kvGet<{ at: number; ip: string; device: string }>("last", p.id); const failedSince = (await d.store.kvGet<number>("failedSince", p.id)) || 0;
   await d.store.kvSet("last", p.id, { at: d.now(), ip: r.ip, device: device(r) }); await d.store.kvSet("failedSince", p.id, 0);
@@ -284,13 +287,14 @@ export async function current(d: Deps, r: Req): Promise<Ctx | null> {
   const h = await sha256Hex(sid); const row = await d.store.sessionByHash(h); if (!row || row.revokedAt) return null;
   const p = await d.store.profileById(row.userId); if (!p || p.status !== "Active") return null;
   const a = await accessOf(d, p.id, row.tenantId);
-  if (!a) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Access removed" }); return null; }
+  const end = async (why: string) => { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: why }); if (!row.tenantId) await endLostElevation(d, p.id); return null; }; // a platform session's elevation ends with it
+  if (!a) return end("Access removed");
   // AUTH-30: a person made a Company Admin while signed in with an emailed link signs in again, with their password or single sign-on
-  if (row.authMethod === "magic" && a.role === "admin") { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Role changed" }); return null; }
+  if (row.authMethod === "magic" && a.role === "admin") return end("Role changed");
   // a single sign-on session works only in the company whose connection opened it (switchCompany makes it a password session elsewhere)
-  if (row.authMethod === "sso" && !(await atHome(d, row, r.ip))) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Sign in again for this company" }); return null; }
+  if (row.authMethod === "sso" && !(await atHome(d, row, r.ip))) return end("Sign in again for this company");
   const idle = (PRIVILEGED.has(a.role) ? POLICY.idleMinutesPrivileged : POLICY.idleMinutes) * MIN;
-  if (row.expiresAt <= d.now() || d.now() - row.lastSeen > idle) { await d.store.updateSession(h, { revokedAt: d.now(), revokedWhy: "Expired" }); return null; }
+  if (row.expiresAt <= d.now() || d.now() - row.lastSeen > idle) return end("Expired");
   await d.store.updateSession(h, { lastSeen: d.now() }); row.lastSeen = d.now();
   return { s: row, p, a };
 }
@@ -332,7 +336,7 @@ const signIn: H = async (d, r) => {
     await ipFail(d, r, trust); await accountFail(d, r, email, p); return (await blocked(d, r.ip, trust)) ? err(403, BLOCKED_MSG) : err(401, SIGNIN_FAILED); }
   if (p.status === "Pending") { await d.auth.signOut(res); return err(409, "Your request to join is waiting for a company admin to approve it."); }
   if (p.status === "Rejected") { await d.auth.signOut(res); return err(409, "Your request to join was not approved. Ask a company admin."); }
-  const acc = await accessAtSignIn(d, p.id); if (!acc) { await d.auth.signOut(res); return err(409, NO_COMPANY); }
+  const acc = await accessAtSignIn(d, p.id); if (!acc) { await d.auth.signOut(res); return noCompany(d, p.id); }
   // SSO phase S3: a company that requires single sign-on is not entered with a password (break-glass admins excepted); a person in several
   // companies is signed in to the one they used last that does not require it
   let tenantId: string | undefined; let breakGlass = false;
@@ -731,6 +735,7 @@ const resetDo: H = async (d, r) => {
   await d.store.kvSet("resetUsed", rec.used, 1, 24 * 60 * MIN); await d.store.kvDel("resetReq", p.id);
   await d.auth.signOut(rec.t);
   let ended = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt) { ended++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Password reset" }); }
+  await endLostElevation(d, p.id);
   await d.store.kvDel("lock", p.email);
   await notify(d, p.id, `Your password was reset${ended ? ` and ${ended} session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, contact your administrator now.`);
   await audit(d, r, actorOf(p, await accessAtSignIn(d, p.id)), "auth.password.reset", "Password set with an emailed reset link");
@@ -754,6 +759,7 @@ const recoveryDo: H = async (d, r) => {
   catch (e) { await restoreRecoveryLink(d, x.hash, x.link); if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST auth/account-recovery", p.id); throw e; } // the link stays usable
   await d.store.kvDel("resetReq", p.id); await d.store.kvDel("lock", p.email);
   let ended = 0; for (const q of await d.store.sessionsOf(p.id)) if (!q.revokedAt) { ended++; await d.store.updateSession(q.idHash, { revokedAt: d.now(), revokedWhy: "Password recovery" }); }
+  await endLostElevation(d, p.id);
   await notify(d, p.id, `You chose a new password with an approved recovery link${ended ? `; ${ended} session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, tell your company admin now.`);
   const text = `${p.person} chose a new password with an approved recovery link; request ${x.link.requestId}; they add an authenticator at the next sign-in`;
   await audit(d, r, { name: p.person, id: p.id, tenantId: x.link.tenantId }, "auth.password.recovered", text);
@@ -842,6 +848,7 @@ const changePassword = signed(async (d, r, { s: me, p, a }) => {
   catch (e) { if (e instanceof PasswordRefused) return passwordRefusedAnswer(d, r, e, "POST me/password", p.id); throw e; } // nothing changed
   await passwordConfirmed(d, me); await d.store.kvDel("resetReq", p.id); // SEC-17: outstanding reset links die
   let ended = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt && x.idHash !== me.idHash) { ended++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Password changed" }); }
+  await endLostElevation(d, p.id);
   await notify(d, p.id, `Your password was changed${ended ? ` and ${ended} other session${ended === 1 ? " was" : "s were"} signed out` : ""}. If this was not you, reset it now.`);
   await audit(d, r, actorOf(p, a), "auth.password.changed", "Password changed after re-entering the current one"); return ok();
 });
@@ -924,6 +931,7 @@ const appRemove = signed(async (d, r, { p, a }) => {
 });
 const revokeOthers = signed(async (d, r, { s: me, p, a }) => {
   let n = 0; for (const x of await d.store.sessionsOf(p.id)) if (!x.revokedAt && x.idHash !== me.idHash) { n++; await d.store.updateSession(x.idHash, { revokedAt: d.now(), revokedWhy: "Signed out from another session" }); }
+  await endLostElevation(d, p.id);
   if (n) await notify(d, p.id, `${n} other session${n === 1 ? " was" : "s were"} signed out from ${device(r)}.`);
   await audit(d, r, actorOf(p, a), "session.others.revoked", `${n} other session${n === 1 ? "" : "s"} signed out · from ${device(r)}`); return ok(n);
 });

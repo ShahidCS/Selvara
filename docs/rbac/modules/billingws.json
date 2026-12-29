@@ -168,7 +168,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "Seats used are shown against the plan's seat count, but nothing enforces it: invitations, requests to join and role changes are not limited by the plan."
+      "behaviour": "Seats used are shown against the plan's seats, with the same count the limit uses: active members and open invitations; auditors, vendors and viewers take none. With every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes."
     },
     {
       "case": "File upload rejected",

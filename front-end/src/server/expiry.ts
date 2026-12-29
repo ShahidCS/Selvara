@@ -12,7 +12,8 @@
    - GAP-065: a company's Team requests and invitations past their expiry are marked Expired, with approval.team-*.expired and
      member.invitation.expired, when Team & Rules reads them (the workspace modules' sweeps do the same for their requests).
    The entries are written by "System" (no person did it), as the workspace's sweeps write theirs. */
-import type { ElevationRow, Platform } from "./platform";
+import { POLICY } from "@/lib/credentials";
+import { elevationSession, type ElevationRow, type Platform } from "./platform";
 import type { Log } from "./directory";
 import type { AuditRow, Deps } from "./types";
 import { isoUtc } from "./ws/store";
@@ -47,6 +48,20 @@ export async function recordRanOut(d: Deps, p: { id: string; person: string }, r
   const at = d.now();
   try { return await d.plat.closeRanOut(p.id, at, (e) => systemEntry(at, "platform.elevation.expired", ranOutText(p.person, e), "Access")); }
   catch (e) { logFailure("expiry (elevation)", e); return 0; }
+}
+
+/** SOD_MATRIX section 2: an elevation ends with the session that started it. Called when a session of the person ended other than by signing
+ *  out here, and before an elevation is shown or started: closes and records the live one when no session that still works holds it. It only
+ *  ever ends one. Best effort (without its session it allows nothing either way). */
+export async function endLostElevation(d: Deps, userId: string): Promise<void> {
+  try {
+    const now = d.now(); const e = await d.plat.elevation(userId, now, null); if (!e) return;
+    for (const s of await d.store.sessionsOf(userId)) {
+      if (!s.revokedAt && s.expiresAt > now && now - s.lastSeen <= POLICY.idleMinutesPrivileged * 60_000 && await d.plat.elevation(userId, now, elevationSession(s.idHash))) return;
+    }
+    const person = (await d.store.profileById(userId))?.person ?? "A platform super admin";
+    await d.plat.endElevation(userId, now, systemEntry(now, "platform.elevation.ended", `${person}: the session that started it ended (started ${isoUtc(e.startedAt)}; ticket ${e.ticket})`, "Access"));
+  } catch (e) { logFailure("expiry (elevation of an ended session)", e); }
 }
 
 /** GAP-086 follow-up: the daily job closes and records the elevations of holders who never came back, 50 a round and at most 20 rounds (1,000);

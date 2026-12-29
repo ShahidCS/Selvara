@@ -43,7 +43,7 @@ export function ServerElevationBanner({ s }: { s: ElevationState }) {
   return (
     <div className="banner info" role="status" style={{ flex: "0 0 auto", marginBottom: 12, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
       <Icon name="shieldcheck" />
-      <span style={{ flex: "1 1 260px" }}><b>Read-only.</b> {s.elsewhere ? "You are elevated in another session (another tab, browser or device). An elevation works only in the session that started it: make the change there, or end it there and elevate here. " : ""}{s.canElevate ? "Changes need an elevated session (reason and ticket recorded, 60 minutes at most)." : "Support accounts browse only; changes are made by elevated platform super admins."}</span>
+      <span style={{ flex: "1 1 260px" }}><b>Read-only.</b> {s.elsewhere ? "You are elevated in another session (another tab, browser or device). An elevation works only in the session that started it: make the change there, or end it under Elevated Access and elevate here. " : ""}{s.canElevate ? "Changes need an elevated session (reason and ticket recorded, 60 minutes at most)." : "Support accounts browse only; changes are made by elevated platform super admins."}</span>
       {s.canElevate ? <Link href="/admin/elevation" className="btn btn-secondary sm" onClick={(e) => { e.preventDefault(); go("/admin/elevation"); }}>{ELEVATE_TEXT}</Link> : null}
     </div>
   );

@@ -46,6 +46,8 @@ export interface Directory {
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
   /** Whether the person is still a member of any company, active or suspended (BP-028): not offboarded, so not erased (erasure.ts). */
   holdsMembership(userId: string): Promise<boolean>;
+  /** Whether the person is an active member of a company whose workspace is paused: suspended, or closing (which suspends it). */
+  inPausedCompany(userId: string): Promise<boolean>;
   /** Whether the person belongs to more than one company, counting every membership that can come back: active or suspended, in a company
    *  that is not closed (a suspended or closing company may be opened again). One that ended, or was never accepted, does not count. */
   inSeveralCompanies(userId: string): Promise<boolean>;
@@ -220,6 +222,9 @@ export class PgDirectory implements Directory {
   }
   async holdsMembership(userId: string) {
     return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships where user_id = $1 and status in ('Active', 'Suspended') limit 1", [userId]))).length > 0;
+  }
+  async inPausedCompany(userId: string) {
+    return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Suspended' limit 1", [userId]))).length > 0;
   }
   async inSeveralCompanies(userId: string) {
     // the person's own memberships; a company they are suspended in is not theirs to read (0004), so it counts by the membership alone (closing
@@ -859,6 +864,7 @@ export class MemoryDirectory implements Directory {
     return this.memberships.filter((m) => m.userId === userId && m.status === "Active").flatMap((m) => { const c = this.company(m.tenantId); return c ? [{ company: c, role: m.role }] : []; })
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
+  async inPausedCompany(userId: string) { return this.memberships.some((m) => m.userId === userId && m.status === "Active" && this.companies.get(m.tenantId)?.status === "Suspended"); }
   async inSeveralCompanies(userId: string) { return this.memberships.filter((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended") && this.companies.get(m.tenantId)?.status !== "Closed").length > 1; }
   async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {

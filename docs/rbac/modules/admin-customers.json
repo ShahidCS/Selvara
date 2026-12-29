@@ -1136,7 +1136,7 @@
       "action": "Withdraw own platform request",
       "cells": {
         "super": "C",
-        "support": "N",
+        "support": "C",
         "admin": "N",
         "owner": "N",
         "analyst": "N",
@@ -1147,7 +1147,8 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Only the requester, only while pending, in a live elevation."
+        "super": "Only the requester, only while pending, in a live elevation; their own MFA reset, password recovery or log export request without one.",
+        "support": "Only their own MFA reset, password recovery or log export request, while pending (the Requests list sends each to its own route)."
       },
       "sources": [
         {
@@ -1169,6 +1170,21 @@
           "file": "front-end/src/server/admin.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaWithdraw = staff(async (d, r, c) => {",
+          "what": "MFA reset and password recovery: the requester, no elevation"
+        },
+        {
+          "file": "front-end/src/server/adminlog.ts",
+          "find": "const exportWithdraw = staff(async (d, r, c) => {",
+          "what": "log export: the requester, no elevation"
+        },
+        {
+          "file": "front-end/src/services/platform.ts",
+          "find": "const WITHDRAW: Record<string, string> =",
+          "what": "the Requests list uses those routes"
         }
       ],
       "extra": true

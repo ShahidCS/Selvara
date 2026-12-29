@@ -499,6 +499,8 @@ Each refused sign-in counts as a failure, so after three the page runs a short *
 
 Sign-in answers 409 "not an active member of any company": run section 5b for this person's company, or approve their request to join.
 
+Sign-in answers 409 "Access to this company's workspace is paused": the company is suspended or closing. A platform super admin reactivates it, or cancels the closure, in Customers & Usage; the person never reads which of the two it is.
+
 ## 6. Before real customer data
 
 | Item | Why |
