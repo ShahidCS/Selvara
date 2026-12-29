@@ -134,7 +134,7 @@ registerFourEyes("api.key", { mod: "api", apply: async (_d, t, ap, by) => {
   if (k.status !== "Requested") invalid("This key request is no longer open.");
   k.status = "Approved"; k.approvedAt = t.now; await t.update("api-key", rec!.id, k, rec!.version);
   await t.audit("api.key.approved", `${k.label} (${k.scope}; approved by ${by}; requested by ${ap.requestedByName}); the requester has ${REVEAL_MIN} minutes to open it`, "System");
-  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in Developers.`);
+  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in Developers.`, "/ws/api");
 } });
 registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   const rec = (await t.get<Webhook>("webhook", String(ap.payload.id))) ?? missing("Webhook request"); const w = rec!.data;
@@ -142,7 +142,7 @@ registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   w.approved = true; w.approvedAt = t.now; w.secret = seal(d.secret, `whsec_${randomBytes(32).toString("base64url")}`);
   await t.update("webhook", rec!.id, w, rec!.version);
   await t.audit("webhook.approved", `${logSafeUrl(w.url)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
-  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in Developers.`);
+  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in Developers.`, "/ws/api");
 } });
 
 export function apiRoutes(h: WsHelpers) {

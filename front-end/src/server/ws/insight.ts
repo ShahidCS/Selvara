@@ -78,7 +78,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   for (const r of risks) {
     if (r.status !== "Closed") (r.actions ?? []).forEach((a, n) => { if (a.ownerId === me.id && !a.done && !a.cancelled) {
       const own = can("risk") ? undefined : `action:${r.id}:${n}`;
-      tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? "/ws/risk" : null, due: a.due || null, decision: false, ...(own ? { own } : {}) });
+      tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: a.text, detail: `Treatment action${can("risk") ? `, ${r.id} ${r.title}` : `, ${r.id}`}`, path: can("risk") ? `/ws/risk/${r.id}` : null, due: a.due || null, decision: false, ...(own ? { own } : {}) });
       if (own) owned.actions.push({ riskId: r.id, n, text: a.text, due: a.due, notes: notesOf(a.notes) });
     } });
     const due = r.ownerId === me.id && !r.pendingAcceptance ? riskReviewDue(r.reviewed, bandOf(curScore(r as unknown as Record<string, unknown>)), gov) : null;
@@ -88,9 +88,9 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     }
     if (!can("risk")) continue;
     if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role, review: r.review, isEditorOrSubmitter: r.lastEditedById === me.id || r.submittedById === me.id, approve: true }))
-      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
-    if (r.ownerId === me.id && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
-    if (r.ownerId === me.id && r.acceptance && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
+      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy ?? "a colleague"}`, path: `/ws/risk/${r.id}`, due: null, decision: true, sev: "Medium" });
+    if (r.ownerId === me.id && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: `/ws/risk/${r.id}`, due: null, decision: false, sev: "Medium" });
+    if (r.ownerId === me.id && r.acceptance && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: `/ws/risk/${r.id}`, due: r.acceptance.until, decision: false, sev: "High" });
   }
   // BP-025: vendors whose reassessment is overdue, for the company admins and whoever requested the vendor (the people the scheduler tells)
   if (can("vendors")) await t.scan<Vendor>("vendor", {}, (b) => {
@@ -144,7 +144,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   // access requests waiting for their first decision, each on its own
   if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {
     if (q.status !== "Pending" || q.stage !== "" || accessDecideBlock({ role, isRequester: q.requesterId === me.id, isBeneficiary: q.userId === me.id, isFirstApprover: false })) continue;
-    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${q.requester}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
+    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${q.requester}`, path: "/ws/access/requests", due: null, decision: true, sev: "Low" });
   }
   // company approvals in Team & Rules (invitations and privileged role changes): company admins
   if (role === "admin" && can("team")) for (const a of team) {

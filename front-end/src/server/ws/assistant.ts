@@ -549,7 +549,7 @@ export function assistantRoutes(h: WsHelpers) {
       await t.insert("agent-run", id, x);
       await t.audit("assistant.agent.run", `${a.name} (${id}): ${prep.sent.refs.length} records read${prep.sent.masked ? " (personal data masked)" : ""}; ${answer.model}; ${answer.inputTokens} in / ${answer.outputTokens} out tokens; ${acting ? "applied (acts, logged)" : "waiting for approval"}`, "System");
       if (acting) await applyRun(t, x, acts);
-      else for (const m of admins) if ((ASSISTANT_DECIDER_ROLES as readonly string[]).includes(m.role) && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`);
+      else for (const m of admins) if ((ASSISTANT_DECIDER_ROLES as readonly string[]).includes(m.role) && m.id !== c.actor.id) await t.notify(m.id, `Agent ${a.name.slice(0, 60)} proposed a change (${id}); someone other than ${c.actor.name} must approve or reject it.`, "/ws/assistant");
       return ok({ agent: a, suggest: !acting });
     });
   });

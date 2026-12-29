@@ -108,7 +108,7 @@ export function accessRoutes(h: WsHelpers) {
       if (decision === "Denied") {
         q.status = "Denied"; q.decidedBy = me.name; q.decisionReason = reason; await t.update("access-request", q.id, q, rec.version);
         await t.audit("access.request.denied", `${q.user} → ${q.system}; by ${me.name}; reason: ${reason}`, "Access");
-        await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q, reason));
+        await tellAboutRecord(t, [q.requesterId], "access", "/ws/access/requests", accessDecidedText(q, reason));
         return ok(q);
       }
       if (await privilegedAccess(t, q)) {
@@ -123,7 +123,7 @@ export function accessRoutes(h: WsHelpers) {
       q.status = "Approved"; q.decidedBy = me.name; q.decisionReason = reason; await t.update("access-request", q.id, q, rec.version);
       await t.audit("access.request.approved", `${q.user} → ${q.system}; by ${me.name}; reason: ${reason}`, "Access");
       await grantFor(t, q, `request ${q.id}`);
-      await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q));
+      await tellAboutRecord(t, [q.requesterId], "access", "/ws/access/requests", accessDecidedText(q));
       return ok(q);
     });
   });

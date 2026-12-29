@@ -137,7 +137,7 @@ export function applyImport(parsed: Parsed[], fileName: string, wsLog: (a: strin
       DATA.risks.push(importedRisk(a, editor, fn, today())); nNew++;
     }
   });
-  for (const n of new Set(ended.flatMap((x) => x.who).filter(Boolean))) { const theirs = ended.filter((x) => x.who.includes(n)); tellDemo([n], "risk", "/ws/risk", theirs.length === 1 ? acceptanceEndedText(theirs[0], theirs[0].why) : acceptancesEndedText(theirs.map((x) => x.id))); }
+  for (const n of new Set(ended.flatMap((x) => x.who).filter(Boolean))) { const theirs = ended.filter((x) => x.who.includes(n)); tellDemo([n], "risk", theirs.length === 1 ? `/ws/risk/${theirs[0].id}` : "/ws/risk", theirs.length === 1 ? acceptanceEndedText(theirs[0], theirs[0].why) : acceptancesEndedText(theirs.map((x) => x.id))); }
   wsLog("risk.register.imported", nNew + " new, " + nUpd + " updated (" + fn + ")" + (nClosed ? "; " + nClosed + " closed risk" + (nClosed === 1 ? "" : "s") + " left unchanged" : "") + (nWaiting ? "; " + nWaiting + " risk" + (nWaiting === 1 ? "" : "s") + " with an acceptance awaiting a decision left unchanged" : "") + scaleLogText(scale, convertedCount(parsed.flatMap((p) => (p.result !== "Skip" && p._apply ? [p._apply] : [])))), "Risk");
   return { nNew, nUpd, ...(nWaiting ? { nWaiting } : {}) };
 }

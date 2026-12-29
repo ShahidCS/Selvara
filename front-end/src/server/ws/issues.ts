@@ -66,7 +66,7 @@ export async function createIssueIn(t: WsTx, f: { title: string; sev: string; ow
   await t.insert("issue", id, x);
   await t.audit("issue.created", `${id} (${f.sev}) by ${t.actor.name}`, "Control");
   if (f.control) await t.audit("issue.linked", `${id} → ${f.control}`, "Control");
-  if (f.owner.id !== t.actor.id) await t.notify(f.owner.id, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
+  await tellAboutRecord(t, [f.owner.id], "issues", `/ws/issues/${id}`, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
   return x;
 }
 /** GAP-023: an audit finding accepted as this issue (its source `AUD-nn/F-n`) follows the issue: Closed when the issue is closed (moved to
@@ -185,7 +185,7 @@ export function issueRoutes(h: WsHelpers) {
       x.title = title; x.sev = sev; if (owner) { x.owner = owner.name; x.ownerId = owner.id; } x.dueDate = dueDate;
       await t.update("issue", rec.id, x, rec.version);
       await t.audit("issue.updated", `${x.id}` + (core ? ` core fields ${was} → ${x.sev}/${x.owner}/${x.dueDate} by ${c.actor.name}` : " title"), "Control");
-      if (owner && owner.id !== c.actor.id && owner.id !== prevOwner) await t.notify(owner.id, `${c.actor.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
+      if (owner && owner.id !== prevOwner) await tellAboutRecord(t, [owner.id], "issues", `/ws/issues/${x.id}`, `${c.actor.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
       return ok(true);
     });
   });
@@ -201,7 +201,7 @@ export function issueRoutes(h: WsHelpers) {
     const from = x.owner; x.owner = to!.name; x.ownerId = to!.id;
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.owner.changed", `${x.id}: ${from} → ${x.owner} by ${me.name}`, "Control");
-    if (to!.id !== me.id) await t.notify(to!.id, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
+    await tellAboutRecord(t, [to!.id], "issues", `/ws/issues/${x.id}`, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
     return { owner: x.owner };
   }, { members: true });
   const status = write(async (_d, t, rec, b) => {

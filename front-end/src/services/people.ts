@@ -134,7 +134,7 @@ function revokeAllAccess(p: any, why: string): number {
  *  recorded it and the new owner are told (server/ws/risk.ts riskOwnerChanged). */
 function cancelWaiting(r: any, leaver: string, to: string) {
   const by = String(r.pendingAcceptance?.recordedBy ?? ""); const why = `the owner changed (${leaver} offboarded)`; if (!riskCancelPending(r, why)) return;
-  tellDemo([by, to].filter((x) => !isSamePerson(x, leaver)), "risk", "/ws/risk", `The acceptance of risk ${r.id} ${String(r.title).slice(0, 80)} that was waiting for a decision was cancelled: ${why}.`);
+  tellDemo([by, to].filter((x) => !isSamePerson(x, leaver)), "risk", `/ws/risk/${r.id}`, `The acceptance of risk ${r.id} ${String(r.title).slice(0, 80)} that was waiting for a decision was cancelled: ${why}.`);
 }
 /** GAP-037: what the leaver owns moves to the successor in the same step (the same scope as server/ws/people.ts): controls, policies, risks
  *  (not a closed one, which is final), open risk treatment actions, open issues and AI systems that are not archived. An approved risk goes

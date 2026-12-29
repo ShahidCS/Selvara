@@ -227,7 +227,7 @@ export function aiRoutes(h: WsHelpers) {
       };
       await t.insert("ai-system", id, a); await t.audit("ai.registered", `${id} ${name}`, CAT);
       if (sh) { await t.remove("ai-shadow", sh.id, sh.version); await t.audit("ai.shadow.registered", `${sh.data.name} → ${id}`, CAT); }
-      if (owner.id !== c.actor.id) await t.notify(owner.id, `${c.actor.name} made you the owner of AI system ${id} ${name.slice(0, 80)}.`);
+      await tellAboutRecord(t, [owner.id], "ai", `/ws/ai/${id}`, `${c.actor.name} made you the owner of AI system ${id} ${name.slice(0, 80)}.`);
       return ok({ ok: true, id, name });
     });
   });
@@ -249,7 +249,7 @@ export function aiRoutes(h: WsHelpers) {
     const o = workOwnerIn(members, me, { id: b.ownerId, name: b.owner }, "ai", false); // GAP-045: a role that opens AI or My Work
     if (o.id === a.ownerId) invalid("That person already owns this system.");
     aiOwnerChanged(a, o); await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
-    if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
+    await tellAboutRecord(t, [o.id], "ai", `/ws/ai/${a.id}`, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
   }, { members: true });
   const evidence = edit(async (_d, t, rec, b) => {
     const a = rec.data; const ev = (await t.get<{ name: string }>("evidence", str(b.evidenceId, 40))) ?? invalid("Choose an evidence record from the list.");
@@ -343,13 +343,13 @@ export function aiRoutes(h: WsHelpers) {
       const gap = aiAssessmentBlock(a); if (gap) invalid(`${gap} Return it with changes.`); // BP-009: submitted before this rule, or the class was raised meanwhile
       f.review = "Approved"; f.approvedBy = me.name; f.approvedById = me.id; f.date = f.date || isoDayOf(t.now);
       await save(t, rec); await t.audit("ai.impact_assessment.approved", `${a.id} ${a.name} v${f.version} (${f.status})`, CAT);
-      if (f.submittedById) await t.notify(f.submittedById, `${me.name} approved the impact assessment of ${a.id} ${a.name.slice(0, 80)}.`);
+      await tellAboutRecord(t, [f.submittedById], "ai", `/ws/ai/${a.id}`, `${me.name} approved the impact assessment of ${a.id} ${a.name.slice(0, 80)}.`);
       return;
     }
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     f.review = "Changes requested"; f.returnReason = reason;
     await save(t, rec); await t.audit("ai.impact_assessment.returned", `${a.id} ${a.name} v${f.version}: ${reason}`, CAT);
-    if (f.submittedById) await t.notify(f.submittedById, `${me.name} returned the impact assessment of ${a.id} ${a.name.slice(0, 80)}: ${reason.slice(0, 160)}`);
+    await tellAboutRecord(t, [f.submittedById], "ai", `/ws/ai/${a.id}`, `${me.name} returned the impact assessment of ${a.id} ${a.name.slice(0, 80)}: ${reason.slice(0, 160)}`);
   });
   const bias = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const st = AI_BIAS_STATUSES.includes(String(b.status)) ? String(b.status) : "Due";

@@ -282,7 +282,7 @@ describe("while an acceptance waits, what it rests on does not change", () => {
     const p = await team(); const id = await approvedRisk(p, 3, 4, p.priya); expect((await accept(p.jordan, id)).status).toBe(200);
     expect((await call("POST", `ws/people/${p.priya.id}/offboard`, { transferToId: p.owen.id }, p.casey.cookie)).status).toBe(200);
     expect(await riskOf(p.casey, id)).toMatchObject({ owner: "Owen Hart", status: "Open", review: "Draft" }); expect((await riskOf(p.casey, id)).pendingAcceptance).toBeUndefined();
-    expect(told(p.jordan, /was cancelled: the owner changed/)).toMatchObject([{ link: "/ws/risk" }]); expect(told(p.owen, /was cancelled: the owner changed/)).toHaveLength(1);
+    expect(told(p.jordan, /was cancelled: the owner changed/)).toMatchObject([{ link: `/ws/risk/${id}` }]); expect(told(p.owen, /was cancelled: the owner changed/)).toHaveLength(1);
     expect(log("risk.acceptance.pending_cancelled")).toHaveLength(1); expect(err(await decide(p.taylor, id))).toBe("No acceptance is waiting for a second approval.");
   });
   it("second line: with an Approved review required, an acceptance whose review is not Approved is not approved, only rejected", async () => {
@@ -308,9 +308,9 @@ describe("recording an acceptance", () => {
   it("tells the people who may decide it, not the others; when it expires, tells the person who recorded it", async () => {
     const p = await team(); duties(p.priya, "risk_committee");
     const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200); const re = /recorded an acceptance of risk/;
-    expect(told(p.casey, re)).toMatchObject([{ link: "/ws/risk" }]); expect(told(p.taylor, re)).toHaveLength(1); expect(told(p.priya, re)).toMatchObject([{ link: "/ws/work" }]);
+    expect(told(p.casey, re)).toMatchObject([{ link: `/ws/risk/${id}` }]); expect(told(p.taylor, re)).toHaveLength(1); expect(told(p.priya, re)).toMatchObject([{ link: "/ws/work" }]);
     for (const x of [p.jordan, p.owen, p.ana]) expect(told(x, re)).toEqual([]);
     clock += 73 * 3600_000; p.casey.cookie = await signIn(p.casey.email); expect((await riskOf(p.casey, id)).pendingAcceptance).toBeUndefined(); await riskOf(p.casey, id);
-    expect(told(p.jordan, /in time, so it did not take effect/)).toMatchObject([{ link: "/ws/risk" }]);
+    expect(told(p.jordan, /in time, so it did not take effect/)).toMatchObject([{ link: `/ws/risk/${id}` }]);
   });
 });

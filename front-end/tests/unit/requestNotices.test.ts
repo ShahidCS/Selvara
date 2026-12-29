@@ -92,7 +92,7 @@ describe("a second approval of an access request that ran out", () => {
     await waiting(); clock += 6 * HOUR; await jobs(); await jobs();
     expect(actions("access.request.expired")).toHaveLength(1);
     expect(texts(eve)).toEqual(["Access request AR-01 (Billing, Admin) expired: no second approver decided it in time. Make the request again if the access is still needed."]);
-    expect(texts(ada)).toHaveLength(1); expect(told(ada)[0].link).toBe("/ws/access"); expect(texts(ben)).toHaveLength(0);
+    expect(texts(ada)).toHaveLength(1); expect(told(ada)[0].link).toBe("/ws/access/requests"); expect(texts(ben)).toHaveLength(0);
   });
 });
 

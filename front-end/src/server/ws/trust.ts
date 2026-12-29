@@ -551,7 +551,7 @@ export function trustRoutes(h: WsHelpers) {
       }
       const names = grant.names.join(", ");
       await t.audit("trust.access.approved", `${q.id}: ${q.company} → ${names}, granted to the requester only, until ${isoDayOf(until)}`, "Policy");
-      await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}, until ${isoDayOf(until)}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`);
+      await t.notify(q.whoId, `Your request for ${q.resource} was approved: ${names}, until ${isoDayOf(until)}.${fresh ? " Accept the NDA on the Trust Center to open them." : ""}`, "/ws/trust");
       return { who: q.who, visitor: !q.whoId, resource: names, page: (await settings(t)).data.publicPage };
     });
     if (out === "blocked") return err(403, "Blocked domain: this request cannot be approved.");
@@ -572,7 +572,7 @@ export function trustRoutes(h: WsHelpers) {
     const note = txt(b.note, 300);
     q.status = "Denied"; q.by = me.name; q.byId = me.id; q.note = note; q.decidedAt = isoDayOf(t.now); await t.update("trust-request", rec.id, q, rec.version);
     await t.audit("trust.access.denied", `${q.id}: ${q.company} → ${q.resource}${note ? `; note: ${note}` : ""}`, "Policy");
-    await t.notify(q.whoId, `Your request for ${q.resource} was declined${note ? `: ${note}` : "."}`);
+    await t.notify(q.whoId, `Your request for ${q.resource} was declined${note ? `: ${note}` : "."}`, "/ws/trust");
     return { mailTo: q.whoId ? "" : q.who, page: (await settings(t)).data.publicPage, resource: q.resource, note };
   }
   /** Whether this viewer still held documents, or was still to be told that theirs ended. */

@@ -108,7 +108,7 @@ export function actionableFor(role: string): Actionable {
   for (const r of DATA.risks as any[]) if (r.status !== "Closed") (r.actions ?? []).forEach((a: any, n: number) => {
     if (!isSamePerson(a.owner, me) || a.done || a.cancelled) return;
     const own = opens("risk") ? undefined : `action:${r.id}:${n}`;
-    tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: own ? null : "/ws/risk", due: a.due || null, decision: false, ...(own ? { own } : {}) });
+    tasks.push({ id: `action:${r.id}:${n}`, kind: "action", title: String(a.text), detail: `Treatment action, ${r.id}`, path: own ? null : `/ws/risk/${r.id}`, due: a.due || null, decision: false, ...(own ? { own } : {}) });
     if (own) owned.actions.push({ riskId: r.id, n, text: String(a.text), due: String(a.due ?? ""), notes: notesOf(a.notes) });
   });
   // the reviews that are due on the risks the person owns, by the rating's cadence (lib/riskReview.ts); recorded from here when their role does not open Risk
@@ -124,9 +124,9 @@ export function actionableFor(role: string): Actionable {
   const base = role.replace(/\d+$/, "");
   if (opens("risk")) for (const r of DATA.risks as any[]) {
     if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role: base, review: r.review, isEditorOrSubmitter: isSamePerson(r.lastEditedBy, me) || isSamePerson(r.submittedBy, me), approve: true }))
-      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy || "a colleague"}`, path: "/ws/risk", due: null, decision: true, sev: "Medium" });
-    if (isSamePerson(r.owner, me) && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: "/ws/risk", due: null, decision: false, sev: "Medium" });
-    if (isSamePerson(r.owner, me) && r.acceptance?.until && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: "/ws/risk", due: r.acceptance.until, decision: false, sev: "High" });
+      tasks.push({ id: `risk-review:${r.id}`, kind: "risk-review", title: `Approve risk ${r.id} ${r.title}`, detail: `Risk review, submitted by ${r.submittedBy || "a colleague"}`, path: `/ws/risk/${r.id}`, due: null, decision: true, sev: "Medium" });
+    if (isSamePerson(r.owner, me) && r.review === "Changes requested") tasks.push({ id: `risk-update:${r.id}`, kind: "risk-followup", title: `Update risk ${r.id} ${r.title}`, detail: "Changes were requested", path: `/ws/risk/${r.id}`, due: null, decision: false, sev: "Medium" });
+    if (isSamePerson(r.owner, me) && r.acceptance?.until && r.acceptance.until < today) tasks.push({ id: `risk-accept:${r.id}`, kind: "risk-followup", title: `Review risk ${r.id}: acceptance expired`, detail: `Accepted until ${r.acceptance.until}`, path: `/ws/risk/${r.id}`, due: r.acceptance.until, decision: false, sev: "High" });
   }
   // BP-025, as the server: overdue vendor reassessments, for the company admins and whoever requested the vendor
   if (opens("vendors")) for (const v of DATA.vendors as any[]) {
@@ -143,7 +143,7 @@ export function actionableFor(role: string): Actionable {
   // access requests waiting for their first decision, each on its own (accessDecideBlock: an admin or owner, not the requester, not the beneficiary)
   if (opens("access")) for (const q of ACCESS_REQUESTS) {
     if (q.status !== "Pending" || (q.stage ?? "") !== "" || accessDecideBlock({ role: base, isRequester: isSamePerson(String(q.requester || q.user), me), isBeneficiary: isSamePerson(q.user, me), isFirstApprover: false })) continue;
-    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${String(q.requester || q.user)}`, path: "/ws/access", due: null, decision: true, sev: "Low" });
+    tasks.push({ id: `access:${q.id}`, kind: "access-request", title: `Decide access: ${q.user} → ${q.system}`, detail: `Access request ${q.id}, requested by ${String(q.requester || q.user)}`, path: "/ws/access/requests", due: null, decision: true, sev: "Low" });
   }
   tasks.push(...moreWork(base, me, opens));
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage

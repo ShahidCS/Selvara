@@ -42,7 +42,7 @@ import { reasonBlock } from "@/lib/rules";
 import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers, tellAbout } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers, tellAbout, tellAboutRecord } from "./common";
 import { settingOf } from "@/lib/governance";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { vendorSettingsOf } from "./vendorSettings";
@@ -462,7 +462,7 @@ export function vendorRoutes(h: WsHelpers) {
       questions: qs.map((x) => ({ q: x.text, required: true })), answers: qs.map(() => ""), status: "Sent", sentBy: t.actor.name, sentById: t.actor.id, at: day(t.now), preset, tier: v.tier, ...(added.length ? { custom: added.length } : {}) } satisfies VendorQuestionnaire);
     v.status = "In review"; await save(t, rec);
     await t.audit("vendor.questionnaire.sent", `${v.name} to ${contact!.name} (${id}): ${PRESET_LABEL[preset]}${customText(added.length)}, ${v.tier} tier`, "Vendor");
-    await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`);
+    await t.notify(contact!.id, `${t.actor.name} sent you the security questionnaire for ${v.name}.`, "/ws/questionnaires");
     return { name: v.name, id };
   }, { people: true, assess: true });
   /** Sends the vendor assessment to a contact's work email: they answer in the standalone vendor portal (server/vendorportal.ts). Needs email. */
@@ -527,7 +527,7 @@ export function vendorRoutes(h: WsHelpers) {
       }
       rec.data.status = "Reopened"; rec.data.note = note; await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
       await t.audit("vendor.questionnaire.reopened", `${rec.data.vendor} (${rec.id}): ${note.slice(0, 200)}${p ? `; questions ${p.clarify.join(", ")}` : ""}`, "Vendor");
-      if (!p) await t.notify(rec.data.contactId, `${c.actor.name} asked for clarification on the ${rec.data.vendor} questionnaire: ${note.slice(0, 120)}`);
+      if (!p) await t.notify(rec.data.contactId, `${c.actor.name} asked for clarification on the ${rec.data.vendor} questionnaire: ${note.slice(0, 120)}`, "/ws/questionnaires");
       return { q: rec.data, token };
     });
     const emailed = out.token ? (await mailPortal(d, r, c.actor, out.q, out.token, true)).sent : undefined;
@@ -585,7 +585,7 @@ export function vendorRoutes(h: WsHelpers) {
       const before = q.contactId; q.contact = next!.name; q.contactId = next!.id;
       await t.update("vendor-questionnaire", rec.id, q, rec.version);
       await t.audit("vendor.questionnaire.contact_changed", `${q.vendor} (${rec.id}): ${was} → ${next!.name}; the earlier contact no longer sees it`, "Vendor");
-      await t.notify(next!.id, `${c.actor.name} asked you to answer the security questionnaire for ${q.vendor}.`);
+      await t.notify(next!.id, `${c.actor.name} asked you to answer the security questionnaire for ${q.vendor}.`, "/ws/questionnaires");
       if (before && before !== next!.id) await t.notify(before, `${c.actor.name} gave the security questionnaire for ${q.vendor} to another contact.`);
       return { q, token: "" };
     });
@@ -611,7 +611,7 @@ export function vendorRoutes(h: WsHelpers) {
       const a = await t.request({ kind: VENDOR_MFA_RESET, title: `Reset the authenticator app of vendor contact ${email} (${vendors})`, subject: mfaId(email),
         payload: { email, contact: mfaId(email), vendors, reason }, needs: 1, approverRoles: ["admin", "owner"], forbid: [], ttlMs: MFA_RESET_TTL_H * 3600_000 });
       await t.audit("vendor.portal.mfa.reset_requested", `Vendor contact ${maskEmail(email)} (${vendors}); reason: ${reason}; request ${a.id}`, "Vendor");
-      for (const m of others) await t.notify(m.id, `${me.name} asked to reset a vendor contact's authenticator app (${vendors}). A different admin or owner approves it in Vendors.`);
+      for (const m of others) await t.notify(m.id, `${me.name} asked to reset a vendor contact's authenticator app (${vendors}). A different admin or owner approves it in Vendors.`, "/ws/vendors");
       return ok({ id: a.id });
     });
   });
@@ -649,7 +649,7 @@ export function vendorRoutes(h: WsHelpers) {
         q.status = "Submitted"; q.submittedAt = day(t.now);
       }
       if (send || changed.length) await t.update("vendor-questionnaire", rec.id, q, rec.version);
-      if (send) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await t.notify(q.sentById, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
+      if (send) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await tellAboutRecord(t, [q.sentById], "vendors", `/ws/vendors/${encodeURIComponent(q.vendorId)}`, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
       // GAP-056 (owner's decision): a draft save that changed answers is recorded with the question numbers only, never the answers
       else if (changed.length) await t.audit("vendor.questionnaire.draft_saved", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(changed)}`, "Vendor");
       if (conflicts.length) await t.audit("vendor.questionnaire.draft_conflict", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(conflicts.map((i) => `Q${i + 1}`))} changed since the page was opened; the saved answers were kept`, "Vendor");

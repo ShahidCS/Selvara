@@ -88,7 +88,7 @@ const sodReasonLocal = (r: any): string | null =>
   : isMe(r.user) ? "Segregation of duties: you cannot decide a request for your own access." : null;
 
 /** Whoever asked, by the server's rule (server/ws/access.ts): never the person deciding. */
-const tellAsker = (r: any, text: string) => tellDemo([requesterOf(r)], "access", "/ws/access", text);
+const tellAsker = (r: any, text: string) => tellDemo([requesterOf(r)], "access", "/ws/access/requests", text);
 const grantFor = (r: any) => {
   if (DATA.access.some((g) => isSamePerson(g.user, r.user) && g.system === r.system && g.level === r.level)) return;
   DATA.access.unshift({ user: r.user, system: r.system, level: r.level, status: "Active", granted: todayStamp() });
@@ -105,7 +105,7 @@ registerKind(KIND_ACCESS, {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
     r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status; if (a.status === "Rejected") r.decidedBy = getActor().name;
     wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a));
-    if (a.status === "Rejected") tellAsker(r, accessDecidedText(r, a.decidedReason ?? "")); else if (a.status === "Expired") tellDemo([requesterOf(r), r.firstApprover], "access", "/ws/access", accessExpiredText(r), true);
+    if (a.status === "Rejected") tellAsker(r, accessDecidedText(r, a.decidedReason ?? "")); else if (a.status === "Expired") tellDemo([requesterOf(r), r.firstApprover], "access", "/ws/access/requests", accessExpiredText(r), true);
   },
 });
 

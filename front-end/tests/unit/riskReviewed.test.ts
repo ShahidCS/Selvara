@@ -71,7 +71,7 @@ describe("a score change that ends an acceptance", () => {
   const ENDED = /^The acceptance of risk/;
   it("tells the owner and whoever recorded it, with the risk's page, and not the person who changed the score", async () => {
     const id = await accepted(); ok(await post(ana, `risks/${id}/scores`, { scores: { rl: 3, ri: 4 } }));
-    for (const w of [owen, jordan]) { const n = x.told(w.id, ENDED); expect(n).toHaveLength(1); expect(n[0].text).toMatch(/was withdrawn: residual rose to High \(12\).*The risk is open again/); expect(n[0].link).toBe("/ws/risk"); }
+    for (const w of [owen, jordan]) { const n = x.told(w.id, ENDED); expect(n).toHaveLength(1); expect(n[0].text).toMatch(/was withdrawn: residual rose to High \(12\).*The risk is open again/); expect(n[0].link).toBe(`/ws/risk/${id}`); }
     expect(x.told(ana.id, ENDED)).toHaveLength(0); expect((await read(id)).status).toBe("Open");
   });
   it("an owner whose role does not open the register is sent to My Work, and an owner who changed it is not told", async () => {
@@ -89,11 +89,11 @@ describe("a score change that ends an acceptance", () => {
 
 describe("the outcome of a request about a risk", () => {
   it("whoever submitted the risk, and its owner, are told it was approved, each once and never the person who decided", async () => {
-    const id = await approved(); for (const w of [ana, owen]) expect(x.told(w.id, /approved risk/).map((n) => [n.text, n.link])).toEqual([[`Casey Morgan approved risk ${id} Legacy VPN.`, "/ws/risk"]]); expect(x.told(casey.id, /approved risk/)).toHaveLength(0);
+    const id = await approved(); for (const w of [ana, owen]) expect(x.told(w.id, /approved risk/).map((n) => [n.text, n.link])).toEqual([[`Casey Morgan approved risk ${id} Legacy VPN.`, `/ws/risk/${id}`]]); expect(x.told(casey.id, /approved risk/)).toHaveLength(0);
   });
   it("changes asked for, with the reason and the page", async () => {
     const id = await risk(); ok(await post(ana, `risks/${id}/controls`, { controlId: "GOV-1" })); ok(await post(ana, `risks/${id}/submit`)); ok(await post(casey, `risks/${id}/request-changes`, { note: "Say who is exposed" }));
-    for (const w of [ana, owen]) expect(x.told(w.id, /asked for changes/)[0]).toMatchObject({ text: `Casey Morgan asked for changes to risk ${id}: Say who is exposed`, link: "/ws/risk" });
+    for (const w of [ana, owen]) expect(x.told(w.id, /asked for changes/)[0]).toMatchObject({ text: `Casey Morgan asked for changes to risk ${id}: Say who is exposed`, link: `/ws/risk/${id}` });
   });
   it("whoever imported a file is told it was rejected and why, or applied", async () => {
     const id = await risk(); const rows = [{ id, title: "Legacy VPN gateway", cat: "Technology", owner: "Owen Hart", l: 4, i: 4, rl: 2, ri: 2, treat: "Mitigate" }];

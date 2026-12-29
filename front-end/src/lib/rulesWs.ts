@@ -1026,6 +1026,8 @@ export const reportDomainAsked = (by: string, domain: string): string => `${by} 
 export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   const id = String(payload?.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if (kind === "access-request") return "/ws/access/requests"; // its list, where it is decided
+  if (mod === "risk" && kind !== "risk.import" && (payload?.riskId ?? subject)) return `/ws/risk/${String(payload?.riskId ?? subject)}`;
   if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }

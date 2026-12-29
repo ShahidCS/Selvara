@@ -203,7 +203,7 @@ export function approveRisk(id: string): Promise<Res> {
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     assertNotSelf("you edited or submitted this risk, so a different person must approve it", r.lastEditedBy, r.submittedBy);
     r.review = "Approved"; r.approvedBy = getActor().name; r.approvedAt = todayIso(); if (r.status === "In review") r.status = "Open"; riskLog(r, "Approved");
-    tellDemo([r.submittedBy, r.owner], "risk", "/ws/risk", `${getActor().name} approved risk ${r.id} ${String(r.title).slice(0, 80)}.`);
+    tellDemo([r.submittedBy, r.owner], "risk", `/ws/risk/${r.id}`, `${getActor().name} approved risk ${r.id} ${String(r.title).slice(0, 80)}.`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/approve`, {}));
 }
@@ -213,7 +213,7 @@ export function requestChanges(id: string, noteIn: string): Promise<Res> {
     const note = clampText(noteIn, 500); if (!note) return { ok: false, msg: "A note is required to request changes" };
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     r.review = "Changes requested"; riskLog(r, "Changes requested: " + note);
-    tellDemo([r.submittedBy, r.owner], "risk", "/ws/risk", `${getActor().name} asked for changes to risk ${r.id}: ${note.slice(0, 120)}`);
+    tellDemo([r.submittedBy, r.owner], "risk", `/ws/risk/${r.id}`, `${getActor().name} asked for changes to risk ${r.id}: ${note.slice(0, 120)}`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/request-changes`, { note: noteIn }));
 }
@@ -249,7 +249,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
       });
       r.pendingAcceptance = { by: BOARD, at: todayIso(), until, note: why, comp, recordedBy: me, recordedRole: rec.label, required: BOARD, score: sc, board: e, approvalId: ap.id };
       riskLog(r, "Board evidence " + e.ref + " recorded for acceptance; awaiting verification (" + ap.id + ")");
-      deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, "/ws/risk"));
+      deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, `/ws/risk/${r.id}`));
       wsLog("risk.board-evidence.recorded", r.id + " — Board ref " + e.ref + " (" + e.date + ", " + e.body + "), approval " + ap.id, "Risk");
       return { ok: true, pending: true, approvalId: ap.id, awaiting: "board" };
     }
@@ -294,11 +294,11 @@ export function decideBoardEvidence(id: string, decision: "approve" | "reject", 
     if (decision === "approve") {
       const ap = approveReq(p.approvalId, reason);           // engine: second person, approver role, not the requester or a forbidden person
       wsLog("risk.board-evidence.verified", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
-      if (ap.status === "Approved") { finalizeBoardAcceptance(r); if (r.status === "Accepted") tellDemo([p.recordedBy], "risk", "/ws/risk", `${getActor().name} verified the Board evidence ${p.board.ref} for risk ${r.id}. The risk is accepted.`); }
+      if (ap.status === "Approved") { finalizeBoardAcceptance(r); if (r.status === "Accepted") tellDemo([p.recordedBy], "risk", `/ws/risk/${r.id}`, `${getActor().name} verified the Board evidence ${p.board.ref} for risk ${r.id}. The risk is accepted.`); }
     } else {
       rejectReq(p.approvalId, reason);
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " rejected: " + reason);
-      tellDemo([p.recordedBy], "risk", "/ws/risk", `${getActor().name} rejected the Board evidence ${p.board.ref} for risk ${r.id}: ${reason.slice(0, 120)}`);
+      tellDemo([p.recordedBy], "risk", `/ws/risk/${r.id}`, `${getActor().name} rejected the Board evidence ${p.board.ref} for risk ${r.id}: ${reason.slice(0, 120)}`);
       wsLog("risk.board-evidence.rejected", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
     return { ok: true };
@@ -337,7 +337,7 @@ export function syncBoardEvidence(): void {
     if (!ap) return;
     if (ap.status === "Approved") finalizeBoardAcceptance(r);
     else if (ap.status !== "Pending") {
-      if (ap.status === "Expired") notifyDemo(String(p.recordedBy), `Nobody decided the acceptance you recorded for risk ${r.id} ${String(r.title).slice(0, 80)} in time, so it did not take effect. Record it again if the risk is still to be accepted.`, "/ws/risk");
+      if (ap.status === "Expired") notifyDemo(String(p.recordedBy), `Nobody decided the acceptance you recorded for risk ${r.id} ${String(r.title).slice(0, 80)} in time, so it did not take effect. Record it again if the risk is still to be accepted.`, `/ws/risk/${r.id}`);
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " " + ap.status.toLowerCase() + "; acceptance not effective");
       wsLog("risk.board-evidence." + ap.status.toLowerCase(), r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
@@ -350,7 +350,7 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
     const acc = r.acceptance; const then = reason.trim() ? "reopened: " + clampText(reason, 300) : "reopened by " + getActor().name;
     if (r.status === "Expired") { retireExpired(r, then); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
-    if (acc) tellDemo([r.owner, acc.recordedBy], "risk", "/ws/risk", acceptanceEndedText(r, then));
+    if (acc) tellDemo([r.owner, acc.recordedBy], "risk", `/ws/risk/${r.id}`, acceptanceEndedText(r, then));
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
 }

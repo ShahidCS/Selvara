@@ -20,7 +20,7 @@ import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLev
 import { noSecondApprover, ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
 import type { Deps } from "../types";
-import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers, tellAboutRecord } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
 import { moveWork, ownedBy } from "./offboardWork";
@@ -174,7 +174,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   const rest = left && offboardLeftTotal(left) ? left : null;
   const more = `${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
   await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}; ${more}${work.text ? `; ${work.text}` : ""}${rest ? `; not finished, left for the next run (at most ${OFFBOARD_RUN_MAX} items a run): ${offboardLeftText(rest)}` : ""}${note}`, "Access");
-  if (risks + actions + issues + ai && to.id !== t.actor.id) await t.notify(to.id, `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
+  if (risks + actions + issues + ai) await tellAboutRecord(t, [to.id], "work", "/ws/work", `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
   return { revoked, left: rest, files: work.files };
 }
 /** Files uploaded for evidence requests and never submitted, removed once the offboarding has committed. */
@@ -243,7 +243,7 @@ export function peopleRoutes(h: WsHelpers) {
     return { email: x.email, company: vendor ? vendor.data.name : x.company, vendorId: vendor?.id, sponsorId: sponsor.userId, sponsor: sponsor.person, endDate: x.endDate };
   };
   const detailText = (x: { company: string; sponsor: string; endDate: string }) => `${x.company}; sponsor ${x.sponsor}; until ${x.endDate}`;
-  const tellSponsor = async (t: WsTx, name: string, x: { sponsorId: string; endDate: string }) => { if (x.sponsorId !== t.actor.id) await t.notify(x.sponsorId, `You are the sponsor of the contractor ${name}, until ${x.endDate}. You are reminded ${CONTRACTOR_NOTICE_DAYS} days before and on the day.`); };
+  const tellSponsor = async (t: WsTx, name: string, x: { sponsorId: string; endDate: string }) => { await tellAboutRecord(t, [x.sponsorId], "people", "/ws/people", `You are the sponsor of the contractor ${name}, until ${x.endDate}. You are reminded ${CONTRACTOR_NOTICE_DAYS} days before and on the day.`); };
   /** Completes or changes a contractor's details (one added before BP-017 has none; an engagement that is extended gets a new end date). */
   const contractorDetails = wsRoute(h, "people", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "changing a contractor's details", "admin", "owner"));
@@ -292,7 +292,7 @@ export function peopleRoutes(h: WsHelpers) {
       const a = await t.request({ kind: "mfa-reset-member", title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
         payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, approver: named!.name, approverId: named!.id, checks: f.checks } });
       await t.audit("person.mfa.reset.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
-      await t.notify(named!.id, `${me.name} asked you to approve an MFA reset for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`);
+      await t.notify(named!.id, `${me.name} asked you to approve an MFA reset for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`, "/ws/people");
       return ok({ id: a.id, needs });
     });
   });
@@ -318,7 +318,7 @@ export function peopleRoutes(h: WsHelpers) {
       const a = await t.request({ kind: RECOVERY_MEMBER, title: `Password recovery for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
         payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, approver: named!.name, approverId: named!.id, checks: f.checks } });
       await t.audit("person.password.recovery.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
-      await t.notify(named!.id, `${me.name} asked you to approve a password recovery for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`);
+      await t.notify(named!.id, `${me.name} asked you to approve a password recovery for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`, "/ws/people");
       return ok({ id: a.id, needs });
     });
     if (res.status === 200) await endRecoveryLink(d, pid); // a newer request ends an earlier link

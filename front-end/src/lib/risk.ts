@@ -126,7 +126,7 @@ export function riskRevalidateAcceptance(r: any, tell = true): string | null {
   delete r.acceptance; r.status = "Open"; r.treat = "Mitigate";
   riskLog(r, "Acceptance invalidated: " + why);
   wsLog("risk.acceptance.invalidated", r.id + ": " + why + (acc.board ? " (Board ref " + acc.board.ref + ")" : ""), "Risk");
-  if (tell) tellDemo([r.owner, acc.recordedBy], "risk", "/ws/risk", acceptanceEndedText(r, why));
+  if (tell) tellDemo([r.owner, acc.recordedBy], "risk", `/ws/risk/${r.id}`, acceptanceEndedText(r, why));
   return why;
 }
 /** Drop an acceptance that is waiting for a decision (risk closed or reopened) and withdraw its approval request. */

@@ -48,7 +48,7 @@ import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
 import { acknowledgesPolicies, sweepPolicies, type Policy } from "./ws/policies";
 import { PEOPLE_KINDS, sweepPeople } from "./ws/people";
-import { EXPIRED_TOLD_MS, recordPath, requestLink, sweepApprovals } from "./ws/common";
+import { EXPIRED_TOLD_MS, recordPath, requestLink, sweepApprovals, tellAboutRecord } from "./ws/common";
 import { sweepAccess } from "./ws/access";
 import { delegationMail, sweepDelegations, type Delegation } from "./ws/delegation";
 import { remindersFor, tellApproverGone, type Deciders } from "./ws/namedApprover";
@@ -171,13 +171,13 @@ async function ackReminders(t: WsTx, c: JobCtx): Promise<number> {
       const done = await ackersOf(t, p.id, v.ver, await contentHash(v)); // of this content, as every other count
       const late = ackers.filter((m) => !done.has(m.id)); const from = n;
       for (const m of take(await unstamped(t, late, (x) => `ack.${p.id}.${v.ver}.${x.id}`))) {
-        await stamp(t, `ack.${p.id}.${v.ver}.${m.id}`); await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`);
+        await stamp(t, `ack.${p.id}.${v.ver}.${m.id}`); await t.notify(m.id, `Reminder: read and acknowledge policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}).`, recordPath(m.role, "policies", `/ws/policies/${p.id}`));
       }
       // gap G4 (0044): twice as long after publication, still not acknowledged: the member's manager is told, once (no manager: nobody more)
       if (t.now - at >= 2 * ACK_REMIND_DAYS * DAY) {
         const managed = late.flatMap((m) => { const boss = managerOf(facts, m.id); return boss ? [{ m, boss }] : []; });
         for (const { m, boss } of take(await unstamped(t, managed, (x) => `ack-escalated.${p.id}.${v.ver}.${x.m.id}`))) {
-          await stamp(t, `ack-escalated.${p.id}.${v.ver}.${m.id}`); await t.notify(boss, `${m.name} has not acknowledged policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}), published ${2 * ACK_REMIND_DAYS} or more days ago. You are their manager in Selvara.`);
+          await stamp(t, `ack-escalated.${p.id}.${v.ver}.${m.id}`); await tellAboutRecord(t, [boss], "policies", `/ws/policies/${p.id}`, `${m.name} has not acknowledged policy ${p.id} ${p.name.slice(0, 80)} (version ${v.ver}), published ${2 * ACK_REMIND_DAYS} or more days ago. You are their manager in Selvara.`);
           await t.audit("policy.acknowledgement.escalated", `${p.id} v${v.ver}: ${m.name}'s manager told`, "Policy", true);
         }
       }

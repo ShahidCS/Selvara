@@ -43,7 +43,7 @@ describe("the demonstration's notices about risks and requests", () => {
     const acc = { by: "Jordan Avery, Company Admin", at: "2026-01-01", until: "2099-01-01", note: "x", comp: "", recordedBy: "Jordan Avery", score: 3 };
     const a = risk({ status: "Accepted", treat: "Accept", acceptance: acc }), b = risk({ status: "Accepted", treat: "Accept", acceptance: acc }); as("analyst");
     await saveScores(a.id, { rl: 3, ri: 4 }); await reopenRisk(b.id, "The migration is delayed");
-    for (const r of [a, b]) for (const w of ["Owen Hart", "Jordan Avery"]) expect(told(w, new RegExp(`acceptance of risk ${r.id} `))).toMatchObject([{ path: "/ws/risk" }]); expect(told("Sam Lee", /acceptance of risk/)).toHaveLength(0);
+    for (const r of [a, b]) for (const w of ["Owen Hart", "Jordan Avery"]) expect(told(w, new RegExp(`acceptance of risk ${r.id} `))).toMatchObject([{ path: `/ws/risk/${r.id}` }]); expect(told("Sam Lee", /acceptance of risk/)).toHaveLength(0);
   });
   it("a review's outcome: whoever submitted it and the owner", async () => {
     const a = risk({ review: "Submitted", status: "In review" }), b = risk({ review: "Submitted", status: "In review" }); await approveRisk(a.id); await requestChanges(b.id, "Say who is exposed");

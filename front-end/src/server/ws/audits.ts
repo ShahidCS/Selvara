@@ -57,7 +57,7 @@ import { engagementReport, reportLines } from "@/lib/engagementReport";
 import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { approvalsView, err, invalid, membersOf, modAllowed, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, modAllowed, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers, tellAboutRecord } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { controlsReleased, controlsUsed } from "./assurance";
@@ -136,15 +136,17 @@ export async function flagGovernanceChange(d: Deps, tenantId: string, text: stri
       await t.update("audit", a.id, next, rec.version); n++;
       await t.audit("audit.governance.flagged", `${a.id} ${a.name}: governance changed during the period it covers (${text.slice(0, 200)})`, "Audit");
       if (live(a, today, t.now)) for (const id of [a.access.auditorId, ...teamOf(a).map((m) => m.auditorId)].filter((x): x is string => !!x))
-        await t.notify(id, `${a.name}: the company changed a governance setting during the period your engagement covers. See the engagement's Governance changes.`);
+        await t.notify(id, `${a.name}: the company changed a governance setting during the period your engagement covers. See the engagement's Governance changes.`, auditPath(a));
     }
     return n;
   });
 }
 const manageBlock = manageAuditBlock;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
+/** An engagement's page: its auditors open it while their access is live. */
+const auditPath = (a: Pick<Audit, "id">) => `/ws/audits/${a.id}`;
 /** Tells one external auditor about the engagement, only while their own access to it is live. */
-const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text); };
+const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text, auditPath(a)); };
 const isOpenFinding = (f: Finding) => f.status !== "Closed" && f.status !== "Draft" && f.status !== "Rejected";
 /** Access is live until its end: a UTC instant when known (EDGE-16), else the end of the date in UTC. */
 export const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
@@ -407,7 +409,7 @@ export function auditRoutes(h: WsHelpers) {
     a.period = `Access ${today} to ${until}`; await save(t, rec);
     await t.audit("audit.auditor.access.granted", `${a.id} ${a.name} → ${m!.name} until ${until}${workSaid}`, "Audit");
     await logShareEnded(t, a, log, "auditor access was granted anew");
-    await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`);
+    await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`, auditPath(a));
     return { auditor: m!.name, until };
   }, { members: true });
   /** Owner decision 2026-12-06 (item 8): management assigns another member with the Auditor role to the engagement, inside its live access
@@ -420,7 +422,7 @@ export function auditRoutes(h: WsHelpers) {
     // an earlier, ended assignment of the same person is replaced (its history is in the log)
     a.access.team = [...(a.access.team ?? []).filter((x) => x.auditorId !== m!.id), { auditorId: m!.id, auditor: m!.name, at: stamp(t.now), by: t.actor.name }]; await save(t, rec);
     await t.audit("audit.auditor.assigned", `${a.id} ${a.name}: ${m!.name} assigned by ${t.actor.name}, lead ${a.access.auditor}, access until ${a.access.until}`, "Audit");
-    await t.notify(m!.id, `${t.actor.name} assigned you to ${a.name} until ${a.access.until}. ${a.access.auditor} leads the engagement.`);
+    await t.notify(m!.id, `${t.actor.name} assigned you to ${a.name} until ${a.access.until}. ${a.access.auditor} leads the engagement.`, auditPath(a));
     return { auditor: m!.name, until: a.access.until };
   }, { members: true });
   /** Management removes one assigned auditor (not the lead: revoking access ends everyone's) with a reason of at least 10 characters. Only
@@ -436,7 +438,7 @@ export function auditRoutes(h: WsHelpers) {
     return {};
   });
   /** Tells every auditor assigned to the engagement (the lead and the others), while its access is live. */
-  const tellAssigned = async (t: WsTx, a: Audit, text: string) => { if (live(a, isoDayOf(t.now), t.now)) for (const id of assignedIds(a)) await t.notify(id, text); };
+  const tellAssigned = async (t: WsTx, a: Audit, text: string) => { if (live(a, isoDayOf(t.now), t.now)) for (const id of assignedIds(a)) await t.notify(id, text, auditPath(a)); };
   /** Management adds (on) or removes one control, evidence item or policy from what the engagement's auditor may see. */
   const share = manage(async (_d, t, rec, b) => {
     const a = rec.data; const kind = str(b.kind, 20) as ShareKind; const id = str(b.id, 40); const on = b.on !== false;
@@ -593,7 +595,7 @@ export function auditRoutes(h: WsHelpers) {
     const id = `IR-${await t.next("audit-ir", 0)}`;
     a.irs.push({ id, item, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), status: "Open", response: "" }); await save(t, rec);
     await t.audit("audit.ir.raised", `${a.id} ${id} by ${t.actor.name}`, "Audit");
-    for (const m of [a.createdById]) if (m) await t.notify(m, `${t.actor.name} raised an information request on ${a.name}: ${item.slice(0, 120)}`);
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} raised an information request on ${a.name}: ${item.slice(0, 120)}`);
     return { id };
   });
   /** Phase 4e: management sets the engagement type and the period it covers; fixed once the populations are frozen. */
@@ -619,7 +621,8 @@ export function auditRoutes(h: WsHelpers) {
     const held = a.access.earlier; if (held?.verdicts.includes(eid)) held.redone = [...new Set([...(held.redone ?? []), eid])]; // the engagement's auditors see this one
     await save(t, rec);
     await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
-    for (const id of new Set([a.createdById, ev!.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
+    const said = `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`;
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), said); if (ev!.byId !== a.createdById) await tellAboutRecord(t, [ev!.byId], "evidence", `/ws/evidence/${eid}`, said);
     return { verdict: v };
   });
   /** Phase 4e (gaps M2, M3), owner decision 2026-12-29: a control test on a control shared with the engagement, during fieldwork or reporting,
@@ -650,7 +653,7 @@ export function auditRoutes(h: WsHelpers) {
     if (str(b.seed, 40) !== x.seed) throw new WsRefused(SAMPLE_CHANGED, 409);
     Object.assign(x, { result: b.result, note, resultBy: t.actor.name, resultAt: isoDayOf(t.now) }); await save(t, rec);
     await t.audit("audit.test.recorded", `${a.id} ${x.id} ${x.ctrl}: ${x.result}, sample ${x.sample} of ${x.population} (seed ${x.seed}) by ${t.actor.name}`, "Audit");
-    if (x.result === "Exception" && a.createdById) await t.notify(a.createdById, `${t.actor.name} noted an exception testing ${x.ctrl} for ${a.name}: ${note.slice(0, 120)}`);
+    if (x.result === "Exception") await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} noted an exception testing ${x.ctrl} for ${a.name}: ${note.slice(0, 120)}`);
     return { id: x.id, result: x.result };
   });
   /** A stored sample is drawn again only with a reason (the population or the size may be corrected with it). The audit log keeps the reason
@@ -669,7 +672,7 @@ export function auditRoutes(h: WsHelpers) {
     const id = `F-${await t.next("audit-finding", 0)}`;
     a.findings.push({ id, title, sev, status: "Draft", rec: txt(b.rec, 500), issue: "", draftedBy: t.actor.name, draftedById: t.actor.id }); await save(t, rec);
     await t.audit("audit.finding.drafted", `${a.id} ${id} (${sev}) by ${t.actor.name}`, "Audit");
-    if (a.createdById) await t.notify(a.createdById, `${t.actor.name} drafted a finding on ${a.name} for your decision.`);
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} drafted a finding on ${a.name} for your decision.`);
     return { id };
   });
   /** The engagement report (draft), for management and the engagement's lead auditor while access is live (owner decision 2026-12-06: the

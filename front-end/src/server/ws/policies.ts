@@ -52,7 +52,7 @@ import {
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 import type { Deps } from "../types";
-import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, tellAboutRecord } from "./common";
+import { approversFor, approvalsView, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, tellAboutRecord, recordPath } from "./common";
 import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { actsAs, delegationsOf, sweepDelegations } from "./delegation";
@@ -416,7 +416,7 @@ export function policyRoutes(h: WsHelpers) {
         await openReview(t, p, w!);
         await save(t, rec);
         await t.audit(what === "submit" ? "policy.submitted" : "policy.approver.named", what === "submit" ? `${p.id} v${w!.ver} → approver ${named!.name}` : `${p.id} v${w!.ver} → ${named!.name}`, "Policy");
-        await t.notify(named!.id, `${me.name} asked you to approve policy ${p.id} ${w!.name} v${w!.ver}.`);
+        await tellAboutRecord(t, [named!.id], "policies", `/ws/policies/${p.id}`, `${me.name} asked you to approve policy ${p.id} ${w!.name} v${w!.ver}.`);
         return ok({ ver: w!.ver });
       }
       /* GAP-020: an Approved version waits for its named approver to publish it. If that person left, lost the admin or owner role or cannot
@@ -618,7 +618,7 @@ export function policyRoutes(h: WsHelpers) {
         if (w && w.status === "In review" && w.approverId === named!.id) invalid("The successor is the named approver of the pending version. Return it to draft first.");
         const prev = p.owner; const back = await policyOwnerChanged(t, p, named!, reason); // an approved version naming the successor returns to draft
         await save(t, rec); await t.audit("policy.owner.reassigned", `${p.id}: ${prev} → ${named!.name}: ${reason}${back ? `; v${w!.ver} returned to draft (${named!.name} was its approver)` : ""}`, "Policy");
-        await t.notify(named!.id, `You are now the owner of policy ${p.id} ${p.name}.`);
+        await tellAboutRecord(t, [named!.id], "policies", `/ws/policies/${p.id}`, `You are now the owner of policy ${p.id} ${p.name}.`);
         return ok(true);
       }
       if (what === "controls") {
@@ -636,7 +636,7 @@ export function policyRoutes(h: WsHelpers) {
         // this content (an acknowledgement names the content hash it was given for)
         const acked = await ackersOf(t, p.id, l!.ver, await contentHash(l!));
         const out = everyone.filter((m) => acknowledgesPolicies(m.role) && !acked.has(m.id)); // GAP-018: never people who cannot acknowledge
-        for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`);
+        for (const m of out) await t.notify(m.id, `Please read and acknowledge policy ${p.id} ${p.name} v${l!.ver}.`, recordPath(m.role, "policies", `/ws/policies/${p.id}`));
         p.lastRemindedAt = t.now; await save(t, rec);
         await t.audit("policy.acceptance.reminded", `${p.id} v${l!.ver}, ${out.length} outstanding`, "Policy");
         return ok(out.length);

@@ -19,7 +19,7 @@ const listed = (role: string, id: string) => actionableFor(role).tasks.find((t) 
 
 describe("demo My Work lists the four-eyes requests the person may decide, as the server does", () => {
   it.each([
-    ["risk.board-evidence", "R-001", "/ws/risk"], ["risk.import", "import", "/ws/risk"], ["evidence.delete", "EV-01", "/ws/evidence/EV-01"],
+    ["risk.board-evidence", "R-001", "/ws/risk/R-001"], ["risk.import", "import", "/ws/risk"], ["evidence.delete", "EV-01", "/ws/evidence/EV-01"],
     ["control.exception", "C-01", "/ws/controls/C-01"], ["policy.emergency", "POL-01", "/ws/policies/POL-01"], ["offboard", "A. Rivera", "/ws/people"],
   ])("%s is a decision for a Company Admin, opening %s", (kind, subject, path) => {
     const a = ask(kind, { subject });
@@ -43,7 +43,7 @@ describe("demo My Work lists the four-eyes requests the person may decide, as th
   it("the access second approval is never its first approver's", () => {
     const a = ask("access-request", { subject: "B. Okafor", payload: { firstApprover: "Owen Hart" } });
     as("owner"); expect(listed("owner", a.id)).toBeUndefined();
-    as("admin"); const t = listed("admin", a.id); expect(t?.kind).toBe("access-request"); expect(t?.path).toBe("/ws/access");
+    as("admin"); const t = listed("admin", a.id); expect(t?.kind).toBe("access-request"); expect(t?.path).toBe("/ws/access/requests");
   });
   it("a decided, withdrawn or expired request is not listed", () => {
     const a = ask("risk.import"); a.status = "Rejected";

@@ -57,6 +57,7 @@ import { acceptUpload, outsideFilesAccepted, uploadLimitMb, type ScanRecord } fr
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import type { VendorQuestionnaire } from "./ws/vendors";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./ws/store";
+import { tellAboutRecord } from "./ws/common";
 import { checkCode, codeAsked, dropVisitor, endVisitor, sendCode, upgradeVisitor, visitorOf, workEmailBlock, type WrongCode } from "./visitor";
 import { seal, sha256Hex, unseal, same, randomId } from "./crypto";
 import { logSecurityEvent } from "./errors";
@@ -490,7 +491,7 @@ const submit = signedIn(async (d, r, v) => {
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal${bare.length ? `; evidence not attached for ${idList(bare)} (files could not be accepted)` : ""}`, "Vendor");
     if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.join(", ")}, at submission`, "Vendor");
-    await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).${bare.length ? ` ${bare.length} answer${bare.length === 1 ? " says" : "s say"} Yes without the evidence attached, because files could not be accepted.` : ""}`);
+    await tellAboutRecord(t, [rec.data.sentById], "vendors", `/ws/vendors/${encodeURIComponent(rec.data.vendorId)}`, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).${bare.length ? ` ${bare.length} answer${bare.length === 1 ? " says" : "s say"} Yes without the evidence attached, because files could not be accepted.` : ""}`);
     return view(rec, p, v);
   });
   return out ? ok(out) : gone(d, r);
@@ -515,7 +516,7 @@ const addCollaborator = signedIn(async (d, r, v) => {
     p.collaborators = [...list, { email, tokenHash: h(token), addedAt: t.now, fails: 0 }];
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.collaborator_added", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} added by ${maskEmail(v.email)}`, "Vendor");
-    await t.notify(rec.data.sentById, `${rec.data.vendor}: the contact added a colleague (${maskEmail(email)}) to help answer the security questionnaire.`);
+    await tellAboutRecord(t, [rec.data.sentById], "vendors", `/ws/vendors/${encodeURIComponent(rec.data.vendorId)}`, `${rec.data.vendor}: the contact added a colleague (${maskEmail(email)}) to help answer the security questionnaire.`);
     return { q: rec.data, view: view(rec, p, v) };
   });
   if (!out) return gone(d, r);

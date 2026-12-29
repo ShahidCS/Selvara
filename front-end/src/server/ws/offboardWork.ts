@@ -13,6 +13,7 @@ import { pendingOf } from "./foureyes";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import type { Contractor } from "./people";
 import { isoUtc, type WsTx } from "./store";
+import { tellAboutRecord } from "./common";
 
 type Who = { id: string; name: string };
 const OPEN_RISK = { not: "Closed" } as const;
@@ -47,7 +48,7 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
     const a = x.data; if (ropaOwner(a) !== p.id) continue; if (!take()) break;
     const fields = a.draft?.fields ?? a.current; if (!fields) continue;
     const w = waiting.find((r) => r.subject === a.id); // it approves the draft naming the person who leaves: it cannot apply any more
-    if (w) { await t.setApproval(w.id, "Rejected", "Offboarding"); await t.audit("ropa.version.rejected", `${a.id} (${w.id}): ${p.name}, its owner in the draft, was offboarded; submit the draft again`, "RoPA"); await t.notify(w.requestedBy, `The RoPA version you submitted for ${a.id} was closed: ${p.name}, its owner, was offboarded. The draft now names ${to.name}. Submit it again.`); }
+    if (w) { await t.setApproval(w.id, "Rejected", "Offboarding"); await t.audit("ropa.version.rejected", `${a.id} (${w.id}): ${p.name}, its owner in the draft, was offboarded; submit the draft again`, "RoPA"); await tellAboutRecord(t, [w.requestedBy], "auditlog", "/ws/auditlog", `The RoPA version you submitted for ${a.id} was closed: ${p.name}, its owner, was offboarded. The draft now names ${to.name}. Submit it again.`); }
     const add = (list: string[], v: string) => (v ? [...new Set([...list, v])] : list);
     a.draft = { fields, ownerId: to.id, owner: to.name, editorIds: add(a.draft?.editorIds ?? [], t.actor.id), editors: add(a.draft?.editors ?? [], by), savedAt: t.now };
     await t.update(ROPA_KIND, x.id, a, x.version); ropa++;
@@ -92,7 +93,7 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
   const moved = ropa + asked + items + reviews + unnamed + sponsored;
   const text = [[ropa, "RoPA activity owner change(s) drafted for approval"], [asked, "evidence request(s) reassigned"], [kept, "evidence request(s) left to their requester"], [items, "audit request item(s) transferred"],
     [reviews, "evidence review(s) transferred"], [unnamed, "evidence review(s) without a named reviewer now"], [sponsored, "contractor(s) with a new sponsor"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");
-  if (moved && to.id && to.id !== t.actor.id) await t.notify(to.id, `${p.name} was offboarded. Also moved to you or waiting for a decision: ${text}.`);
+  if (moved && to.id && to.id !== t.actor.id) await tellAboutRecord(t, [to.id], "work", "/ws/work", `${p.name} was offboarded. Also moved to you or waiting for a decision: ${text}.`);
   else if (unnamed && t.actor.id) await t.notify(t.actor.id, `${p.name} was offboarded. ${unnamed} evidence review(s) need a new reviewer: ${to.name} may not review them.`, "/ws/evidence");
   return { text, moved, files };
 }

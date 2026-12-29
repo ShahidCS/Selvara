@@ -42,7 +42,7 @@ describe("the outcome reaches whoever asked, in the demonstration", () => {
   it("an access request, at both stages", async () => {
     as("employee"); const a = (await createRequest({ system: "reporting tool", level: "Read", user: "", reason: "Month-end close" })).id, b = (await createRequest({ system: "ledger", level: "Admin", user: "", reason: "Month-end close" })).id;
     as("owner"); await decideRequest(a, "Denied", WHY); await decideRequest(b, "Approved", "Needed for the close"); as("admin2"); await decideRequest(b, "Denied", "Their role does not need it");
-    expect(ACCESS_REQUESTS.find((r) => r.id === b)).toMatchObject({ status: "Denied" }); for (const id of [a, b]) expect(told("Priya Nair", new RegExp(`request ${id} .*was denied`))).toMatchObject([{ path: "/ws/access" }]);
+    expect(ACCESS_REQUESTS.find((r) => r.id === b)).toMatchObject({ status: "Denied" }); for (const id of [a, b]) expect(told("Priya Nair", new RegExp(`request ${id} .*was denied`))).toMatchObject([{ path: "/ws/access/requests" }]);
     expect(told("Owen Hart", /Casey Morgan rejected "Second approval/)).toHaveLength(1);
   });
   it("a vendor waiver, and a vendor blocked while its approval waited", async () => {

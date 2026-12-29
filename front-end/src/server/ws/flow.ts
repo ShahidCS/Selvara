@@ -95,7 +95,7 @@ export function flowRoutes(h: WsHelpers) {
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, behalf); await closed("rejected", reason, behalf);
         const q = a.kind === "access-request" ? (await t.get<AccessRequest>("access-request", String(a.payload.reqId)))?.data : undefined;
-        if (q) await tellAboutRecord(t, [q.requesterId], "access", "/ws/access", accessDecidedText(q, reason));
+        if (q) await tellAboutRecord(t, [q.requesterId], "access", "/ws/access/requests", accessDecidedText(q, reason));
         if (a.requestedBy !== q?.requesterId) await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "rejected", reason));
         return ok({ status: "Rejected" });
       }
@@ -109,7 +109,7 @@ export function flowRoutes(h: WsHelpers) {
         rq.data.status = "Approved"; rq.data.decidedBy = `${me.name}, ${a.payload.firstApprover}`; rq.data.decisionReason = reason; await t.update("access-request", rq.id, rq.data, rq.version);
         await grantFor(t, rq.data, `request ${rq.id}`);
         await t.audit("access.request.approved", `${rq.data.user} → ${rq.data.system}; two approvers: ${me.name}, ${a.payload.firstApprover}`, "Access");
-        await tellAboutRecord(t, [rq.data.requesterId], "access", "/ws/access", accessDecidedText(rq.data));
+        await tellAboutRecord(t, [rq.data.requesterId], "access", "/ws/access/requests", accessDecidedText(rq.data));
         if (a.requestedBy !== rq.data.requesterId) await tellAbout(t, a.requestedBy, a, requestDecidedText(me.name, a.title, "approved"));
       } else if (a.kind === "mfa-reset-member") {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);

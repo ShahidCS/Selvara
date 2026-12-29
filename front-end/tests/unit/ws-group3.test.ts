@@ -417,7 +417,7 @@ describe("my work and overview", () => {
     const cid = await control(jordan.cookie);
     await call("POST", "ws/risks/RK-01/controls", { controlId: cid }, ana.cookie); await call("POST", "ws/risks/RK-01/submit", {}, ana.cookie);
     const wj = body<{ tasks: { title: string; path: string; decision: boolean }[] }>(await call("GET", "ws/data/actionable", {}, casey.cookie));
-    expect(wj.tasks.some((r) => /Approve risk RK-01/.test(r.title) && r.path === "/ws/risk" && r.decision)).toBe(true);
+    expect(wj.tasks.some((r) => /Approve risk RK-01/.test(r.title) && r.path === "/ws/risk/RK-01" && r.decision)).toBe(true);
     // the employee sees figures, never titles or owners
     const o = body<{ risks: { title: string; owner: string }[]; issues: { title: string; due: string }[]; controls: { title: string }[] }>(await call("GET", "ws/data/overview", {}, priya.cookie));
     expect(o.risks).toHaveLength(1); expect(o.risks[0]).toMatchObject({ title: "", owner: "" });

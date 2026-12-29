@@ -364,7 +364,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const next: SsoConnection = { ...cur, status: "Active", activatedBy: c.actor.name, activatedAt: t.now, updatedBy: c.actor.name, updatedAt: t.now };
       await t.update("sso-connection", KEY, next, rec!.version);
       await t.audit("sso.connection.activated", `Single sign-on turned on (${PROTOCOL[cur.protocol]}, ${idpOf(cur)}; last test passed ${day(cur.test.at)} by ${cur.test.by})`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`, "/ws/team/sso");
       return next;
     });
     const warn = await breakGlassAfterSave(d, { ...c.actor, ip: r.ip }); // the break-glass list, and a plan that returned while the connection was off
@@ -381,7 +381,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const next: SsoConnection = { ...cur, status: "Disabled", disabledBy: c.actor.name, disabledAt: t.now, updatedBy: c.actor.name, updatedAt: t.now };
       await t.update("sso-connection", KEY, next, rec!.version);
       await t.audit("sso.connection.disabled", `Single sign-on turned off; reason: ${reason}`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} turned off single sign-on for your company. Sessions that came through it ended; people sign in with their Selvara password.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} turned off single sign-on for your company. Sessions that came through it ended; people sign in with their Selvara password.`, "/ws/team/sso");
       return next;
     });
     if (out.protocol === "oidc") forgetConfig(clientOf(d, out));
@@ -408,7 +408,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       await t.update("sso-connection", KEY, next, rec!.version);
       const names = list.map((x) => x.name).join(" and ") || "nobody";
       await t.audit("sso.breakglass.changed", `Break-glass admins: ${names}`, "Access");
-      for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`);
+      for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`, "/ws/team/sso");
       return next;
     });
     const warn = await breakGlassAfterSave(d, c.actor);
@@ -427,7 +427,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const links = (await t.find<SsoLink>("sso-link", {}, { limit: 20_000 })).filter((x) => x.data.connectionId === cur.id);
       for (const l of links) await t.remove("sso-link", l.id, l.version);
       await t.audit("sso.connection.removed", `${PROTOCOL[cur.protocol]} connection to ${idpOf(cur)} removed with ${links.length} linked account(s); reason: ${reason}`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} removed the single sign-on connection. People sign in with their Selvara password; a new connection needs a test before it is turned on.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} removed the single sign-on connection. People sign in with their Selvara password; a new connection needs a test before it is turned on.`, "/ws/team/sso");
       return cur;
     });
     if (gone.protocol === "saml" && gone.saml && d.saml) await d.saml.remove(gone.saml.providerId).catch((e) => logFailure("sso (remove SAML provider)", e));
@@ -462,7 +462,7 @@ export async function samlCertificateExpiry(d: Deps, turns = new Turns()): Promi
         if (stage === undefined) { await t.audit("sso.certificate.renewed", `The identity provider's signing certificate is now valid until ${day(notAfter!)}`, "Access"); return false; }
         const when = left < 0 ? `expired on ${day(notAfter!)}` : `expires on ${day(notAfter!)} (in ${left} day${left === 1 ? "" : "s"})`;
         await t.audit("sso.certificate.expiring", `The identity provider's signing certificate${subject ? ` (${subject})` : ""} ${when}`, "Access");
-        for (const x of admins) await t.notify(x, `Your identity provider's SAML signing certificate ${when}. Renew it at the identity provider, then save its metadata again in Settings › Single sign-on and test the connection; single sign-on fails after the expiry.`);
+        for (const x of admins) await t.notify(x, `Your identity provider's SAML signing certificate ${when}. Renew it at the identity provider, then save its metadata again in Settings › Single sign-on and test the connection; single sign-on fails after the expiry.`, "/ws/team/sso");
         return true;
       });
       if (sent) n++;

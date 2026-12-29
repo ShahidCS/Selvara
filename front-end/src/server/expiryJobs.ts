@@ -23,7 +23,7 @@ import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
 import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type Account } from "./ws/trust";
 import { assignedIds, live as auditLive, sweepAudits, type Audit } from "./ws/audits";
-import { modAllowed } from "./ws/common";
+import { modAllowed, tellAboutRecord } from "./ws/common";
 import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
 import { adminsChanged } from "./adminsLeft";
@@ -84,7 +84,7 @@ export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> 
     } else if (g.until <= t.now) {
       await t.remove("grant", rec.id, rec.version);
       await t.audit("access.grant.expired", `${what}: privileged access ran out on ${day(g.until)}; follow-up: confirm removal in the source system`, "Access", true);
-      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`);
+      await tellAboutRecord(t, [g.userId], "access", "/ws/access", `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`, true);
       for (const m of admins(c)) await t.notify(m.id, `Privileged access ran out: ${what}. Confirm it is removed in ${g.system}.`, "/ws/access");
       n++;
     } else if (g.until - t.now <= WARN_DAYS.grant * DAY && g.warnedFor !== g.until) {

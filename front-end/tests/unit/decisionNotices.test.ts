@@ -79,8 +79,8 @@ describe("the outcome reaches whoever asked", () => {
     await reauth(owen); ok(await post(owen, `access/requests/${id}/decision`, { decision: "Approved", reason: "Needed for the close" }));
     const a = (await x.d.ws.tx(x.system(x.NORTH), x.w.clock, (t) => t.pendingApprovals(["access-request"], false, 5)))[0]; await reauth(casey);
     ok(await post(casey, `approvals/${a.id}/${how}`, { reason: "Their role does not need it" }));
-    const word = how === "approve" ? "was approved" : "was denied: Their role does not need it"; expect(said(priya, /Your access request/)).toEqual([[expect.stringContaining(word), "/ws/access"]]);
-    expect(said(owen, /"Second approval:/)).toEqual([[expect.stringContaining(how === "approve" ? "Casey Morgan approved" : "Casey Morgan rejected"), "/ws/access"]]);
+    const word = how === "approve" ? "was approved" : "was denied: Their role does not need it"; expect(said(priya, /Your access request/)).toEqual([[expect.stringContaining(word), "/ws/access/requests"]]);
+    expect(said(owen, /"Second approval:/)).toEqual([[expect.stringContaining(how === "approve" ? "Casey Morgan approved" : "Casey Morgan rejected"), "/ws/access/requests"]]);
   });
   it("a report distribution that was rejected, with the reason", async () => {
     await reauth(jordan); ok(await post(jordan, "reports/schedules", { name: REPORT_CATALOGUE[0].name, freq: "Monthly", recip: "board@partner.example", reason: "Board reporting" }));
