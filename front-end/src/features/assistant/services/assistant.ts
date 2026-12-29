@@ -307,14 +307,17 @@ export function rejectApplied(id: string, reason: string) {
 export function sweepCertifications(now = Date.now()): Agent[] {
   const out: Agent[] = []; if (API_ON) return out; // production: the server lowers lapsed agents (every load and before every run)
   const tell = (text: string) => { for (const p of DATA.people) if (memberRole(p) === ADMIN_ROLE && !p.suspended) notifyDemo(String(p.name), text, AGENTS_PAGE); }; // as the server's daily job 34
+  const due: { name: string; until: number }[] = [];
   ASST.agents.forEach((a) => {
-    if (rungOf(a.autonomy) > 0 && certDueSoon(a.certifiedUntil, now) && a.dueTold !== a.certifiedUntil) { a.dueTold = a.certifiedUntil; tell(certDueText(a.name, a.certifiedUntil)); }
+    if (rungOf(a.autonomy) > 0 && certDueSoon(a.certifiedUntil, now) && a.dueTold !== a.certifiedUntil) { a.dueTold = a.certifiedUntil; due.push({ name: a.name, until: a.certifiedUntil }); }
     if (rungOf(a.autonomy) > 0 && certState(a, now) === "lapsed") {
       const from = a.autonomy; const was = a.transition ? "transition period ended without recertification" : "certification lapsed";
       a.autonomy = LADDER[0]; clearCert(a); out.push(a);
-      wsLog("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, ${was}`, "System"); tell(certEndedText(a.name));
+      wsLog("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, ${was}`, "System");
     }
   });
+  if (due.length) tell(certDueText(due));
+  if (out.length) tell(certEndedText(out.map((a) => a.name)));
   return out;
 }
 function cleanBlock(a: Agent): string | null {

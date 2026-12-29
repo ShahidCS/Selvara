@@ -175,8 +175,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A proposed change is approved, or an acting agent applies one | the owners of the trigger's records (the admins for the weekly summary) | in-app (only with the notices MCP grant) |
 | An applied change is rejected afterwards | the same recipients (told to disregard it) | in-app |
 | A four-eyes request is approved or rejected | the requester | in-app |
-| The certification of an agent that acts on its own ends in 14 days (daily job 34) | every active Company Admin, once for each certification, with a link to the Assistant | in-app |
-| An agent's certification ended and it was lowered to Suggests only | every active Company Admin, once | in-app |
+| The certification of an agent that acts on its own ends in 14 days (daily job 34) | every active Company Admin, once for each certification (one notice for the agents found together), with a link to the Assistant | in-app |
+| An agent's certification ended and it was lowered to Suggests only | every active Company Admin, once (one notice for the agents lowered together) | in-app |
 
 ## 9. Audit log events
 

@@ -193,12 +193,12 @@
     },
     {
       "trigger": "The certification of an agent that acts on its own ends in 14 days (daily job 34)",
-      "recipients": "every active Company Admin, once for each certification, with a link to the Assistant",
+      "recipients": "every active Company Admin, once for each certification (one notice for the agents found together), with a link to the Assistant",
       "channel": "in-app"
     },
     {
       "trigger": "An agent's certification ended and it was lowered to Suggests only",
-      "recipients": "every active Company Admin, once",
+      "recipients": "every active Company Admin, once (one notice for the agents lowered together)",
       "channel": "in-app"
     }
   ],
@@ -1228,7 +1228,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
-          "find": "return sweepDue<Agent>(t, \"agent\", { autonomy: { in: LADDER.slice(1) } }",
+          "find": "await sweepDue<Agent>(t, \"agent\", { autonomy: { in: LADDER.slice(1) } }",
           "what": "every acting agent is read"
         },
         {

@@ -146,8 +146,8 @@ export async function agentCertification(t: WsTx, c: ExpiryCtx): Promise<number>
   const all = await unstamped(t, due, (x) => x.key); const now = all.slice(0, UNIT_MAX); if (all.length > now.length) c.more = true;
   for (const { a, until, key } of now) {
     n++; await stamp(t, key); await t.audit("assistant.agent.recertification_due", `${a.name}: certified until ${isoDayOf(until)}`, "System", true);
-    await tell(t, c, ids, certDueText(a.name, until), AGENTS_PAGE);
   }
+  if (now.length) await tell(t, c, ids, certDueText(now.map(({ a, until }) => ({ name: a.name, until }))), AGENTS_PAGE);
   return n;
 }
 
