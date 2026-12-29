@@ -8,6 +8,7 @@ import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { labelOf, settingDef } from "@/lib/governance";
 import { bumpData, useData, useModState } from "@/lib/store";
+import { useRouteAgain } from "@/lib/route";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
 import { SupportQuestions } from "./SupportQuestions";
@@ -26,7 +27,8 @@ export function ApiCustomers({ param }: { param?: string | null }) {
   const s = useServerElevation();
   const [v, setV] = useModState<string>("customers.api.view", "companies");
   // a link to one tab: /admin/customers/requests (notices and emails), or the support inbox email's older ?view=questions
-  useEffect(() => { const q = param || new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [param, setV]);
+  const again = useRouteAgain();
+  useEffect(() => { const q = param || new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [param, setV, again]);
   const views = VIEWS.filter((x) => x[0] !== ASSISTED || s.canElevate); const view = views.some((x) => x[0] === v) ? v : "companies";
   const wait = v === ASSISTED && !s.loaded; // its tab shows once the page knows who is asking
   return (

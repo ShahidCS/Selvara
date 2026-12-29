@@ -40,3 +40,17 @@ test("a new notice opens its record without a reload; typed text on the page sta
   const box = page.getByLabel("Root cause", { exact: true }); await box.fill("The change was made outside its window."); await page.evaluate(() => { window.dispatchEvent(new Event("focus")); }); await page.waitForTimeout(1_000); await expect(box).toHaveValue("The change was made outside its window.");
   await page.context().close();
 });
+
+test("a risk's notice shows the risk again after the person moved on within the register", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const owen = await api.member("owen@example.test", "owner", "Owen Hart"); const casey = await api.member("casey@example.test", "admin", "Casey Morgan");
+  const id = String((await ok(api, "ws/risks", { title: "Legacy VPN", desc: "Remote access", cat: "Technology", ownerId: casey.id, l: 3, i: 3, rl: 1, ri: 3 }, casey.cookie)).id);
+  await ok(api, `ws/risks/${id}/owner`, { ownerId: owen.id, reason: "Owen runs the network team now" }, casey.cookie);
+  const page = await (await browser.newContext()).newPage(); await api.serve(page, owen.cookie); await page.goto("/ws/work"); await settle(page);
+  const open = async () => { await page.locator("header#topbar").getByRole("button", { name: /notification/i }).first().click(); await page.getByRole("dialog").getByRole("button", { name: new RegExp(id) }).first().click(); };
+  const reg = page.getByRole("tab", { name: "Register", exact: true });
+  await open(); await expect(page.locator("#riskDetail")).toContainText("Legacy VPN", { timeout: 60_000 }); expect(new URL(page.url()).pathname).toBe(`/ws/risk/${id}`);
+  await page.getByRole("tab", { name: "Dashboard", exact: true }).click(); await expect(reg).toHaveAttribute("aria-selected", "false");
+  await open(); await expect(reg).toHaveAttribute("aria-selected", "true"); await expect(page.locator("#riskDetail")).toContainText("Legacy VPN");
+  await page.context().close();
+});

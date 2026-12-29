@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import { useCallback } from "react";
+import { getModState, setModState, useModState } from "./store";
 
 /** `sub` is the third segment, for record pages with a mode such as `/ws/policies/P-001/edit`. */
 export interface Route { space: "ws" | "admin" | "auth"; mod: string; param: string | null; sub: string | null }
@@ -22,12 +23,16 @@ export function useRoute(): Route {
   const { asPath } = useRouter();
   return parseRoute(asPath);
 }
+const K_AGAIN = "route.again";
+/** Changes each time a link to the address one is already on is opened (a notice about a record, after the person moved on within its page): a
+ *  view that follows the address shows its record or tab again. */
+export const useRouteAgain = (): number => useModState(K_AGAIN, 0)[0];
 /** Accepts `/ws/risk` or legacy `#/ws/risk`. */
 export function useGo() {
   const router = useRouter();
   return useCallback((to: string) => {
     const p = to.replace(/^#/, "");
-    if (router.asPath === p) return;
+    if (router.asPath === p) { setModState(K_AGAIN, getModState(K_AGAIN, 0) + 1); return; }
     router.push(p);
   }, [router]);
 }

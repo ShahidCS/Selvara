@@ -3,7 +3,7 @@ import { RecordGrantForm } from "./GrantForms";
 import { API_ON } from "@/lib/rbac";
 import { Icon, Page, IconAction } from "@/components/ui";
 import { setModState, useApp, useData, useModState } from "@/lib/store";
-import { useRoute } from "@/lib/route";
+import { useRoute, useRouteAgain } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
 import { ACCESS_VIEWS, canActOnAccess, visibleReviews } from "@/services/access";
 import { AccessRequestForm } from "@/features/work";
@@ -17,8 +17,8 @@ export default function AccessModule() {
   const L = useLayer();
   const role = useApp((s) => s.role);
   const canAct = canActOnAccess(role);
-  const [v, setV] = useModState<string>("access.view", "inventory"); const { param } = useRoute();
-  useEffect(() => { if (param && ACCESS_VIEWS.some((x) => x[0] === param)) setModState("access.view", param); }, [param]); // a link to one view (/ws/access/requests), from a notice or My Work
+  const [v, setV] = useModState<string>("access.view", "inventory"); const { param } = useRoute(); const again = useRouteAgain();
+  useEffect(() => { if (param && ACCESS_VIEWS.some((x) => x[0] === param)) setModState("access.view", param); }, [param, again]); // a link to one view (/ws/access/requests), from a notice or My Work
   const view = ACCESS_VIEWS.some((x) => x[0] === v) ? v : "inventory"; // never trust stored state blindly
   /* the registers show their own row count; only the reviews view (cards, no table) needs a count here */
   const count = view === "reviews" ? visibleReviews(role).filter((r) => r.status === "Open").length + " open" : null;

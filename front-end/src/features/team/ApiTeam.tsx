@@ -20,7 +20,7 @@ import { PolicyWindow } from "./PolicyWindow";
 import { VendorRules } from "./VendorRules";
 import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
-import { useRoute } from "@/lib/route";
+import { useRoute, useRouteAgain } from "@/lib/route";
 import { JoinRequests } from "./JoinRequests";
 import { Governance } from "./Governance";
 import { openResume, openSuspend } from "./suspend";
@@ -44,8 +44,8 @@ export function ApiTeam() {
   const manage = useApp((s) => s.role) === "admin";
   const company = useApp((s) => s.company);
   const [v, setV] = useModState<string>("team.api.view", "members");
-  const { param } = useRoute();
-  useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.api.view", param); }, [param]); // a link to one tab (phase 3c-1c: /ws/team/exports)
+  const { param } = useRoute(); const again = useRouteAgain();
+  useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.api.view", param); }, [param, again]); // a link to one tab (phase 3c-1c: /ws/team/exports)
   const exportReq = useTableExport("approvals"); // phase 3c-1: the four-eyes requests, step-up by default
   const view = VIEWS.some((x) => x[0] === v) ? v : "members";
   if (!manage) return <Page mod="team"><Empty icon="alert" title="Not available for your role">Team &amp; Rules is for company admins.</Empty></Page>;

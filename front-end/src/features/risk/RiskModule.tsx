@@ -4,7 +4,7 @@ import { Icon, Page, IconAction } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { riskCanEdit } from "@/lib/risk";
-import { useGo } from "@/lib/route";
+import { useGo, useRouteAgain } from "@/lib/route";
 import { bumpData, getModState, setModState, useApp, useData, useModState } from "@/lib/store";
 import * as svc from "@/features/risk/services/risks";
 import { openImportWizard } from "./import/openImportWizard";
@@ -41,8 +41,8 @@ export default function RiskModule({ param }: { param?: string | null }) {
   useEffect(() => { if (prev.current !== tab) { prev.current = tab; if (tab !== "reg") setModState<string | null>(K_SEL, null); } }, [tab]);
 
   /* a risk's own address (/ws/risk/RK-03, from a notice or My Work): that risk opens in the register */
-  const known = !!param && DATA.risks.some((r) => r.id === param);
-  useEffect(() => { if (param && known) riskShow(param); }, [param, known]);
+  const again = useRouteAgain(); const known = !!param && DATA.risks.some((r) => r.id === param);
+  useEffect(() => { if (param && known) riskShow(param); }, [param, known, again]);
 
   /* text kept when the session ended belongs to one risk: that risk opens again, and the shell puts the text back (lib/sessionEnd.ts) */
   useEffect(() => {
