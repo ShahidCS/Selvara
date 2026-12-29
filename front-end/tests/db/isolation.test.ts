@@ -625,6 +625,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.support_grants set revoked_ms = null, revoked_by = null where id = $1", [grant]);
       await admin.query("alter table public.support_grants enable trigger support_grant_revoked");
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toEqual(expect.objectContaining({ what: "settings" }));
+      // a company that is suspended meanwhile ended nothing itself; its members are still read, so a notice can wait for them
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [A]);
+      expect(await sup.session(kim, at())).toBeNull(); expect(await sup.ended(kim, at())).toMatchObject({ why: "inactive" });
+      const dir = new PgDirectory(app); expect((await dir.members(A, "", "Active")).map((m) => m.userId)).toContain(alex); expect(await dir.membership(A, alex, alex)).toBeNull();
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [A]); expect(await sup.ended(kim, at())).toBeNull();
       expect(await sup.revoke(A, alex, grant, at(), entry(alex, A, "support.grant.revoked"))).toBe(true);
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toBeNull();
       expect(await sup.session(kim, at())).toBeNull(); expect(await sup.ended(kim, at())).toMatchObject({ why: "company" }); // the page says that the company ended it

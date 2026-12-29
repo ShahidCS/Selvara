@@ -88,7 +88,12 @@ describe("the end of a support session", () => {
     grant = (await c.ok<{ id: string }>("POST", "team/support/grants", { reason: "Help with an import question", hours: 8 }, jordan)).id; c.clock += 1_000; await open("SUP-2");
     c.clock += 8 * MIN; await page(); c.clock = ends + MIN; expect(await page()).toMatchObject({ session: null, ended: { company, why: "time" } });
     await open("SUP-3"); c.clock += MIN; await c.ok("POST", "admin/support/close", {}, sam); expect(await page()).toMatchObject({ session: null, ended: { company, why: "self" } });
-    c.clock += MIN; await open("SUP-4"); c.dir.companies.get(c.id)!.status = "Suspended"; expect(await page()).toMatchObject({ session: null, ended: { company, why: "company" } });
+    c.clock += MIN; await open("SUP-4"); c.dir.companies.get(c.id)!.status = "Suspended"; expect(await page()).toMatchObject({ session: null, ended: { company, why: "inactive" } }); // Selvara suspended it: the company ended nothing
+  });
+  it("says that the person ended it when they did, whatever happens to the grant or the company later", async () => {
+    const why = async () => (await c.ok<{ ended: { why: string } }>("GET", "admin/support", {}, sam)).ended.why;
+    c.clock += MIN; await c.ok("POST", "admin/support/close", {}, sam); expect(await why()).toBe("self");
+    c.clock += MIN; await c.ok("POST", `team/support/grants/${grant}/revoke`, {}, jordan); expect(await why()).toBe("self"); c.dir.companies.get(c.id)!.status = "Suspended"; expect(await why()).toBe("self");
   });
   it("keeps the entry of the person who ended it, and adds none", async () => {
     await c.ok("POST", "admin/support/close", {}, sam); c.clock = ends + HOUR; expect(await purge()).toBe(0);

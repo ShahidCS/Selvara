@@ -26,9 +26,9 @@ export interface GrantRow { id: string; reason: string; grantedBy: string; creat
 /** A live grant as platform staff see it. */
 export interface LiveGrant { id: string; companyId: string; ref: string; name: string; reason: string; grantedBy: string; createdAt: number; expiresAt: number }
 export interface SupportSession { id: string; company: Company; ticket: string; reason: string; startedAt: number; expiresAt: number }
-/** The person's latest support session, once it is over: the company ended it (its grant revoked, or the company is not active any more), its
- *  time ran out, or they ended it themselves. */
-export interface EndedSession { id: string; company: { ref: string; name: string }; why: "company" | "time" | "self" }
+/** The person's latest support session, once it is over: the company ended it (its grant revoked), the company is suspended or closed, its time
+ *  ran out, or they ended it themselves. */
+export interface EndedSession { id: string; company: { ref: string; name: string }; why: "company" | "inactive" | "time" | "self" }
 export interface LogLine { at: number; actor: string; action: string; target: string }
 export type SupportWhat = "members" | "settings" | "audit";
 export type SupportView =
@@ -73,9 +73,9 @@ const ENDED_SHOWN_MS = 3600_000;
 /** The cause 0051 records when a company revokes the grant a session runs on. */
 const REVOKED_CAUSE = "the company revoked the support grant";
 const endedAs = (x: { id: string; ref: string; name: string; active: boolean; endedAt: number | null; expiresAt: number; revoked: boolean }, at: number): EndedSession | null => {
-  const time = x.endedAt === null ? x.expiresAt <= at : x.endedAt >= x.expiresAt; const byCompany = x.revoked || !x.active;
-  if (x.endedAt === null && !time && !byCompany) return null;
-  return { id: x.id, company: { ref: x.ref, name: x.name }, why: time ? "time" : byCompany ? "company" : "self" };
+  const time = x.endedAt === null ? x.expiresAt <= at : x.endedAt >= x.expiresAt;
+  const why = time ? "time" : x.revoked ? "company" : x.endedAt !== null ? "self" : x.active ? null : "inactive";
+  return why && { id: x.id, company: { ref: x.ref, name: x.name }, why };
 };
 
 export class PgSupport implements Support {
@@ -209,7 +209,7 @@ export class MemorySupport implements Support {
   }
   async ended(userId: string, at: number) {
     const e = this.plat.elevations.filter((x) => x.userId === userId && x.tenantId && (x.endedAt ?? x.expiresAt) > at - ENDED_SHOWN_MS).sort((a, b) => b.startedAt - a.startedAt)[0]; const c = e && this.dir.companies.get(e.tenantId!); if (!e || !c) return null;
-    return endedAs({ id: e.id, ref: c.ref, name: c.name, active: c.status === "Active", endedAt: e.endedAt ?? null, expiresAt: e.expiresAt, revoked: this.grantsList.some((g) => g.id === e.grantId && g.revokedAt !== null) }, at);
+    return endedAs({ id: e.id, ref: c.ref, name: c.name, active: c.status === "Active", endedAt: e.endedAt ?? null, expiresAt: e.expiresAt, revoked: this.grantsList.some((g) => g.id === e.grantId && g.revokedAt !== null && g.revokedAt <= (e.endedAt ?? at)) }, at);
   }
   async open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult> {
     if (!this.dir.staff.get(userId)) return "no-grant";
