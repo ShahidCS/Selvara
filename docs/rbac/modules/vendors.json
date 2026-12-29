@@ -277,7 +277,7 @@
       "channel": "email"
     },
     {
-      "trigger": "A High or Critical finding is recorded on a vendor, or its reassessment is recorded",
+      "trigger": "A High finding (the highest severity) is recorded on a vendor, or its reassessment is recorded",
       "recipients": "the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it",
       "channel": "in-app (opens the vendor's page)"
     },

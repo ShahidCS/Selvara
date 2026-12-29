@@ -605,8 +605,8 @@ export function vendorRoutes(h: WsHelpers) {
       if (before && before !== next!.id) await t.notify(before, `${c.actor.name} gave the security questionnaire for ${q.vendor} to another contact.`);
       return { q, token: "", told: [] };
     });
+    const emailed = out.token ? (await mailPortal(d, r, c.actor, out.q, out.token, out.q.status === "Reopened")).sent : undefined; // the new contact first
     await mailClosed(d, r, c.actor, out.q, out.told, "contact");
-    const emailed = out.token ? (await mailPortal(d, r, c.actor, out.q, out.token, out.q.status === "Reopened")).sent : undefined;
     return ok({ ok: true, contact: out.q.contact, emailed });
   });
 

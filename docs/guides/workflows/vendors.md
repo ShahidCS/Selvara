@@ -226,7 +226,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
 | An emailed questionnaire is cancelled, or given another contact | the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name | email |
-| A High or Critical finding is recorded on a vendor, or its reassessment is recorded | the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it | in-app (opens the vendor's page) |
+| A High finding (the highest severity) is recorded on a vendor, or its reassessment is recorded | the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it | in-app (opens the vendor's page) |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |
 | A vendor is blocked while a request about it waits | the requester of each request the block withdrew | in-app |
 | A four-eyes request runs out before it is decided | its requester, once | in-app |

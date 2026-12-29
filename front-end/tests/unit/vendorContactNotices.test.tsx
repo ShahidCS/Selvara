@@ -67,6 +67,11 @@ describe("a contact whose questionnaire was cancelled or given to someone else",
     const told = out.filter((m) => m.to === LEAD); expect(told).toHaveLength(1); expect(told[0].text).toContain("another contact"); expect(told[0].text).not.toMatch(/helper|#t=|Jordan/);
     n = c.sent.length; await c.ok("POST", `ws/vendor-questionnaires/${c.qid}/contact`, { email: NEW }, c.jordan); out = c.sent.slice(n); expect(out.map((m) => m.to).sort()).toEqual([HELP, NEW].sort());
   });
+  it("the new contact gets their link first, and a problem with the earlier contact's email never stops the change", async () => {
+    const c = await VendorCompany.start(); const n = c.sent.length; const hit = c.d.store.hit.bind(c.d.store); let mail = 0;
+    c.d.store.hit = async (b, k, w) => { if (b === "mail-rate" && ++mail === 2) throw new Error("not reachable"); return hit(b, k, w); };
+    await c.ok("POST", `ws/vendor-questionnaires/${c.qid}/contact`, { email: NEW }, c.jordan); expect(c.sent.slice(n).map((m) => m.to)).toEqual([NEW]);
+  });
 });
 
 describe("a finding or a reassessment is told to whoever manages the vendor", () => {
