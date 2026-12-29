@@ -8,7 +8,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/data/helpArticles";
 import { roleOf } from "@/lib/rbac";
-import { useGo, useRoute } from "@/lib/route";
+import { useGo, useRoute, useRouteAgain } from "@/lib/route";
 import { useApp } from "@/lib/store";
 import { questionPath } from "@/lib/helpRules";
 import { opensFor } from "./opensFor";
@@ -152,9 +152,9 @@ function AskPage() {
 function MyQuestions({ asked }: { asked: string | null }) {
   const go = useGo(); const L = useLayer(); const staff = useStaff();
   const [list, setList] = useState<svc.HelpQ[] | null>(null); const [err, setErr] = useState(""); const [n, setN] = useState(0);
-  const newest = useNoticeFeed().items[0]?.id;
+  const newest = useNoticeFeed().items[0]?.id; const again = useRouteAgain();
   const focus = asked ?? (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q"));
-  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff, asked, newest]); // read again for another question's address, and when a notice arrives: an answer may have come
+  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff, asked, again, newest]); // read again for a question's address, also when its link is opened again, and when a notice arrives: an answer may have come
   if (staff) return <Page title="My questions" back={HOME}><Empty icon="message" title="Questions come from company workspaces">Platform staff answer them in the Admin Console, under Customers, Support questions.</Empty></Page>;
   const refresh = () => setN((x) => x + 1);
   return (
@@ -162,17 +162,18 @@ function MyQuestions({ asked }: { asked: string | null }) {
       <div className="scroll" style={{ overflow: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
         {err ? <p className="advisory" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
         {!list ? (err ? null : <Skeleton />) : !list.length ? <Empty icon="message" title="No questions yet">When you ask Selvara support a question, it appears here with the answer.</Empty>
-          : list.map((q) => <QuestionCard key={q.id} q={q} open={q.id === focus || list.length === 1} onChange={refresh} L={L} />)}
+          : list.map((q) => <QuestionCard key={q.id} q={q} open={q.id === focus || list.length === 1} again={q.id === focus ? again : 0} onChange={refresh} L={L} />)}
       </div>
     </Page>
   );
 }
 
-function QuestionCard({ q, open, onChange, L }: { q: svc.HelpQ; open: boolean; onChange: () => void; L: ReturnType<typeof useLayer> }) {
+function QuestionCard({ q, open, again, onChange, L }: { q: svc.HelpQ; open: boolean; /** Changes when the link to this question is opened again. */ again: number; onChange: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const card = useRef<HTMLDetailsElement>(null); useEffect(() => { if (again && card.current) card.current.open = true; }, [again]);
   const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(""); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
   return (
-    <details className="card help-q" open={open}>
+    <details ref={card} className="card help-q" open={open}>
       <summary className="c-head"><span className="help-q-h"><span className="strong">{q.subject}</span><span className="cell-sub">{q.ref} · {svc.topicName(q.topic)} · updated {when(q.updatedAt)}</span></span><StatusChip s={q.status === "Answered" ? "Answered" : q.status} /></summary>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <ol className="help-thread" aria-label={`Messages on ${q.ref}`}>

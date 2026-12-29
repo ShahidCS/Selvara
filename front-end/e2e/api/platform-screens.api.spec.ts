@@ -119,3 +119,14 @@ test("My questions reads a question again when its notice is opened from the pag
   expect((await api.call("POST", `admin/help/${q.id}/answer`, { text: "Under Billing & Invoices.", seen: Date.now() }, sam)).status).toBe(200); await expect(main.getByText("Under Billing & Invoices.")).toHaveCount(0);
   await push(b.page, `/help/questions/${q.id}`); await expect(main.getByText("Under Billing & Invoices.")).toBeVisible({ timeout: 30_000 }); expect(b.errors).toEqual([]); await b.close();
 });
+
+test("a question's notice opens the question again after the person closed its card", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000); const api = world(baseURL!); const blair = await api.member("blair@northwind.example", "billing", "Blair Lane"); const sam = await support(api); const ids: string[] = [];
+  for (const subject of ["Where is my invoice?", "How do I add a passkey?"]) ids.push(((await api.call("POST", "help/questions", { subject, body: "I looked in the guides.", topic: "billing" }, blair.cookie)).body as { question: { id: string } }).question.id);
+  expect((await api.call("POST", `admin/help/${ids[0]}/answer`, { text: "Under Billing & Invoices.", seen: Date.now() }, sam)).status).toBe(200);
+  const b = await as(browser, api, blair.cookie, "/ws/billingws"); const card = b.page.locator("main#content details.help-q", { hasText: "Where is my invoice?" });
+  const open = async () => { await b.page.locator("header#topbar").getByRole("button", { name: /notification/i }).first().click(); await b.page.getByRole("dialog").getByRole("button", { name: /answered your question/ }).first().click(); };
+  await open(); await expect(card).toHaveAttribute("open", "", { timeout: 60_000 }); await card.getByLabel(/^Reply to/).fill("One more thing");
+  await card.locator("summary").click(); await expect(card).not.toHaveAttribute("open", "");
+  await open(); await expect(card).toHaveAttribute("open", ""); await expect(card.getByLabel(/^Reply to/)).toHaveValue("One more thing"); expect(b.errors).toEqual([]); await b.close();
+});
