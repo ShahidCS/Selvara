@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DATA } from "@/lib/data";
 import { demoNoticesFor } from "@/lib/demoNotices";
 import { appStore } from "@/lib/store";
-import { ER_STILL_TO_SHARE, erShareNext } from "@/lib/evidenceRequests";
+import { ER_STILL_TO_SHARE, erShareNext, type ShareNext } from "@/lib/evidenceRequests";
 import { reviewEvidence } from "@/features/evidence/services/evidence";
 import { onePagePdf } from "./pdfFixture";
 import { engagement, type Company, type Who } from "./engagementFixture";
@@ -25,7 +25,8 @@ describe("evidence accepted for an auditor's request", () => {
   it("on a control: the admins and the engagement's creator are asked to share it, and once it is shared the verdict can be recorded", async () => {
     const e = await people(await engagement()); const { co, jordan, casey, owen, priya, ana, morgan, aud, grant } = e; await grant(morgan);
     const ev = await produced(e, morgan, { controlId: "GOV-1" });
-    const r = await co.post<{ toShare?: string[] }>(ana, `evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }); expect(r.toShare).toEqual(["ISO 27001 surveillance"]);
+    const r = await co.post<ShareNext>(ana, `evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }); expect([r.toShare, r.shareAsked]).toEqual([undefined, true]); // a Risk Analyst does not open Audits
+    expect(await co.try(ana, `audits/${aud}/shared`, { kind: "evidence", id: ev, on: true })).toEqual([403, expect.any(String)]); expect(erShareNext(r)).toBe(". An auditor asked for it: the Company Admins were asked to share it");
     for (const u of [jordan, casey]) expect(asked(co, u).map((n) => [n.text, n.link]), u.name).toEqual([[expect.stringMatching(new RegExp(`^Evidence ${ev} for .*GOV-1.*, which the auditor Morgan Blake asked for, was accepted\\. Share it with ISO 27001 surveillance so that they can record a verdict\\.$`)), `/ws/audits/${aud}`]]);
     for (const u of [owen, priya, ana, morgan]) expect(asked(co, u), u.name).toEqual([]);
     expect(accepted(co, morgan)).toEqual([expect.stringMatching(/The request is closed\. The company still has to share it with the engagement before you can record a verdict\.$/)]);
@@ -40,7 +41,7 @@ describe("evidence accepted for an auditor's request", () => {
     const r = await co.post<{ toShare?: string[] }>(jordan, `evidence/${ev}/review`, { decision: "Accepted", unscannedAck: true }); expect(r.toShare).toEqual(["ISO 27001 surveillance", "ISO 27001 follow-up"]);
     expect(asked(co, jordan)).toEqual([]); expect(asked(co, casey).map((n) => n.link)).toEqual([`/ws/audits/${aud}`, `/ws/audits/${two.id}`]); expect(asked(co, owen).map((n) => n.link)).toEqual([`/ws/audits/${two.id}`]);
     expect(asked(co, casey)[0].text).toContain("which the auditor Morgan Blake, Kim Park asked for"); for (const u of [morgan, kim]) expect(accepted(co, u).at(-1), u.name).toContain(ER_STILL_TO_SHARE);
-    expect(erShareNext(r.toShare!)).toBe(". An auditor asked for it: share it with ISO 27001 surveillance and ISO 27001 follow-up on the engagement's page"); expect(erShareNext([])).toBe("");
+    expect(erShareNext(r)).toBe(". An auditor asked for it: share it with ISO 27001 surveillance and ISO 27001 follow-up on the engagement's page"); expect(erShareNext({})).toBe("");
   });
   it("nobody is asked when the engagement shares it already, when access has ended, or when the request was for the engagement itself", async () => {
     const e = await people(await engagement()); const { co, jordan, casey, ana, morgan, aud, grant, revoke } = e; await grant(morgan);

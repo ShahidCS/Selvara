@@ -101,8 +101,12 @@ export function erAuditorAsked<C extends { name: string; userId?: string; withdr
 export const ER_STILL_TO_SHARE = " The company still has to share it with the engagement before you can record a verdict.";
 export const erShareText = (e: { id: string }, x: { title: string }, who: string, engagement: string): string =>
   `Evidence ${e.id} for ${x.title}, which the auditor ${who} asked for, was accepted. Share it with ${engagement} so that they can record a verdict.`;
-/** What the person who accepted it reads at once: they get no notice of their own decision. */
-export const erShareNext = (engagements: readonly string[]): string => (engagements.length ? `. An auditor asked for it: share it with ${engagements.join(" and ")} on the engagement's page` : "");
+/** What the person who accepted it learns of that: the engagements by name when their role may share it, only that others were asked when not. */
+export interface ShareNext { toShare?: string[]; shareAsked?: true }
+export const erShareFor = (engagements: string[], mayShare: boolean): ShareNext => (!engagements.length ? {} : mayShare ? { toShare: engagements } : { shareAsked: true });
+/** What they read at once: they get no notice of their own decision. */
+export const erShareNext = (x: ShareNext | null | undefined): string =>
+  x?.toShare?.length ? `. An auditor asked for it: share it with ${x.toShare.join(" and ")} on the engagement's page` : x?.shareAsked ? ". An auditor asked for it: the Company Admins were asked to share it" : "";
 /** The auditors who asked for it (made the request, joined it or were added to it) and are in this engagement, while the engagement may still
  *  take it: once its populations are frozen, only when one of them asked themselves. */
 export function erWaitingAuditors<C extends { name: string; userId?: string; withdrawn?: unknown; removed?: unknown; added?: unknown }>(

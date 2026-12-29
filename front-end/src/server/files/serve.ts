@@ -14,7 +14,7 @@
      or file.viewed for inline bytes and previews, with who (the member, or the masked visitor or vendor contact), the surface, the record
      and its version, the file id, name and SHA-256; the entry's time is the server's. A failure before the answer is built writes nothing. */
 import { FILE_TYPES } from "@/lib/uploadPolicy";
-import { BYTES_KINDS, extOfName, JSON_KINDS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, previewKind, type FileAs, type FilePreview, type FileSurface } from "@/lib/fileAccess";
+import { BYTES_KINDS, extOfName, JSON_KINDS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, previewKind, UNREADABLE_VIEW_ONLY, type FileAs, type FilePreview, type FileSurface } from "@/lib/fileAccess";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
 import { logSecurityEvent } from "../errors";
@@ -86,14 +86,14 @@ export async function serveFile(d: Deps, r: Req, t: WsTx, f: ServedFile, as: Fil
       if (kind === "pdf") served = await stampPdf(bytes, f.stamp.for, t.now, ref);
       else if (kind === "image") { served = await stampImage(bytes, ext, f.stamp.for, t.now, ref); name = f.name.replace(/\.[^.]*$/, "") + ".pdf"; servedExt = "pdf"; }
       else name = f.name.replace(/(\.[^.]*)?$/, (e) => ` (Ref ${ref})${e}`); // Standard tier: another type is served unstamped, the reference in its name and the log
-    } catch (e) { if (e instanceof StampFailed) return err(422, NOT_STAMPABLE); throw e; }
+    } catch (e) { if (e instanceof StampFailed) return err(422, f.stamp.previewed ? UNREADABLE_VIEW_ONLY : NOT_STAMPABLE); throw e; }
     if (capKey) { if (count) await t.update(DOWNLOAD_COUNT, capKey, { n: count.data.n + 1, at: t.now }, count.version); else await t.insert(DOWNLOAD_COUNT, capKey, { n: 1, at: t.now }); } // counted once served
   }
   const servedSha = served === bytes ? sha : createHash("sha256").update(served).digest("hex");
   let preview: FilePreview | undefined;
   if (as === "preview") {
     try { preview = buildPreview(kind, f.name, ext, bytes); if (f.stamp) preview.stamp = stampLine(f.stamp.for, t.now, ref); }
-    catch (e) { if (e instanceof PreviewUnreadable) return err(422, "This file could not be read for a preview. Download it to open it."); throw e; }
+    catch (e) { if (e instanceof PreviewUnreadable) return err(422, f.stamp?.previewed ? UNREADABLE_VIEW_ONLY : "This file could not be read for a preview. Download it to open it."); throw e; }
   }
   const what = `${SURFACE_LABEL[f.surface]} ${f.recordId}${f.recordLabel ? ` ${f.recordLabel}` : ""} (record version ${f.recordVersion}): ${f.name} [file ${f.fileId}, sha256 ${f.sha256 || sha}]${as === "preview" ? " (preview)" : ""}${ref ? `; ${served === bytes && as !== "preview" ? "unstamped" : "stamped"}, ref ${ref}, served sha256 ${servedSha}` : ""}`;
   await t.audit(as === "download" ? "file.downloaded" : "file.viewed", what, f.cat, false,

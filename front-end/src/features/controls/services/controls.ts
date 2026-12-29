@@ -8,7 +8,7 @@ import { controlTitleBlock } from "@/lib/rulesWs";
 import { getApproval, pendingFor, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
-import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
+import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { NO_EXCEPTION_DECIDER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
 import { assertDeciders } from "@/services/deciders";

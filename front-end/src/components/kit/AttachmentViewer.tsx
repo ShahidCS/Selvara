@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chip, Icon, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
-import { PREVIEW_LIMITS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, previewKind, type FilePreview } from "@/lib/fileAccess";
+import { PREVIEW_LIMITS, PREVIEW_UNAVAILABLE, PREVIEW_UNAVAILABLE_VIEW_ONLY, UNREADABLE_VIEW_ONLY, previewKind, type FilePreview } from "@/lib/fileAccess";
 import { parseCsvPreview } from "@/lib/csvPreview";
 import { ApiError } from "@/services/http";
 import { fetchFile, fetchPreview } from "@/services/files";
@@ -59,6 +59,7 @@ export function AttachmentViewer({ file, download }: { file: AttachmentRef; down
     return () => { live = false; };
   }, [file, kind, source, attempt, fail]);
 
+  const notShown = useCallback((error: string) => fail(file.can?.download === false ? UNREADABLE_VIEW_ONLY : error), [fail, file]);
   const foot = download && file.can?.download !== false ? <LayerFoot><button type="button" className="btn btn-primary" onClick={download}><Icon name="download" />Download</button></LayerFoot> : null;
   if (!file.base && !file.local) return <Notice icon="alert" tone="info">{DEMO_NO_BYTES}</Notice>;
   if (kind === "none") return <><Notice icon="alert" tone="info">{file.can?.download === false ? PREVIEW_UNAVAILABLE_VIEW_ONLY : PREVIEW_UNAVAILABLE}</Notice>{foot}</>;
@@ -66,8 +67,8 @@ export function AttachmentViewer({ file, download }: { file: AttachmentRef; down
   let body: React.ReactNode;
   if (state.error) body = <div className="att-error"><Notice icon="alert" tone="bad" role="alert">{state.error}</Notice><button type="button" className="btn btn-secondary sm" onClick={() => { setState({ loading: true, error: "", got: null }); setAttempt((n) => n + 1); }}><Icon name="refresh" />Try again</button></div>;
   else if (state.loading || !state.got) body = <Skeleton rows={4} label={`Opening ${file.name}`} />;
-  else if (state.got.kind === "pdf") body = <PdfView data={state.got.data} name={file.name} onError={fail} />;
-  else if (state.got.kind === "image") body = <ImageView blob={state.got.blob} name={file.name} onError={fail} />;
+  else if (state.got.kind === "pdf") body = <PdfView data={state.got.data} name={file.name} onError={notShown} />;
+  else if (state.got.kind === "image") body = <ImageView blob={state.got.blob} name={file.name} onError={notShown} />;
   else body = <>{state.got.p.stamp ? <p className="field help" data-testid="preview-stamp">{state.got.p.stamp}</p> : null}<PreviewBody p={state.got.p} /></>;
   return <div className="att-viewer" data-testid="attachment-viewer">{body}{foot}</div>;
 }

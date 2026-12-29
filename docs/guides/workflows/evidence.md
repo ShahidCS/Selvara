@@ -179,7 +179,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester, or removed one | the auditor, the assignee and the requester | in-app notice (the removed auditor's has no link); the added auditor's email (title, due date, company and link only) |
 | Any notice about a request to an External Auditor who made or joined it | that auditor, only while the request is in their live engagement scope | in-app |
 | A deletion is approved, rejected or runs out | the person who asked for it; a request that nobody could decide is refused when it is made, naming who is missing | in-app |
-| Evidence accepted for an External Auditor's request on a control or requirement, not shared yet with their live engagement (owner decision of 2026-12-29) | the company admins and the person who created the engagement: share it, with a link to the engagement (never whoever accepted it, who reads it at once); the auditor learns only that the company still has to share it | in-app |
+| Evidence accepted for an External Auditor's request on a control or requirement, not shared yet with their live engagement (owner decision of 2026-12-29) | the company admins and the person who created the engagement: share it, with a link to the engagement (never whoever accepted it, who reads at once what comes next: share it, or, when their role does not manage audits, that the company admins were asked to); the auditor learns only that the company still has to share it | in-app |
 
 ## 9. Audit log events
 

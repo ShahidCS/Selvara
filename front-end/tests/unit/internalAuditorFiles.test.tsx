@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PDFDocument } from "pdf-lib";
-import { DUTY_VIEW_ONLY, fileCan, PREVIEW_UNAVAILABLE_VIEW_ONLY, viewsByDuty, WS_FILE_SURFACES, type FilePreview } from "@/lib/fileAccess";
+import { DUTY_VIEW_ONLY, fileCan, PREVIEW_UNAVAILABLE_VIEW_ONLY, UNREADABLE_VIEW_ONLY, viewsByDuty, WS_FILE_SURFACES, type FilePreview } from "@/lib/fileAccess";
 import type { Duty } from "@/lib/duties";
 import { AttachmentActions } from "@/components/kit/Attachment";
 import { AttachmentViewer } from "@/components/kit/AttachmentViewer";
@@ -40,6 +40,12 @@ describe("an Internal Auditor whose role does not open Evidence", () => {
   });
   it("a file with no preview says so without offering a download", async () => {
     stored().attachments[1].name = "plan.docx"; const r = await file(co, priya, ev, ids["notes.txt"], "view"); expect([r.status, r.body]).toEqual([415, { error: PREVIEW_UNAVAILABLE_VIEW_ONLY }]);
+  });
+  it("a file that cannot be read says whom to ask, never to download it; somebody who may download is told to", async () => {
+    await co.ok(jordan, "POST", `evidence/${ev}/files`, { name: "binary.txt" }, new TextEncoder().encode("synthetic")); const bad = stored().attachments.at(-1)! as { id: string; name: string; path?: string; sha256?: string };
+    const files = co.d.files as unknown as { files: Map<string, { bytes: Uint8Array; type: string }> }; const path = [...files.files.keys()].find((k) => new TextDecoder().decode(files.files.get(k)!.bytes) === "synthetic")!; files.files.set(path, { bytes: new Uint8Array([0xc3, 0x28, 0xff, 0x00, 0xfe]), type: "text/plain" }); delete bad.sha256;
+    expect(await file(co, priya, ev, bad.id, "preview")).toMatchObject({ status: 422, body: { error: UNREADABLE_VIEW_ONLY } }); expect(await file(co, owen, ev, bad.id, "preview")).toMatchObject({ status: 422, body: { error: expect.stringContaining("Download it to open it.") } });
+    bad.name = "locked.pdf"; expect(await file(co, priya, ev, bad.id, "view")).toMatchObject({ status: 422, body: { error: UNREADABLE_VIEW_ONLY } });
   });
   it("without the duty nothing opens; a role that opens Evidence keeps its own rights, unstamped", async () => {
     co.dir.memberships.find((m) => m.userId === priya.id)!.duties = []; expect((await file(co, priya, ev, ids["review.pdf"], "view")).status).toBe(403);

@@ -16,6 +16,7 @@ import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, EVIDENCE_KINDS, evidenceKindOf, isEvidenceKind, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
   archivedControlBlock, evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
   recordTitleBlock,
+  manageAuditBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
 import { settingOf, type SettingValue } from "@/lib/governance";
@@ -30,7 +31,7 @@ import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 import { onEvidenceDeleted, onEvidenceReviewed, requestsOfEvidence } from "./evidenceRequests";
 import { controlsUsed, evidenceStopped, type Control } from "./assurance";
-import { erReviewerBlock } from "@/lib/evidenceRequests";
+import { erReviewerBlock, erShareFor } from "@/lib/evidenceRequests";
 import { auditorVersion, evidenceFilesBlock, keepAccepted, unscannedFiles, type AcceptedVersion } from "@/lib/evidenceVersions";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
@@ -199,7 +200,7 @@ export function evidenceRoutes(h: WsHelpers) {
         await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${blind ? `; ${blind} file${blind === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}${late}`);
         const { returned, toShare } = await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note, ms); // WS4: closes or returns the request it answers
         if (decision === "Rejected" && !returned.includes(e.byId)) await tellAboutRecord(t, [e.byId], "evidence", `/ws/evidence/${id}`, evidenceRejectedText(me.name, e, note)); // the assignee of a request it answers is told there
-        return ok(toShare.length ? { ...e, toShare } : e);
+        return ok({ ...e, ...erShareFor(toShare, !manageAuditBlock(me.role)) });
       }
       if (what === "versions") {
         refuse(evidenceWriteBlock(me.role));

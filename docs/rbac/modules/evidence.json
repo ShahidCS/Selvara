@@ -202,7 +202,7 @@
     },
     {
       "trigger": "Evidence accepted for an External Auditor's request on a control or requirement, not shared yet with their live engagement (owner decision of 2026-12-29)",
-      "recipients": "the company admins and the person who created the engagement: share it, with a link to the engagement (never whoever accepted it, who reads it at once); the auditor learns only that the company still has to share it",
+      "recipients": "the company admins and the person who created the engagement: share it, with a link to the engagement (never whoever accepted it, who reads at once what comes next: share it, or, when their role does not manage audits, that the company admins were asked to); the auditor learns only that the company still has to share it",
       "channel": "in-app"
     }
   ],

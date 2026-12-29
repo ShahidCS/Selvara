@@ -76,6 +76,8 @@ export const previewKind = (name: string): PreviewKind => KIND[extOfName(name)] 
 export const BYTES_KINDS: ReadonlySet<PreviewKind> = new Set(["pdf", "image"]);
 export const JSON_KINDS: ReadonlySet<PreviewKind> = new Set(["email", "csv", "text"]);
 export const PREVIEW_UNAVAILABLE = "Preview isn't available for this file type. Download it to open it.";
+/** The file could not be read or drawn, for somebody who may only view it. */
+export const UNREADABLE_VIEW_ONLY = "This file could not be shown, and you cannot download it. Ask the person who uploaded it to add it again, as a PDF if they can.";
 export const PREVIEW_UNAVAILABLE_VIEW_ONLY = "Preview isn't available for this file type, and you cannot download it. Ask the person who uploaded it to show it to you or to add a PDF of it.";
 /** Limits of a JSON preview (the file itself is at most 4 MB). */
 export const PREVIEW_LIMITS = { TEXT_CHARS: 200_000, EMAIL_BODY_CHARS: 100_000, HEADER_CHARS: 500, ADDRESS_CHARS: 2_000, ATTACHMENTS: 100, CSV_ROWS: 500, CSV_COLS: 50 } as const;

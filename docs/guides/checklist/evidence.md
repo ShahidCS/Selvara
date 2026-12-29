@@ -100,4 +100,4 @@ Prototype had no role gate and one-click delete: replaced by the matrix (accept:
 
 **People to ask (External Auditor)**: the list of people an auditor can ask for evidence is sent only while they have a live engagement, and notices about a request reach an auditor only while the request is in their live scope.
 
-**Internal Auditors view files (owner decision of 2026-12-29)**: a Member with the Internal Auditor duty opens the files of evidence in the viewer, stamped with their name; an email, CSV or text file shows the same line above its preview. Each view is recorded. They download, export and package nothing. The demonstration has no duties.
+**Internal Auditors view files (owner decision of 2026-12-29)**: a Member with the Internal Auditor duty opens the files of evidence in the viewer, stamped with their name; an email, CSV or text file shows the same line above its preview. Each view is recorded. They download, export and package nothing; a file that cannot be shown says whom to ask for a PDF. The demonstration has no duties.

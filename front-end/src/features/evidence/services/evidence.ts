@@ -1,7 +1,8 @@
 /* Evidence API stubs. Contract: docs/security/SOD_MATRIX.md section 3 (Evidence). Mock mode performs the in-memory DATA mutation and writes wsLog;
  * rules live here (SodError, deny by default) and the UI mirrors them through the `whyCannot*` helpers. In http mode each call goes to the
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
-import { isEvidenceKind } from "@/lib/rulesWs";
+import { isEvidenceKind, manageAuditBlock } from "@/lib/rulesWs";
+import { erShareFor } from "@/lib/evidenceRequests";
 import { DATA } from "@/lib/data";
 import { API_ON, ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
@@ -154,7 +155,7 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}${open ? `; ${open} file${open === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}`, "Control");
     const { returned, toShare } = onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
     if (decision === "Rejected" && !returned.some((x) => isSamePerson(x, e.by))) tellDemo([e.by], "evidence", `/ws/evidence/${enc(id)}`, evidenceRejectedText(getActor().name, e, n)); // the assignee of a request is told there
-    return toShare.length ? { ...e, toShare } : e;
+    return toShare.length ? { ...e, ...erShareFor(toShare, !manageAuditBlock(getActor().base)) } : e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, ...(unscannedAck ? { unscannedAck } : {}), seen: findEvidence(id)?._v }));
 }
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */
