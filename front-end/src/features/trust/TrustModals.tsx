@@ -109,7 +109,7 @@ export function SubscribeForm({ L }: { L: LayerApi }) {
 }
 
 /* ---- public: request documents under NDA (source trustRequest / trustDoRequest). F1-02: their names are not shown before they are
-   granted, so the request names none; the security team chooses which to grant. ---- */
+   granted, so the request names none; an admin or owner chooses which to grant. ---- */
 export function RequestAccessForm({ L, privacyUrl }: { L: LayerApi; privacyUrl?: string }) {
   const [who, setWho] = useState(EMPTY_IDENTITY); const [whoErr, setWhoErr] = useState(""); // BP-038: the demonstration's visitor is not signed in
   const [email, setEmail] = useState(""); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [reasonErr, setReasonErr] = useState(false);
@@ -125,7 +125,7 @@ export function RequestAccessForm({ L, privacyUrl }: { L: LayerApi; privacyUrl?:
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; the security team decides which documents to share with you. You accept the NDA yourself before you open them.</p>
+        <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; an admin or owner decides which documents to share with you. You accept the NDA yourself before you open them.</p>
         {API_ON ? null : <div className="field"><label htmlFor="tr-email">Your work email <Req /></label><input className="input" id="tr-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "tr-err" : undefined} /></div>}
         <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         {API_ON ? null : <><IdentityFields id="tr" value={who} onChange={(v) => { setWho(v); setWhoErr(""); }} err={whoErr} errId="tr-werr" />

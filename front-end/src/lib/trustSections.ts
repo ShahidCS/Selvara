@@ -38,8 +38,11 @@ export const NEEDS_FILE = "Attach the document's file first, then ask to make it
 export const publishBlock = (hasFile: boolean): string | null => (hasFile ? null : NEEDS_FILE);
 
 /* ---------- a question without a published answer ---------- */
-/** What the person who asked is told: nobody replies here, and what to do instead (`documents`: the page shows its Documents section;
- *  `known`: they are signed in or confirmed their email address, so they may request documents). */
+/** Whether documents under NDA can be asked for on the page: its Documents section is shown, one is listed, and the person is known or can
+ *  confirm an address (`mail`). */
+export const canAskDocs = (o: { shown: boolean; nda: boolean; known: boolean; mail: boolean }) => o.shown && o.nda && (o.known || o.mail);
+/** What the person who asked is told: nobody replies here, and what to do instead (`documents`: documents under NDA can be
+ *  asked for on the page, canAskDocs; `known`: they are signed in or confirmed their email address). */
 export const noAnswerText = (o: { documents: boolean; known: boolean }) => `There is no published answer to this question, and nobody replies to questions here. ${
   o.documents ? `${o.known ? "Request" : "Confirm your email address, then request"} the documents you need, or ask your contact at the company.` : "Ask your contact at the company."}`;
 

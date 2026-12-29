@@ -12,8 +12,8 @@ import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
-import { isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
+import { canAskDocs, isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { apiFetch, viaApi } from "@/services/http";
 import { assertDeciders } from "@/services/deciders";
 import { isPublicAnswer } from "@/lib/answerLibrary";
@@ -208,7 +208,7 @@ export function publishResource(name: string, access = "On request, NDA") {
 export function askQuestion(q: string, domain: string) {
   return viaApi(() => {
     const ans = TRUST.chatbot ? botAnswer(q) : null;
-    const reply = ans || noAnswerText({ documents: TRUST.sections.documents, known: true });
+    const reply = ans || noAnswerText({ documents: canAskDocs({ shown: TRUST.sections.documents, nda: DATA.trust.some((t) => isNdaDoc(t.access)), known: true, mail: false }), known: true });
     TRUST.chats.unshift({ at: today(), who: domain, q, a: reply });
     return { ans, reply };
   }, () => wsPost<{ ans: string | null; reply: string }>("/ws/trust/questions", { q }));
@@ -241,7 +241,7 @@ function tellSubscribers(name: string) {
  * address is blocked or already queued (no enumeration). Limits follow docs/architecture/SPEC_BOARDS.md 9.G2 (sign-up style: 3 per hour per email). The real API must
  * rate limit by IP/device too, add bot protection and verify the email address before notifying anyone. */
 export const REQUEST_RATE = { windowMs: 3600_000, perEmail: 3, overall: 30, maxQueue: 200 } as const;
-export const REQUEST_ACCESS_COPY = "You can send up to 3 requests per hour from one email address. Our security team reviews every request and will reply by email.";
+export const REQUEST_ACCESS_COPY = "You can send up to 3 requests per hour from one email address. You are told when it is decided.";
 const HITS = new Map<string, number[]>();
 function rateOk(key: string, max: number, now: number): boolean { const arr = (HITS.get(key) || []).filter((t) => now - t < REQUEST_RATE.windowMs); HITS.set(key, arr); return arr.length < max; }
 /** A request for documents under NDA, naming none (their names are not shown before they are granted); a reason is required, and in the

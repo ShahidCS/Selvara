@@ -29,8 +29,9 @@ test("the public page: a request typed before the session ended is still there, 
     for (const k of out.cookies ?? []) { const m = k.match(new RegExp(`${VCOOKIE}=([^;]*)`)); if (m) jar.session = m[1]; }
     if (out.bytes) await route.fulfill({ status: out.status, headers: out.headers, body: Buffer.from(out.bytes) }); else await route.fulfill({ status: out.status, headers: { "content-type": "application/json" }, body: JSON.stringify(out.body ?? {}) });
   });
-  const verify = async (email = "bea@customer.example") => {
-    await page.getByLabel("Work email").fill(email); await page.getByRole("button", { name: "Send code" }).click(); await page.getByRole("button", { name: "Send a new code" }).click(); await expect(page.getByText("We sent a new code.")).toBeVisible();
+  const verify = async (again = true) => {
+    await page.getByLabel("Work email").fill("bea@customer.example"); await page.getByRole("button", { name: "Send code" }).click(); await expect(page.getByLabel("Code", { exact: true })).toBeVisible();
+    if (again) { await page.getByRole("button", { name: "Send a new code" }).click(); await expect(page.getByText("We sent a new code.")).toBeVisible(); }
     await page.getByLabel("Code", { exact: true }).fill(/is (\d{6})/.exec(c.sent[c.sent.length - 1].text)![1]); await page.getByRole("button", { name: "Confirm", exact: true }).click(); await expect(page.getByText("Verified as")).toBeVisible();
   };
   await page.goto("/trust/northwind"); await expect(page.getByRole("heading", { name: "Documents" })).toBeVisible({ timeout: 60_000 }); await verify();
@@ -45,6 +46,10 @@ test("the public page: a request typed before the session ended is still there, 
   await expect(page.getByRole("button", { name: "Ask again to keep access" })).toBeVisible(); await expect(page.locator("body")).not.toContainText("internal-draft");
   await page.getByRole("button", { name: "View Penetration test summary" }).click(); const dlg = page.getByRole("dialog"); await expect(dlg.locator("canvas, iframe").first()).toBeVisible({ timeout: 30_000 }); await expect(dlg).not.toContainText("cannot be shown"); await page.keyboard.press("Escape");
   await page.getByLabel("Your question").fill("Where is the moon?"); await page.getByRole("button", { name: "Ask", exact: true }).click(); await expect(page.getByText("No published answer", { exact: true })).toBeVisible(); await expect(page.getByText("nobody replies to questions here")).toBeVisible();
+
+  // signing out also clears what was typed, for the next person at this browser
+  await page.getByRole("button", { name: "Ask again to keep access" }).click(); await why.fill("Typed, then signed out"); await page.getByRole("button", { name: "Sign out" }).click(); await expect(page.getByText("Verified as")).toHaveCount(0);
+  await verify(false); await page.getByRole("button", { name: "Ask again to keep access" }).click(); await expect(why).toHaveValue("");
 });
 
 test("a Viewer's question keeps its answer on screen, and a document without a file is marked for the company", async ({ page, browser, baseURL }) => {

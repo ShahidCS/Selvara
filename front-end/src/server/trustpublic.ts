@@ -28,8 +28,8 @@ import { checkCode, endVisitor, sendCode, visitorOf, workEmailBlock, type Visito
 import { onCommitted } from "./ws/common";
 import { WsConflict, WsRefused, cursorOf, type Actor, type Rec, type ScanCursor, type WsTx } from "./ws/store";
 import { logFailure, logSecurityEvent } from "./errors";
-import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, pageView, settings, visitorKey, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
-import { isNdaDoc, NDA_DOCS, noAnswerText, sectionLabel, sectionsOf, statedIdentity } from "@/lib/trustSections";
+import { accountFor, accountsOf, acceptNda, activity, liveAccess, ndaCurrent, ndaOk, recordNda, sendNdaCopy, trustStamp, visitorSignedOut, visitorStamp, blockedBy, botAnswer, labelOf, NDA_RECORD, pageView, settings, visitorKey, hasNdaDocs, type Chat, type Resource, type Settings, type TrustRequest, publicAnswers } from "./ws/trust";
+import { canAskDocs, isNdaDoc, NDA_DOCS, noAnswerText, sectionLabel, sectionsOf, statedIdentity } from "@/lib/trustSections";
 import { companyClosing } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
@@ -219,7 +219,7 @@ const ask = guard(async (d, r) => {
   if (!(await under(d, "trust-ask-co", h(tid).slice(0, 32), 300))) return err(429, "This Trust Center has had many questions in the last hour. Please try again later.");
   const out = await onPage(d, r, r.path[1], async (t, _tid, _page, v) => {
     const cfg = (await settings(t)).data; const ans = cfg.chatbot ? botAnswer(q, await publicAnswers(t, cfg)) : null;
-    const reply = ans ?? noAnswerText({ documents: sectionsOf(cfg.sections).documents, known: !!v });
+    const reply = ans ?? noAnswerText({ documents: canAskDocs({ shown: sectionsOf(cfg.sections).documents, nda: await hasNdaDocs(t), known: !!v, mail: mailConfigured(d) }), known: !!v });
     const id = `TC-${await t.next("trust-chat", 0)}`;
     await t.insert("trust-chat", id, { id, at: new Date(t.now).toISOString().slice(0, 10), atMs: t.now, who: v ? v.email.split("@")[1] : "anonymous", whoId: "", q, a: reply, answered: !!ans } satisfies Chat);
     await t.audit("trust.question.asked", `${q.slice(0, 60)} (public page)`, "Policy");
@@ -266,14 +266,21 @@ onCommitted(async (d, a) => {
   if ((a.committed ?? []).some(HIDES)) return endWaiting(d, a);
   const titles = (a.committed ?? []).filter((x) => x.action === "trust.visibility.changed" && x.target.includes(" → Public")).map((x) => x.target.split(" → Public")[0]);
   if (!titles.length) return;
-  const run = await d.ws.tx({ ...a, committed: undefined }, d.now(), async (t) => {
+  const queue = () => d.ws.tx({ ...a, committed: undefined }, d.now(), async (t) => {
     if (!(await announceNow(t)).page) return null;
     const subscribers = await t.count("trust-sub", MAILABLE); if (!subscribers) return null;
+    // a run still waiting leaves these documents to this one, so that nobody is told twice
+    for (const w of await t.find<Fanout>("trust-fanout", { done: false })) {
+      const rest = w.data.titles.filter((x) => !titles.includes(x)); if (rest.length === w.data.titles.length) continue;
+      if (rest.length) await t.update("trust-fanout", w.id, { ...w.data, titles: rest }, w.version); else await stopRun(t, w, "a newer announcement takes its place");
+    }
     const id = `TF-${await t.next("trust-fanout", 0)}`;
     await t.insert("trust-fanout", id, { id, titles, at: t.now, by: a.name, subscribers, cursor: null, sent: 0, failed: 0, passes: 0, done: false } satisfies Fanout);
     await t.audit("trust.updates.queued", `${id}: ${titles.join(", ").slice(0, 300)}; ${subscribers} subscriber(s), ${subscribers * titles.length} email(s)`, "Policy", true, { record: { kind: "trust-fanout", id } });
     return id;
   });
+  let run: string | null = null;
+  for (let i = 1; ; i++) try { run = await queue(); break; } catch (e) { if (!(e instanceof WsConflict) || i >= 5) throw e; } // a batch of the waiting run was being saved
   if (!run) return;
   await markDue(d, a.tenantId, true);
   await drainOutbox(d, a.tenantId, 15_000);

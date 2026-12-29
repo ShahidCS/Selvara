@@ -76,10 +76,11 @@ export const previewKind = (name: string): PreviewKind => KIND[extOfName(name)] 
 export const BYTES_KINDS: ReadonlySet<PreviewKind> = new Set(["pdf", "image"]);
 export const JSON_KINDS: ReadonlySet<PreviewKind> = new Set(["email", "csv", "text"]);
 /** How a file whose name is not shown is offered: the type of what is served, as an extension, and whether View and Download work.
- *  `stamped`: the copy is stamped for the person (a picture is then served as a PDF, and nothing is previewed as text). */
-export function servedAs(name: string, o: { stamped?: boolean; viewOnly?: boolean } = {}): { type: string; can: FileCan } {
-  const kind = previewKind(name);
-  return { type: o.stamped && kind === "image" ? "pdf" : extOfName(name), can: { view: o.stamped ? BYTES_KINDS.has(kind) : kind !== "none", download: !o.viewOnly } };
+ *  `stamped`: the copy is stamped for the person (a picture is then served as a PDF, and nothing is previewed as text); `stampedOnly`: a type
+ *  that cannot be stamped is not served at all. */
+export function servedAs(name: string, o: { stamped?: boolean; viewOnly?: boolean; stampedOnly?: boolean } = {}): { type: string; can: FileCan } {
+  const kind = previewKind(name); const refused = !!o.stampedOnly && !BYTES_KINDS.has(kind);
+  return { type: o.stamped && kind === "image" ? "pdf" : extOfName(name), can: { view: o.stamped ? BYTES_KINDS.has(kind) : kind !== "none", download: !o.viewOnly && !refused } };
 }
 export const PREVIEW_UNAVAILABLE = "Preview isn't available for this file type. Download it to open it.";
 /** The file could not be read or drawn, for somebody who may only view it. */

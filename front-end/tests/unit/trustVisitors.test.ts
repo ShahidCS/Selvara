@@ -3,6 +3,7 @@
    type of its file. */
 import { beforeEach, describe, expect, it } from "vitest";
 import { drainOutbox, runTrustUpdates } from "@/server/trustpublic";
+import { WsConflict } from "@/server/ws/store";
 import { body, errorOf } from "./companyFixture";
 import { REASON, TrustCompany } from "./trustFixture";
 import { NEEDS_FILE, noAnswerText } from "@/lib/trustSections";
@@ -69,6 +70,26 @@ describe("updates name documents only while the page shows them", () => {
   });
 });
 
+describe("a document made public again", () => {
+  it("is announced once to each subscriber, also when an earlier announcement still waits", async () => {
+    await c.pageOn(); const reader = await c.visit("reader@customer.example"); await c.visitor("POST", "subscribe", {}, reader);
+    const a = await c.doc("Bridge letter"); await c.doc("Other report"); await c.d.store.kvSet("trust-outbox-lock", c.id, 1, 600_000); // another request is sending
+    await c.makePublic(a); await c.ok("POST", `ws/trust/resources/${a}/visibility`, {}, c.jordan); expect(c.mails("reader@customer.example", /update$/)).toEqual([]);
+    await c.makePublic(a); await c.d.store.kvDel("trust-outbox-lock", c.id); await runTrustUpdates(c.d, 5_000); await runTrustUpdates(c.d, 5_000);
+    expect(c.mails("reader@customer.example", /update$/)).toHaveLength(1); expect(c.logged("trust.updates.stopped")).toHaveLength(1); expect(c.logged("trust.updates.sent")).toHaveLength(1);
+  });
+});
+
+describe("two pieces of work at once", () => {
+  it("an announcement is still queued when another request saves the waiting one at the same moment", async () => {
+    await c.pageOn(); const reader = await c.visit("reader@customer.example"); await c.visitor("POST", "subscribe", {}, reader); const id = await c.doc("Bridge letter");
+    const real = c.ws.tx.bind(c.ws); let left = 2; const busy = () => c.logged("trust.visibility.changed").length > 0 && left-- > 0;
+    c.ws.tx = (async (...a: Parameters<typeof real>) => { if (busy()) throw new WsConflict(); return real(...a); }) as typeof c.ws.tx;
+    try { await c.makePublic(id); } finally { c.ws.tx = real; }
+    expect(left).toBeLessThan(0); expect(c.mails("reader@customer.example", /update$/)).toHaveLength(1);
+  });
+});
+
 describe("revoking a whole account", () => {
   it("tells each person once that their access ended, without the reason, and signs visitors out", async () => {
     await c.pageOn(); const soc = await c.doc("SOC 2 report");
@@ -93,9 +114,26 @@ describe("revoking a whole account", () => {
   });
 });
 
+describe("who is told that access ended", () => {
+  it("a member who can no longer open the workspace is not told, by any of the three ways", async () => {
+    await c.pageOn(); const [soc, pen] = [await c.doc("SOC 2 report"), await c.doc("Pen test")]; const people = [await c.member("Val", "viewer"), await c.member("Vic", "viewer"), await c.member("Vera", "viewer")];
+    for (const p of people) { await c.ok("POST", "ws/trust/access-requests", { reason: "Vendor due diligence" }, p); await c.grantNewest([soc, pen]); }
+    const { id } = (await c.data()).accounts[0]; const before = people.map((p) => c.told(p).length); const mail = () => people.map((p) => c.sent.filter((m) => m.to === p.email && /ended|no longer/i.test(m.text)).length);
+    for (const p of [people[1], people[2]]) expect(await c.dir.suspendMember(c.id, c.jordan.id, p.id, "On leave for a while", c.clock, { action: "x", target: "x", cat: "Access" } as never)).toBe("ok");
+    const why = { reason: REASON }; await c.ok("POST", `ws/trust/accounts/${id}/viewers/documents/remove`, { viewer: `u:${people[1].id}`, resourceId: pen, ...why }, c.jordan);
+    await c.ok("POST", `ws/trust/accounts/${id}/viewers/revoke`, { viewer: `u:${people[1].id}`, ...why }, c.jordan); await c.ok("POST", `ws/trust/accounts/${id}/revoke`, why, c.jordan);
+    expect(mail()).toEqual([1, 0, 0]); expect(people.map((p, i) => c.told(p).length - before[i])).toEqual([1, 0, 0]);
+  });
+  it("one viewer who holds nothing any more is not told a second time", async () => {
+    await c.pageOn(); const soc = await c.doc("SOC 2 report"); await c.granted("ana@customer.example", [soc]); const a = (await c.data()).accounts[0]; const viewer = a.people[0].key; const n = () => c.mails("ana@customer.example", /access changed/i).length;
+    await c.ok("POST", `ws/trust/accounts/${a.id}/viewers/documents/remove`, { viewer, resourceId: soc, reason: REASON }, c.jordan); expect(n()).toBe(1);
+    await c.ok("POST", `ws/trust/accounts/${a.id}/viewers/revoke`, { viewer, reason: REASON }, c.jordan); expect(n()).toBe(1); expect(c.logged("trust.viewer.revoked")).toHaveLength(1);
+  });
+});
+
 describe("a question without a published answer", () => {
   it("promises no reply and says what to do instead; nothing new is kept about who asked", async () => {
-    await c.pageOn(); const ask = async (cookie = "") => body<{ ans: string | null; reply: string }>(await c.visitor("POST", "questions", { q: "Which hypervisor do you run?" }, cookie));
+    await c.pageOn(); await c.doc("SOC 2 report"); const ask = async (cookie = "") => body<{ ans: string | null; reply: string }>(await c.visitor("POST", "questions", { q: "Which hypervisor do you run?" }, cookie));
     const guest = await ask(); const known = await ask(await c.visit("reader@customer.example")); const val = await c.member("Val", "viewer");
     const member = await c.ok<{ reply: string }>("POST", "ws/trust/questions", { q: "Which hypervisor do you run?" }, val);
     expect(guest.reply).toBe(noAnswerText({ documents: true, known: false })); expect(known.reply).toBe(noAnswerText({ documents: true, known: true })); expect(member.reply).toBe(known.reply);
@@ -103,6 +141,17 @@ describe("a question without a published answer", () => {
     const chats = await raw(async (t) => (await t.list<Record<string, unknown>>("trust-chat")).map((x) => x.data));
     expect(chats.map((x) => x.who)).toEqual(expect.arrayContaining(["anonymous", "customer.example", "Val Test"])); expect(JSON.stringify(chats)).not.toContain("reader@");
     await c.ok("POST", "ws/trust/sections", { section: "documents", on: false }, c.jordan); expect((await ask()).reply).toBe(noAnswerText({ documents: false, known: false }));
+  });
+});
+
+describe("the next step an unanswered question names", () => {
+  it("documents are named only when they can be asked for on the page", async () => {
+    await c.pageOn(); const ask = async () => body<{ reply: string }>(await c.visitor("POST", "questions", { q: "Which hypervisor do you run?" })).reply; const contact = noAnswerText({ documents: false, known: false });
+    const val = await c.member("Val", "viewer"); const member = async () => (await c.ok<{ reply: string }>("POST", "ws/trust/questions", { q: "Which hypervisor do you run?" }, val)).reply;
+    expect(await ask()).toBe(contact); expect(await member()).toBe(contact); // no document under NDA is listed
+    const id = await c.doc("SOC 2 report"); expect(await ask()).toBe(noAnswerText({ documents: true, known: false }));
+    const mail = c.d.mail; c.d.mail = undefined; expect(await ask()).toBe(contact); c.d.mail = mail; // no address can be confirmed
+    await c.makePublic(id); expect(await ask()).toBe(contact); expect(await member()).toBe(contact);
   });
 });
 
@@ -121,5 +170,12 @@ describe("a document opens by the type of its file", () => {
     const cookie = await c.granted("ana@customer.example", [id]); await c.visitor("POST", "nda", { version: 0 }, cookie);
     expect((await c.page(cookie)).documents![0]).toMatchObject({ type: "pdf", can: { view: true, download: false } });
     expect((await c.visitor("GET", `files/${id}/view`, {}, cookie)).status).toBe(200); expect((await c.visitor("GET", `files/${id}/download`, {}, cookie)).status).toBe(403);
+  });
+  it("on the Regulated plan a document under NDA that cannot be stamped is offered neither way, as the server refuses both", async () => {
+    await c.pageOn(); const id = await c.doc("Release notes", "notes.txt", new TextEncoder().encode("Synthetic notes")); const val = await c.member("Val", "viewer");
+    const cookie = await c.granted("ana@customer.example", [id]); await c.visitor("POST", "nda", { version: 0 }, cookie); await c.ok("POST", "ws/trust/access-requests", { reason: "Vendor due diligence" }, val); await c.grantNewest([id]); await c.ok("POST", "ws/trust/nda", { version: 0 }, val);
+    c.dir.govPlatform.set(c.id, { tier: "regulated", locks: {} }); const none = { type: "txt", can: { view: false, download: false } };
+    expect((await c.page(cookie)).documents![0]).toMatchObject(none); expect((await c.visitor("GET", `files/${id}/download`, {}, cookie)).status).toBe(422);
+    expect((await c.data(val)).public.documents[0]).toMatchObject(none);
   });
 });

@@ -8,7 +8,7 @@ import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useData } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import { TRUST, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
-import { ndaAsked, ndaCountText, visibleDocs } from "@/lib/trustSections";
+import { canAskDocs, ndaAsked, ndaCountText, visibleDocs } from "@/lib/trustSections";
 import * as svc from "@/features/trust/services/trust";
 import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
 import { useSyncExternalStore } from "react";
@@ -38,6 +38,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
   const updates = show.documents ? TRUST_UPDATES : []; // they name documents, so there are none while documents are hidden (the server sends none)
   const asked = ndaAsked(pub?.myRequests ?? []); const holds = API_ON && show.documents && !!acct?.access.length;
+  const canAsk = canAskDocs({ shown: show.documents, nda: !!ndaCount || holds, known: true, mail: false });
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} privacyUrl={pub?.privacyUrl} />);
   // GAP-062: a member who subscribed stops the in-app notices themselves
   const unsubscribe = async () => { try { await svc.unsubscribeUpdates(); L.toast("Unsubscribed from Trust Center updates"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -122,14 +123,14 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
           {faq.map((f, i) => <details key={i} style={{ marginBottom: 8 }}><summary style={{ cursor: "pointer", fontWeight: 500 }}>{f.q}</summary><p className="field help" style={{ margin: "6px 0 0" }}>{f.a}</p></details>)}
         </div></div> : null}
         <div className="card" data-tour="trust-pub-ask"><div className="c-head"><h2>Ask a question</h2></div><div className="c-body">
-          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered at once from our published FAQ. Nobody replies to questions here: for anything else, {show.documents ? "request documents under NDA or " : ""}ask your contact at the company.</p> : null}
+          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered at once from our published FAQ. Nobody replies to questions here: for anything else, {canAsk ? "request documents under NDA or " : ""}ask your contact at the company.</p> : null}
           <div className="field"><label htmlFor="tq">Your question</label><textarea className="input" id="tq" rows={2} maxLength={1000} style={{ resize: "vertical" }} placeholder="Ask about our security posture…" value={q} onChange={(e) => { setQ(e.target.value); setQErr(""); }} aria-invalid={!!qErr} aria-describedby={qErr ? "tq-err" : undefined} />{qErr ? <FormMessage id="tq-err">{qErr}</FormMessage> : null}</div>
           <button className="btn btn-primary sm" onClick={ask}><Icon name="assistant" />{TRUST.chatbot ? "Ask the assistant" : "Ask"}</button>
           <div id="tq-ans" style={{ marginTop: 12 }} aria-live="polite">
             {shown ? (shown.ans ? (
               <AIPanel source="Trust Center assistant" meta="From published material" label="Assistant answer">
                 <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)" }}>{shown.reply}</p>
-                {show.documents ? <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p> : null}
+                {canAsk ? <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p> : null}
               </AIPanel>
             ) : (
               <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "12px 14px" }}>

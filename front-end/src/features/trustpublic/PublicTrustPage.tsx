@@ -3,7 +3,7 @@ import Head from "next/head";
 import Link from "next/link";
 import { Chip, Icon, StatusChip, Empty, Skeleton } from "@/components/ui";
 import { ApiError, apiFetch, API_MODE } from "@/services/http";
-import { ndaAsked, ndaCountText, statedIdentity } from "@/lib/trustSections";
+import { canAskDocs, ndaAsked, ndaCountText, statedIdentity } from "@/lib/trustSections";
 import { EMPTY_IDENTITY, IdentityFields, PrivacyNotice, type IdentityDraft } from "@/components/kit/IdentityFields";
 import { LegalLinks } from "@/components/kit/LegalLinks";
 import { sessionEnded } from "@/components/kit/Attachment";
@@ -25,7 +25,7 @@ const msg = (e: unknown, f = "Something went wrong. Please try again.") => (e in
 export default function PublicTrustPage({ code }: { code: string }) {
   const [v, setV] = useState<View | null>(null); const [state, setState] = useState<"loading" | "ok" | "missing">("loading");
   const [note, setNote] = useState<{ text: string; ok: boolean } | null>(null);
-  const [draft, setDraft] = useState<Draft>(NO_DRAFT); // a request being written: this tab's memory only
+  const [draft, setDraft] = useState<Draft>(NO_DRAFT); // a request being written: this tab's memory only, gone when the visitor signs out
   const base = `/trust-public/${encodeURIComponent(code)}`;
   const reload = useCallback(() => apiFetch<View>(base).then((x) => { setV(x); setState("ok"); }, () => setState("missing")), [base]);
   useEffect(() => {
@@ -49,7 +49,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
   const sendRequest = async (reason: string, who: IdentityDraft) => { try { const r = await post<{ queued: boolean; why?: string }>(`${base}/requests`, { reason, ...who }); say(r.queued ? "Request sent. You get an email when it is decided." : r.why ?? "Your request was not queued.", r.queued); await reload(); return true; } catch (e) { failed(e); return false; } };
   const acceptNda = async () => { try { const r = await post<{ copied?: boolean }>(`${base}/nda`, { version: v.visitor?.ndaTerms?.version }); say(r.copied ? "NDA accepted. A copy of the terms was emailed to you." : "NDA accepted."); await reload(); } catch (e) { failed(e); } };
   return (
-    <Shell title={`${v.company} Trust Center`} right={v.visitor ? <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Verified as {v.visitor.email} <button className="btn btn-ghost sm" onClick={() => act(() => post(`${base}/sign-out`, {}), "Signed out.")}>Sign out</button></span> : null}>
+    <Shell title={`${v.company} Trust Center`} right={v.visitor ? <span style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Verified as {v.visitor.email} <button className="btn btn-ghost sm" onClick={() => { setDraft(NO_DRAFT); void act(() => post(`${base}/sign-out`, {}), "Signed out."); }}>Sign out</button></span> : null}>
       {note ? <div className={`banner ${note.ok ? "info" : "warn"}`} role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}><Icon name={note.ok ? "check" : "alert"} /><span style={{ flex: 1 }}>{note.text}</span><button className="btn btn-ghost sm" aria-label="Dismiss" onClick={() => setNote(null)}><Icon name="x" /></button></div> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 16, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -93,7 +93,7 @@ export default function PublicTrustPage({ code }: { code: string }) {
             </Card>
           ) : <Verify base={base} mail={v.mail} documents={!!v.documents} onDone={async () => { say("Email confirmed."); await reload(); }} onError={(t) => say(t, false)} />}
           {v.faq?.length ? <Card title="Frequently asked">{v.faq.map((f) => <details key={f.q} style={{ borderTop: "1px solid var(--line)", padding: "6px 0" }}><summary className="strong" style={{ cursor: "pointer" }}>{f.q}</summary><p style={{ margin: "6px 0 0", color: "var(--ink-2)" }}>{f.a}</p></details>)}</Card> : null}
-          {v.chatbot ? <Ask base={base} documents={!!v.documents} /> : null}
+          {v.chatbot ? <Ask base={base} documents={canAskDocs({ shown: !!v.documents, nda: !!v.ndaCount || holds, known: !!v.visitor, mail: v.mail })} /> : null}
         </div>
       </div>
     </Shell>
@@ -165,7 +165,7 @@ function Verify({ base, mail, documents, onDone, onError }: { base: string; mail
     </Card>
   );
 }
-function Ask({ base, documents }: { base: string; documents: boolean }) {
+function Ask({ base, documents }: { base: string; /** documents under NDA can be asked for here */ documents: boolean }) {
   const [q, setQ] = useState(""); const [a, setA] = useState<{ ans: boolean; reply: string } | null>(null); const [err, setErr] = useState("");
   const go = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { const r = await post<{ ans: string | null; reply: string }>(`${base}/questions`, { q }); setA({ ans: !!r.ans, reply: r.reply }); } catch (x) { setErr(msg(x)); } };
   return (

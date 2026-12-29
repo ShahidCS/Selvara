@@ -39,9 +39,9 @@
      yet is withdrawn by one admin or owner with a reason (the wording in force stays); a request that would replace it says so. */
 import { createHash, createHmac } from "node:crypto";
 import { DOMAIN_RE, isoDayOf, trustManageBlock, recordTitleBlock, vendorGateStands } from "@/lib/rulesWs";
-import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, noAnswerText, NOT_GIVEN, privacyHref, privacyLink, NEEDS_FILE, publishBlock, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
+import { canAskDocs, isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, noAnswerText, NOT_GIVEN, privacyHref, privacyLink, NEEDS_FILE, publishBlock, sectionLabel, sectionsOf, visibleDocs, type StatedIdentity, type TrustSection, type TrustSections } from "@/lib/trustSections";
 import type { Deps } from "../types";
-import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf, type Tier } from "@/lib/governance";
 import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
 import type { StampFor } from "../watermark";
@@ -283,7 +283,7 @@ export async function pageView(d: Deps, t: WsTx, key: string | null, tier: Tier 
     const v = visibleDocs(docs, (x) => granted.has(x.id));
     view.documents = v.listed.map((x) => {
       const nda = isNdaDoc(x.access); const open = !nda || ndaIn;
-      return { id: x.id, name: x.name, access: x.access, file: !!x.file, open, ...(open && x.file ? servedAs(x.file.name, nda ? { stamped: true, viewOnly: viewOnly(x, tier) } : {}) : {}) };
+      return { id: x.id, name: x.name, access: x.access, file: !!x.file, open, ...(open && x.file ? servedAs(x.file.name, nda ? { stamped: true, viewOnly: viewOnly(x, tier), stampedOnly: tier === "regulated" } : {}) : {}) };
     });
     view.ndaCount = v.ndaHidden;
   }
@@ -299,6 +299,8 @@ export async function pageView(d: Deps, t: WsTx, key: string | null, tier: Tier 
   const nda = { version: cur.version, text: cur.text, state: ndaState(mine?.person, cur, t.now), label: ndaLabel(mine?.person, cur, t.now) };
   return { view, privacyUrl: privacyHref(s.privacyUrl), sections: sec, mine, granted: [...granted].map(nameOf).filter(Boolean), requestLabel, docs, nda };
 }
+/** Whether any document under NDA is listed (it can be asked for). */
+export const hasNdaDocs = async (t: WsTx) => (await t.list<Resource>("trust-resource")).some((x) => isNdaDoc(x.data.access));
 /** Which documents an approval grants: those the approver chose (each must be a document under NDA), or the one an older request named. */
 async function grantOf(t: WsTx, q: TrustRequest, chosen: unknown): Promise<{ ids: string[]; names: string[] }> {
   const docs = (await t.list<Resource>("trust-resource")).map((x) => x.data);
@@ -564,16 +566,24 @@ export function trustRoutes(h: WsHelpers) {
     await t.notify(q.whoId, `Your request for ${q.resource} was declined${note ? `: ${note}` : "."}`);
     return { mailTo: q.whoId ? "" : q.who, page: (await settings(t)).data.publicPage, resource: q.resource, note };
   }
+  /** Who is told that access ended: a visitor, or an active member whose role opens the Trust Center, never the person who acts. Read before the
+   *  unit of work (connGuard.ts). */
+  const reachable = async (d: Deps, me: Actor) => {
+    const here = new Set((await membersOf(d, me)).filter((m) => modAllowed(m.role, "trust")).map((m) => memberKey(m.id)));
+    return (p: Person) => p.key !== memberKey(me.id) && (!p.key.startsWith("u:") || here.has(p.key));
+  };
+  /** Whether this viewer still held documents, or was still to be told that theirs ended. */
+  const heldDocs = (p: Person) => personAccess(p).length > 0 || p.endUntold !== undefined;
   /** Revokes a whole account at once. Its visitors are signed out, and everyone who held documents, or was still to be told that theirs ended,
    *  is told once that their access ended, as when one viewer is revoked (never the reason, and never the person who did it). */
   const revoke = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role));
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t); // records from before get their people first
       const rec = (await t.get<Account>("trust-account", str(r.path[3], 20))) ?? missing("Account"); const a = rec.data;
       if (a.status === "Revoked") invalid("Access is already revoked.");
       const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-      const people = a.people ?? []; const tell = people.filter((p) => (personAccess(p).length || p.endUntold !== undefined) && p.key !== memberKey(c.actor.id));
+      const people = a.people ?? []; const tell = people.filter((p) => heldDocs(p) && reach(p));
       a.status = "Revoked"; a.viewers = []; a.people = []; a.access = []; a.revokeReason = reason; await t.update("trust-account", rec.id, a, rec.version);
       await t.audit("trust.account.revoked", `${a.company}; reason: ${reason}`, "Policy");
       for (const p of tell) if (p.key.startsWith("u:")) await t.notify(p.key.slice(2), ACCESS_ENDED, "/ws/trust");
@@ -599,22 +609,22 @@ export function trustRoutes(h: WsHelpers) {
   /** BP-034: revokes one viewer at once: their documents, their place on the account and their visitor sessions. Colleagues keep theirs, and
    *  the record of their NDA acceptance stays. */
   const revokeViewer = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role));
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t); // records from before get their people first
       const { rec, a, person, reason } = await viewerIn(t, r.body, r.path);
-      const held = await docNames(t, personAccess(person)); a.people = a.people!.filter((x) => x !== person); await saveViewers(t, rec);
+      const held = await docNames(t, personAccess(person)); const tell = heldDocs(person) && reach(person); a.people = a.people!.filter((x) => x !== person); await saveViewers(t, rec);
       await t.audit("trust.viewer.revoked", `${a.company}: ${maskEmail(person.email)} (had ${held}); reason: ${reason}`, "Policy");
-      if (person.key.startsWith("u:") && person.key !== memberKey(c.actor.id)) await t.notify(person.key.slice(2), ACCESS_ENDED, "/ws/trust");
-      return { person, page: (await settings(t)).data.publicPage };
+      if (tell && person.key.startsWith("u:")) await t.notify(person.key.slice(2), ACCESS_ENDED, "/ws/trust");
+      return { person, tell, page: (await settings(t)).data.publicPage };
     });
     if (out.person.key.startsWith("e:")) await signOutVisitor(d, c.actor.tenantId, out.person.key);
-    if (out.person.key !== memberKey(c.actor.id)) await tellRemoved(d, out, "", { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
+    if (out.tell) await tellRemoved(d, out, "", { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
     return ok({ ok: true });
   });
   /** BP-034: takes one document back from one viewer at once; they keep the others. */
   const removeDocument = wsRoute(h, "trust", async (d, r, c) => {
-    refuse(trustManageBlock(c.actor.role));
+    refuse(trustManageBlock(c.actor.role)); const reach = await reachable(d, c.actor);
     const out = await tx(d, c, async (t) => {
       await accountsOf(d, t);
       const { rec, a, person, reason } = await viewerIn(t, r.body, r.path); const id = str(r.body.resourceId, 20);
@@ -622,10 +632,10 @@ export function trustRoutes(h: WsHelpers) {
       const name = await docNames(t, [id]); const before = await docNames(t, had);
       person.access = had.filter((x) => x !== id); await saveViewers(t, rec);
       await t.audit("trust.viewer.document_removed", `${a.company}: ${maskEmail(person.email)} no longer has ${name}; before: ${before}; now: ${await docNames(t, person.access)}; reason: ${reason}`, "Policy");
-      if (person.key.startsWith("u:") && person.key !== memberKey(c.actor.id)) await t.notify(person.key.slice(2), `${name} is no longer shared with you on the Trust Center.`, "/ws/trust");
+      if (person.key.startsWith("u:") && reach(person)) await t.notify(person.key.slice(2), `${name} is no longer shared with you on the Trust Center.`, "/ws/trust");
       return { person, page: (await settings(t)).data.publicPage, name };
     });
-    if (out.person.key !== memberKey(c.actor.id)) await tellRemoved(d, out, out.name, { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
+    if (reach(out.person)) await tellRemoved(d, out, out.name, { tenantId: c.actor.tenantId, actor: c.actor.name, ip: r.ip });
     return ok({ ok: true });
   });
   /** The viewer is emailed that access ended (after it committed). The reason stays in the company's log. */
@@ -849,7 +859,7 @@ export function trustRoutes(h: WsHelpers) {
     // paging phase 1b: the person's questions of the last hour are counted (questions are never pruned)
     if ((await t.count("trust-chat", { whoId: me.id, atMs: { gt: t.now - 3600_000 } })) >= 20) invalid("Too many questions. Please wait an hour before asking again.");
     const cfg = (await settings(t)).data; const ans = cfg.chatbot ? botAnswer(q, await publicAnswers(t, cfg)) : null;
-    const reply = ans ?? noAnswerText({ documents: sectionsOf(cfg.sections).documents, known: true });
+    const reply = ans ?? noAnswerText({ documents: canAskDocs({ shown: sectionsOf(cfg.sections).documents, nda: await hasNdaDocs(t), known: true, mail: false }), known: true });
     const id = `TC-${await t.next("trust-chat", 0)}`;
     await t.insert("trust-chat", id, { id, at: isoDayOf(t.now), atMs: t.now, who: me.name, whoId: me.id, q, a: reply, answered: !!ans } satisfies Chat);
     await t.audit("trust.question.asked", q.slice(0, 60), "Policy");
