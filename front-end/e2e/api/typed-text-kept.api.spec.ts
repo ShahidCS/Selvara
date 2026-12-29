@@ -7,16 +7,16 @@ import { ApiServer, PW, settle } from "./apiServer";
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const kept = (page: Page) => page.evaluate(() => sessionStorage.getItem("selvara.resume"));
 const at = (page: Page, path: string) => expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe(path);
-/** A tab whose session can end (every request is answered 401) and come back, for one person at a time. */
+/** A tab whose session can end and come back, for one person at a time. The next change finds the session ended (401); every request after it too. */
 async function tab(browser: Browser, api: ApiServer, cookie: string) {
-  const page = await (await browser.newContext()).newPage(); const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message)); const s = { ended: false };
+  const page = await (await browser.newContext()).newPage(); const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message)); const s = { ended: false, found: false };
   const as = async (c: string) => {
     await api.serve(page, c);
-    await page.route("**/api/**", (route) => (s.ended ? route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Signed out." }) }) : route.fallback()));
+    await page.route("**/api/**", (route) => { if (s.ended && route.request().method() !== "GET") s.found = true; return s.ended && s.found ? route.fulfill({ status: 401, contentType: "application/json", body: JSON.stringify({ error: "Signed out." }) }) : route.fallback(); });
   };
   await as(cookie); await page.goto("/ws/work"); await settle(page); await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
   /** The person (or `other`) signs in again: the sign-in page loads with a session the server accepts. */
-  const back = async (other?: string) => { s.ended = false; if (other) await as(other); await page.goto("/login"); await settle(page); };
+  const back = async (other?: string) => { s.ended = false; s.found = false; if (other) await as(other); await page.goto("/login"); await settle(page); };
   return { page, errors, s, back, close: () => page.context().close() };
 }
 const id = async (api: ApiServer, path: string, body: Record<string, unknown>, cookie: string) => { const r = await api.call("POST", path, body, cookie); expect(r.status, JSON.stringify(r.body)).toBeLessThan(300); return String((r.body as { id: string }).id); };
@@ -31,7 +31,7 @@ test("every form page: text is kept when its save finds the session ended, and i
   const FORMS: [string, Record<string, string>][] = [
     ["/ws/issues/new", { "is-title": "Firewall rule left open" }],
     [`/ws/issues/${issue}/edit`, { "is-title": "Restore test overdue since June" }],
-    ["/ws/vendors/new", { "vn-name": "Second Vendor Ltd", "vn-cat": "Hosting" }],
+    ["/ws/vendors/new", { "vn-name": "Second Vendor Ltd", "vn-cat": "Hosting" }], // and the choice about customer data, below
     [`/ws/vendors/${vendor}/reassess`, { "vr-score": "61" }],
     [`/ws/vendors/${vendor}/waiver`, { "vw-type": "SOC 2 Type II", "vw-reason": "The report is due next month", "vw-exp": day(90) }],
     ["/ws/team/invitations", { "iv-email": "new.colleague@northwind.example" }],
@@ -50,20 +50,27 @@ test("every form page: text is kept when its save finds the session ended, and i
     ["/ws/people/new", { "pc-name": "Robin Hale", "pc-email": "robin@consultant.example", "pc-company": "Example Consulting", "pc-end": day(120) }],
     ["/help/ask", { "hq-subject": "How do I map a control?", "hq-body": "I want one control for two frameworks." }],
   ];
-  const t = await tab(browser, api, jordan.cookie); const { page, s } = t; const lost: string[] = [];
+  const t = await tab(browser, api, jordan.cookie); const { page, s } = t; page.setDefaultTimeout(30_000); const lost: string[] = [];
+  const leave = async () => { await page.evaluate(() => { window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), true); }); await page.goto("/ws/work"); await settle(page); };
+  const hit = api.store.hit.bind(api.store); api.store.hit = (ns, key, ms) => (ns === "rate" ? Promise.resolve(1) : hit(ns, key, ms)); // twenty forms in a minute: more requests than a person makes
   for (const [path, fields] of FORMS) {
     const before = api.store.auditLog.length;
     await push(page, path); await at(page, path); await expect(page.locator(`#${Object.keys(fields)[0]}`), path).toBeVisible({ timeout: 60_000 }); await expect(page.locator("main#content")).not.toHaveAttribute("aria-busy", "true");
     for (const [f, v] of Object.entries(fields)) await page.locator(`#${f}`).fill(v);
-    for (const list of ["pc-sponsor", "hq-topic"]) if (await page.locator(`#${list}`).count()) { await page.locator(`#${list}`).click(); await page.getByRole("option").last().click(); }
-    s.ended = true; await page.locator(path.startsWith("/ws/team") ? "form[data-tour=team-invite] button[type=submit]" : "#content form button[type=submit]").last().click(); await expect(page, path).toHaveURL(/\/login/, { timeout: 30_000 });
+    if (path === "/ws/people/new" && await page.locator("#pc-sponsor").count()) { await page.locator("#pc-sponsor").click(); await page.getByRole("option").last().click(); }
+    if (path === "/help/ask") await page.locator("#hq-topic").selectOption({ index: 1 });
+    if (path === "/ws/vendors/new") await page.locator("#vn-data-no").check();
+    s.ended = true; const submit = page.locator(path.startsWith("/ws/team") ? "form[data-tour=team-invite] button[type=submit]" : "#content button[type=submit]").filter({ visible: true }); // the button may stand in the page's head
+    await ((await submit.count()) ? submit : page.locator("#content button.btn-primary").filter({ visible: true })).last().click({ timeout: 15_000 }).catch(() => undefined); await page.waitForURL(/\/login/, { timeout: 15_000 }).catch(() => undefined);
+    if (!/\/login/.test(page.url())) { lost.push(`${path}: the form was not sent: ${(await page.locator("#content [role=alert], #toast").allInnerTexts()).join(" ")}`); s.ended = false; await leave(); continue; }
     await t.back(); await at(page, path); const got: Record<string, string> = {};
-    await expect(page.locator("#toast"), path).toContainText("Your unsaved changes are back.", { timeout: 40_000 });
+    await expect(page.locator("#toast")).toContainText("Your unsaved changes are back.", { timeout: 40_000 }).catch(() => { lost.push(`${path}: no message`); });
     for (const f of Object.keys(fields)) got[f] = await page.locator(`#${f}`).inputValue();
     if (JSON.stringify(got) !== JSON.stringify(fields)) lost.push(`${path}: ${JSON.stringify(got)}`);
-    if (path === "/help/ask") await expect(page.locator("#hq-topic")).not.toContainText("Choose a topic"); // a choice in a list comes back too
+    if (path === "/help/ask") await expect(page.locator("#hq-topic")).not.toHaveValue(""); // a choice in a list comes back too
     expect(await kept(page), path).toBeNull(); expect(api.store.auditLog.slice(before).filter((x) => /created|added|requested|imported|updated|invited/.test(x.action)), path).toEqual([]);
-    await page.evaluate(() => { window.addEventListener("beforeunload", (e) => e.stopImmediatePropagation(), true); }); await page.goto("/ws/work"); await settle(page);
+    if (path === "/ws/vendors/new") await expect(page.locator("#vn-data-no")).toBeChecked();
+    await leave();
   }
   expect(lost).toEqual([]); expect(t.errors).toEqual([]); await t.close();
 });
