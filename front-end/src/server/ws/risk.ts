@@ -25,6 +25,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, IMPORT_WAITING_NOTE, importChanges, importDiffBlock, importDiffCounts, type ImportDiff, type ImportDiffRow, type ImportDiffSince, type ImportDiffValues } from "@/lib/riskImportDiff";
+import { checkedWritten, convertedCount, convertedText, importScaleBlock, isImportScale, scaleLogText, type ImportScale, type WrittenScores } from "@/lib/riskImportScale";
 import { approvalsView, approversAmong, asMember, decidingRole, opensRequest, invalid, memberIn, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, governanceIn } from "./common";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
 import type { ProgressNote } from "./issues";
@@ -67,10 +68,10 @@ export interface Risk {
 export interface RiskParty { id: string; party: string; req: string; loc: string; links: string[] }
 /** `shared` is kept on older records only; whether a snapshot is shared, and with which engagements, is read from the engagements (GAP-021). */
 export interface RiskSnapshot { id: string; at: string; count: number; scope: string; hash: string; sha256: string; by: string; byId: string; shared?: boolean; content: unknown[] }
-interface ImportRow { id: string; title: string; cat: string; owner: string; l: number; i: number; rl: number; ri: number; treat: string; status: string; due: string; controls: string }
+interface ImportRow { id: string; title: string; cat: string; owner: string; l: number; i: number; rl: number; ri: number; treat: string; status: string; due: string; controls: string; /** the converted scores, as the file writes them (lib/riskImportScale.ts) */ was?: WrittenScores }
 /** `versions`: the version of each existing risk the file updates, when it was staged (owner decision 2026-12-06, item 5: the approver is
  *  told when a risk changed since). Imports staged before it was kept have none. */
-interface StagedImport { id: string; fileName: string; rows: ImportRow[]; nNew: number; nUpd: number; importer: string; importerId: string; approvalId: string; applied: boolean; versions?: Record<string, number> }
+interface StagedImport { id: string; fileName: string; rows: ImportRow[]; nNew: number; nUpd: number; importer: string; importerId: string; approvalId: string; applied: boolean; versions?: Record<string, number>; /** the scale the importer chose for the scores (absent: staged before it was recorded) */ scale?: ImportScale }
 
 export const RISK_KINDS = ["risk.board-evidence", "risk.import", "risk.owner-acceptance", "risk.acceptance.second", "risk.acceptance.committee"];
 /** Phase 4d: a second person on an acceptance from a residual band (governance `risk.fourEyesFrom`); a High residual goes to the Risk Committee. */
@@ -363,7 +364,7 @@ function importOwner(members: readonly Member[], name: string): { id: string; na
 /** The values an import row sets on an existing risk, set on `r`; returns the lines for its history, in order. Shared by applyRows and the
  *  approver's diff (importDiffOf, on a copy), so the diff shows what approving does. */
 function importInto(r: Risk, a: ImportRow, o: { id: string; name: string } | null, today: string): string[] {
-  const lines: string[] = [];
+  const conv = convertedText(a.was, a); const lines: string[] = conv ? [conv] : [];
   r.title = a.title; r.cat = a.cat; r.l = a.l; r.i = a.i; r.rl = a.rl; r.ri = a.ri; r.cl = Math.max(a.rl, a.l - 1); r.ci = Math.max(a.ri, a.i - 1);
   if (o) { r.owner = o.name; r.ownerId = o.id; }
   // GAP-031: an import never sets Accept (the acceptance workflow does), and an accepted or expired risk keeps its treatment
@@ -383,7 +384,7 @@ function importedRisk(t: WsTx, id: string, a: ImportRow, o: { id: string; name: 
 /** Applies an import's rows (re-validated on the server) as `editor`. Existing ids update, others are new; an import never sets a status.
  *  `updates` false (an import applied at once, without the `risk.import` approval): a row whose risk exists by now refuses the whole import,
  *  so an update is never applied without its second admin (paging phase 1a; deny by default). */
-async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: readonly Member[], updates: boolean) {
+async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: { id: string; name: string }, members: readonly Member[], updates: boolean, scale: ImportScale | undefined) {
   let nNew = 0, nUpd = 0, nClosed = 0, nWaiting = 0, nNoOwner = 0; const today = isoDayOf(t.now); const added = new Set<string>(); // risks this import created (a later row may repeat one)
   const ownerOf = (name: string) => { const o = importOwner(members, name); if (o === false) nNoOwner++; return o || null; };
   for (const a of rows) {
@@ -403,11 +404,11 @@ async function applyRows(t: WsTx, rows: ImportRow[], fileName: string, editor: {
       const id = a.id && ID_RE.test(a.id) ? a.id : await nextRiskId(t);
       if (await t.get("risk", id)) continue;
       const r = importedRisk(t, id, a, a.owner ? ownerOf(a.owner) : null, editor);
-      log(t, r, `Imported from ${fileName}`);
+      log(t, r, `Imported from ${fileName}`); const conv = convertedText(a.was, a); if (conv) log(t, r, conv);
       await t.insert("risk", id, r); added.add(id); nNew++;
     }
   }
-  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}${nWaiting ? `; ${nWaiting} risk${nWaiting === 1 ? "" : "s"} with an acceptance awaiting a decision left unchanged` : ""}${nNoOwner ? `; ${nNoOwner} owner${nNoOwner === 1 ? "" : "s"} not set (${NO_OWNER_WHY})` : ""}`, "Risk");
+  await t.audit("risk.register.imported", `${nNew} new, ${nUpd} updated (${fileName})${nClosed ? `; ${nClosed} closed risk${nClosed === 1 ? "" : "s"} left unchanged` : ""}${nWaiting ? `; ${nWaiting} risk${nWaiting === 1 ? "" : "s"} with an acceptance awaiting a decision left unchanged` : ""}${nNoOwner ? `; ${nNoOwner} owner${nNoOwner === 1 ? "" : "s"} not set (${NO_OWNER_WHY})` : ""}${scaleLogText(scale, convertedCount(rows))}`, "Risk");
   return { nNew, nUpd, ...(nClosed ? { nClosed } : {}), ...(nWaiting ? { nWaiting } : {}), ...(nNoOwner ? { nNoOwner } : {}) };
 }
 /** Owner decision 2026-12-06 (item 5): what approving a staged import does, row by row, from its rows and the register as it is now, with
@@ -442,6 +443,7 @@ async function importDiffOf(t: WsTx, x: StagedImport, members: readonly Member[]
       return { n: k + 1, id: next.id, title: next.title, kind: "update", ...importChanges(shown(cur), shown(next)), since, notes };
     }
     const r = importedRisk(t, a.id, a, o || null, editor);
+    const conv = convertedText(a.was, a); if (conv) notes.push(conv);
     if (since === "removed") notes.push("Approving adds it again as a new risk with this ID.");
     if (a.treat === "Accept") notes.push("The file asks for treatment Accept; a new risk starts as Mitigate (record an acceptance through the workflow).");
     if (a.status && a.status !== "Open") notes.push(`The file asks for status ${a.status}; a new risk starts Open (use the workflow to change it).`);
@@ -449,15 +451,18 @@ async function importDiffOf(t: WsTx, x: StagedImport, members: readonly Member[]
     return { n: k + 1, id: a.id, title: r.title, kind: "new", ...importChanges(null, shown(r)), since, notes };
   });
 }
-/** One imported row, checked again: lengths, enums, 1..5 scores, a real date, a valid id. */
-function cleanRow(x: Record<string, unknown>): ImportRow | null {
+/** One imported row, checked again: lengths, enums, 1..5 scores, a real date, a valid id, the converted scores on the file's scale (refused
+ *  before this by importScaleBlock when one does not match). */
+function cleanRow(x: Record<string, unknown>, scale: ImportScale | undefined): ImportRow | null {
   const title = neutral(txt(x.title, 500)); if (!title) return null;
   const cat = RISK_CATEGORIES.find((c) => c.toLowerCase() === txt(x.cat, 60).toLowerCase()) ?? "Operational";
   const treat = (RISK_TREATMENTS as readonly string[]).includes(String(x.treat)) ? String(x.treat) : "Mitigate";
-  const id = txt(x.id, 40); const due = txt(x.due, 10);
+  const id = txt(x.id, 40); const due = txt(x.due, 10); const now = { l: riskScore(x.l), i: riskScore(x.i), rl: riskScore(x.rl), ri: riskScore(x.ri) };
+  const was = scale ? checkedWritten(x.was, now, scale) : null;
   return {
-    id: ID_RE.test(id) ? id : "", title, cat, owner: neutral(txt(x.owner, 100)), l: riskScore(x.l), i: riskScore(x.i), rl: riskScore(x.rl), ri: riskScore(x.ri), treat,
+    id: ID_RE.test(id) ? id : "", title, cat, owner: neutral(txt(x.owner, 100)), ...now, treat,
     status: ["Open", "In review", "Accepted", "Closed"].includes(String(x.status)) ? String(x.status) : "", due: isIso(due) && due >= "1900-01-01" && due <= "2200-12-31" ? due : "", controls: neutral(txt(x.controls, 500)),
+    ...(was && Object.keys(was).length ? { was } : {}),
   };
 }
 
@@ -901,7 +906,10 @@ export function riskRoutes(h: WsHelpers) {
     const raw = Array.isArray(r.body.rows) ? (r.body.rows as Record<string, unknown>[]) : [];
     if (!raw.length) invalid("There are no rows to import.");
     if (raw.length > RISK_IMPORT_MAX_ROWS) invalid(`At most ${RISK_IMPORT_MAX_ROWS} rows can be imported at once.`);
-    const rows = raw.map((x) => (x && typeof x === "object" ? cleanRow(x) : null)).filter((x): x is ImportRow => !!x);
+    const given = raw.filter((x) => x && typeof x === "object");
+    { const bad = importScaleBlock(given, r.body.scale); if (bad) invalid(bad); } // the person's choice for the whole file (owner decision 2026-12-29)
+    const scale = isImportScale(r.body.scale) ? r.body.scale : undefined;
+    const rows = given.map((x) => cleanRow(x, scale)).filter((x): x is ImportRow => !!x);
     const ms = await membersOf(d, c.actor); // with their roles (GAP-035), read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       // paging phase 1a: the rows' own ids are looked up (every risk of the company, not the first 5,000 of a list), so an update to any
@@ -909,7 +917,7 @@ export function riskRoutes(h: WsHelpers) {
       const found = await t.getMany<Risk>("risk", rows.map((x) => x.id).filter(Boolean));
       const existing = new Set(found.map((x) => x.id));
       const nUpd = rows.filter((x) => x.id && existing.has(x.id)).length; const nNew = rows.length - nUpd;
-      if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false));
+      if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false, scale));
       const id = `IM-${await t.next("risk-import", 0)}`;
       const ap = await t.request({
         kind: "risk.import", title: `Risk import ${fileName}: ${nNew} new, ${nUpd} update${nUpd !== 1 ? "s" : ""}`, subject: fileName, needs: 1, approverRoles: ["admin"],
@@ -917,8 +925,8 @@ export function riskRoutes(h: WsHelpers) {
       });
       // the version of each risk the file updates, so its approver is told when one changed after staging (owner decision 2026-12-06, item 5)
       const versions = Object.fromEntries(found.map((x) => [x.id, x.version]));
-      await t.insert("risk-import", id, { id, fileName, rows, nNew, nUpd, importer: c.actor.name, importerId: c.actor.id, approvalId: ap.id, applied: false, versions } satisfies StagedImport);
-      await t.audit("risk.import.staged", `${ap.id}: ${nNew} new, ${nUpd} updates (${fileName}) awaiting approval`, "Risk");
+      await t.insert("risk-import", id, { id, fileName, rows, nNew, nUpd, importer: c.actor.name, importerId: c.actor.id, approvalId: ap.id, applied: false, versions, ...(scale ? { scale } : {}) } satisfies StagedImport);
+      await t.audit("risk.import.staged", `${ap.id}: ${nNew} new, ${nUpd} updates (${fileName}) awaiting approval${scaleLogText(scale, convertedCount(rows))}`, "Risk");
       return ok({ nNew, nUpd, staged: true, approvalId: ap.id });
     });
   });
@@ -950,7 +958,7 @@ export function riskRoutes(h: WsHelpers) {
       if (!rec || rec.data.applied) invalid("The staged import is no longer available.");
       await t.vote(a.id, reason); await t.setApproval(a.id, "Approved", reason);
       await t.audit("approval.risk.import.approved", `${a.title} (${a.id}); reason: ${reason}`, "Approval");
-      const res = await applyRows(t, rec!.data.rows, rec!.data.fileName, { id: rec!.data.importerId, name: rec!.data.importer }, ms, true);
+      const res = await applyRows(t, rec!.data.rows, rec!.data.fileName, { id: rec!.data.importerId, name: rec!.data.importer }, ms, true, rec!.data.scale);
       await t.remove("risk-import", rec!.id, rec!.version); // applied once: the staged rows go
       await t.audit("risk.import.approved", `${a.id}: applied ${res.nNew} new, ${res.nUpd} updated (${rec!.data.fileName})`, "Risk");
       return ok(res);
@@ -971,7 +979,7 @@ export function riskRoutes(h: WsHelpers) {
       if (!staged || staged.data.applied) return invalid(IMPORT_DIFF_GONE);
       const x = staged.data; const rows = await importDiffOf(t, x, ms, names);
       return { approvalId: a.id, fileName: x.fileName, stagedBy: names.get(x.importerId) ?? x.importer, stagedAt: a.createdAt, expiresAt: a.expiresAt, mine: a.requestedBy === me.id,
-        counts: importDiffCounts(rows), from, page: IMPORT_DIFF_PAGE, rows: rows.slice(from, from + IMPORT_DIFF_PAGE) };
+        counts: importDiffCounts(rows), from, page: IMPORT_DIFF_PAGE, rows: rows.slice(from, from + IMPORT_DIFF_PAGE), scale: x.scale, converted: convertedCount(x.rows) };
     }, { readOnly: true }));
   }, { decides: true });
 

@@ -9,6 +9,7 @@ import { SodError, assertRole, baseRole, getActor, isSamePerson, personKey } fro
 import { riskCanEdit } from "@/lib/risk";
 import { clampText } from "@/lib/security";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importDiffBlock, importDiffCounts, type ImportDiff } from "@/lib/riskImportDiff";
+import { convertedCount, importScaleBlock, scaleLogText, type ImportScale } from "@/lib/riskImportScale";
 import { applyImport, importDiffRows, riskVersion, type Parsed } from "@/features/risk/import/convert";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
@@ -21,25 +22,27 @@ export const waitingNote = (n?: number) => (n ? `. ${n} risk${n === 1 ? "" : "s"
 /** The toast's note for owners an import did not set (GAP-035). */
 export const noOwnerNote = (n?: number) => (n ? `. ${n} owner${n === 1 ? " was" : "s were"} not set: no single member of that name can work on risks` : "");
 
-export function commitRiskImport(rows: Parsed[], fileName: string): Promise<ImportResult> {
+/** `scale`: the scale the person chose for the file's scores (lib/riskImportScale.ts), recorded with the import. */
+export function commitRiskImport(rows: Parsed[], fileName: string, scale: ImportScale): Promise<ImportResult> {
   return viaApi<ImportResult>(
     () => {
       if (!riskCanEdit()) throw new SodError("Not permitted: importing risks requires an editing role.");
       const live = rows.filter((r) => r.result !== "Skip" && r._apply);
+      const scaleBad = importScaleBlock(live.map((r) => r._apply!), scale); if (scaleBad) throw new SodError(scaleBad); // as the server
       const nUpd = live.filter((r) => r._apply?.mode === "Update").length, nNew = live.length - nUpd;
       const fn = clampText(fileName, 120);
-      if (!nUpd) return applyImport(rows, fileName, wsLog, getActor().name);
+      if (!nUpd) return applyImport(rows, fileName, wsLog, getActor().name, scale);
       // each updated risk's fingerprint, so its approver is told when one changed after staging (owner decision 2026-12-06, item 5)
       const before = Object.fromEntries(live.filter((r) => r._apply?.mode === "Update").map((r) => [r._apply!.id, riskVersion(DATA.risks.find((x) => x.id === r._apply!.id))]));
       const ap = requestApproval({
         kind: IMPORT_KIND, title: "Risk import " + fn + ": " + nNew + " new, " + nUpd + " update" + (nUpd !== 1 ? "s" : ""), subject: fn,
         needs: 1, approverRoles: ["admin"], forbid: [getActor().name], ttlHours: 72,
-        payload: { rows: JSON.parse(JSON.stringify(live)), fileName: fn, nNew, nUpd, ids: live.map((r) => r._apply?.id), applied: false, before },
+        payload: { rows: JSON.parse(JSON.stringify(live)), fileName: fn, nNew, nUpd, ids: live.map((r) => r._apply?.id), applied: false, before, scale },
       });
-      wsLog("risk.import.staged", ap.id + ": " + nNew + " new, " + nUpd + " updates (" + fn + ") awaiting approval", "Risk");
+      wsLog("risk.import.staged", ap.id + ": " + nNew + " new, " + nUpd + " updates (" + fn + ") awaiting approval" + scaleLogText(scale, convertedCount(live.map((r) => r._apply!))), "Risk");
       return { nNew, nUpd, staged: true, approvalId: ap.id };
     },
-    () => wsPost<ImportResult>("/ws/risks/import", { fileName, rows: rows.filter((r) => r.result !== "Skip").map((r) => r._apply) }),
+    () => wsPost<ImportResult>("/ws/risks/import", { fileName, scale, rows: rows.filter((r) => r.result !== "Skip").map((r) => r._apply) }),
   );
 }
 
@@ -51,7 +54,7 @@ export function decideRiskImport(id: string, decision: "approve" | "reject", rea
       sweepExpired();
       const ap = getApproval(id); if (!ap || ap.kind !== IMPORT_KIND) throw new SodError("Request not found.");
       const reason = clampText(reasonIn, 300); if (reason.length < 10) throw new SodError("Give a reason of at least 10 characters.");
-      const p = ap.payload as { rows: Parsed[]; fileName: string; nNew: number; nUpd: number; applied?: boolean };
+      const p = ap.payload as { rows: Parsed[]; fileName: string; nNew: number; nUpd: number; applied?: boolean; scale?: ImportScale };
       if (decision === "reject") {
         rejectReq(id, reason); wsLog("risk.import.rejected", id + ": " + p.fileName + " not applied", "Risk");
         return { nNew: 0, nUpd: 0 };
@@ -59,7 +62,7 @@ export function decideRiskImport(id: string, decision: "approve" | "reject", rea
       const done = approveReq(id, reason);
       if (done.status !== "Approved" || p.applied) return { nNew: 0, nUpd: 0 };
       p.applied = true;
-      const res = applyImport(p.rows, p.fileName, wsLog, ap.requestedBy);
+      const res = applyImport(p.rows, p.fileName, wsLog, ap.requestedBy, p.scale);
       wsLog("risk.import.approved", id + ": applied " + res.nNew + " new, " + res.nUpd + " updated (" + p.fileName + ")", "Risk");
       return res;
     },
@@ -78,12 +81,12 @@ export function riskImportDiff(id: string, from = 0): Promise<ImportDiff> {
       const bad = importDiffBlock({ key: personKey(me.name), base: baseRole(me.roleId) },
         { status: ap.status, expiresAt: ap.expiresAt, approverRoles: ap.approverRoles, requestedBy: personKey(ap.requestedBy), forbid: ap.forbid.map(personKey), votes: ap.approvals.map((x) => personKey(x.by)) }, Date.now());
       if (bad) throw new SodError(bad);
-      const p = ap.payload as { rows?: Parsed[]; fileName: string; applied?: boolean; before?: Record<string, string> };
+      const p = ap.payload as { rows?: Parsed[]; fileName: string; applied?: boolean; before?: Record<string, string>; scale?: ImportScale };
       if (p.applied || !Array.isArray(p.rows)) throw new SodError(IMPORT_DIFF_GONE);
       const start = Number.isInteger(from) && from > 0 ? from : 0;
       const rows = importDiffRows(p.rows, p.before, ap.requestedBy, p.fileName);
       return { approvalId: ap.id, fileName: p.fileName, stagedBy: ap.requestedBy, stagedAt: ap.createdAt, expiresAt: ap.expiresAt, mine: isSamePerson(ap.requestedBy, me.name),
-        counts: importDiffCounts(rows), from: start, page: IMPORT_DIFF_PAGE, rows: rows.slice(start, start + IMPORT_DIFF_PAGE) };
+        counts: importDiffCounts(rows), from: start, page: IMPORT_DIFF_PAGE, rows: rows.slice(start, start + IMPORT_DIFF_PAGE), scale: p.scale, converted: convertedCount(p.rows.flatMap((r) => (r._apply ? [r._apply] : []))) };
     },
     () => apiFetch<ImportDiff>(`/ws/risk-imports/${encodeURIComponent(id)}${from > 0 ? `/from/${from}` : ""}`),
   );

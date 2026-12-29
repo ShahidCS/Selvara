@@ -109,8 +109,8 @@ describe("paging phase 1c: four-eyes requests by their id", () => {
 
   it("a staged risk import whose request is older than the newest 200 is kept and can still be approved", async () => {
     const { jordan, casey, ana } = await team();
-    await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [{ id: "RK-07", title: "Phishing" }] }, ana.cookie);
-    const s = body<{ staged: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg2.csv", rows: [{ id: "RK-07", title: "Phishing of staff" }] }, ana.cookie));
+    await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [{ id: "RK-07", title: "Phishing" }] }, ana.cookie);
+    const s = body<{ staged: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg2.csv", scale: "1-5", rows: [{ id: "RK-07", title: "Phishing of staff" }] }, ana.cookie));
     expect(s.staged).toBe(true);
     await newerRequests(casey, "risk.board-evidence");
     await riskData(ana);

@@ -90,7 +90,7 @@ describe("GAP-031: treatment Accept only through the acceptance workflow", () =>
   it("an import never sets Accept: a new row starts Mitigate, an update keeps the treatment and says so in the history", async () => {
     const { jordan, casey, ana, owen } = await team();
     await call("POST", "ws/risks", { title: "Phishing", ownerId: owen.id, treat: "Avoid", l: 3, i: 3, rl: 2, ri: 2 }, ana.cookie);
-    const staged = body<{ staged?: boolean; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [
+    const staged = body<{ staged?: boolean; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [
       { id: "RK-01", title: "Phishing", owner: "Owen Hart", treat: "Accept", l: 3, i: 3, rl: 2, ri: 2 },
       { id: "RK-77", title: "Lost laptop", owner: "Owen Hart", treat: "Accept", l: 2, i: 3, rl: 1, ri: 2 },
     ] }, jordan.cookie));

@@ -3,6 +3,7 @@
  * new risk. The server (server/ws/risk.ts, GET ws/risk-imports/:id) and the demonstration (features/risk) compute it from the staged rows and
  * the register as it is now, with the same rules that applying the import uses, so the screen shows what approving does and holds no more
  * than it shows. Shared here: the fields and their labels, the comparison, who may read it and the words. Pure, no state. */
+import type { ImportScale } from "./riskImportScale";
 import { approvalBlock, type ApprovalFacts, type Decider } from "./rules";
 
 /** The fields an import can change, in the order the approver reads them. */
@@ -32,6 +33,7 @@ export interface ImportDiffCounts { rows: number; update: number; new: number; c
 export interface ImportDiff {
   approvalId: string; fileName: string; stagedBy: string; stagedAt: number; expiresAt: number; mine: boolean;
   counts: ImportDiffCounts; from: number; page: number; rows: ImportDiffRow[];
+  /** the scale the importer chose for the file's scores (absent: staged before it was recorded) and how many scores were converted */ scale?: ImportScale; converted: number;
 }
 
 /** Rows of the diff in one answer: an import holds up to 5,000 rows, and a page stays far under the 4.5 MB an answer may carry. */

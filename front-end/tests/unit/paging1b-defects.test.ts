@@ -332,7 +332,7 @@ describe("paging phase 1b: uniqueness and one-open rules see record #5,001", () 
     fill("risk-import", WS_LIST_LIMIT + 1, () => ({ fileName: "old.csv", rows: [], nNew: 0, nUpd: 0, importer: "x", importerId: "x", approvalId: "00000000-0000-4000-8000-000000000000", applied: true }), "IM-OLD");
     fill("risk", WS_LIST_LIMIT + 1, (i) => ({ title: `Older risk ${i}`, status: "Open", review: "Draft", owner: "Owen Hart", ownerId: owen.id, l: 2, i: 2, rl: 1, ri: 1, history: [], actions: [], linked: [] }));
     newest("risk", "RK-UPD", { title: "Phishing", status: "Open", review: "Draft", owner: "Owen Hart", ownerId: owen.id, l: 3, i: 3, rl: 2, ri: 2, history: [], actions: [], linked: [] });
-    const r = body<{ staged?: boolean; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [{ id: "RK-UPD", title: "Phishing, updated" }] }, jordan.cookie));
+    const r = body<{ staged?: boolean; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [{ id: "RK-UPD", title: "Phishing, updated" }] }, jordan.cookie));
     expect(r.staged).toBe(true);
     expect(body<{ nUpd: number }>(await call("POST", `ws/risk-imports/${r.approvalId}/approve`, { reason: "Checked the file against the register" }, casey.cookie)).nUpd).toBe(1);
     expect(dataOf<{ title: string }>("risk", "RK-UPD").title).toBe("Phishing, updated");

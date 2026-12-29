@@ -253,13 +253,13 @@ describe("risk register", () => {
   it("import: new rows apply at once; updates wait for a different admin; rows are checked again; never sets a status", async () => {
     const { jordan, casey, ana, owen } = await team();
     const rows = [{ id: "RK-07", title: "=cmd|calc", cat: "people", owner: "Owen Hart", l: 9, i: 0, rl: 2, ri: 2, treat: "Avoid", status: "Closed", due: day(20), controls: "MFA" }, { title: "" }, { id: "bad id!", title: "Phishing" }];
-    const r1 = body<{ nNew: number; nUpd: number }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows }, ana.cookie));
+    const r1 = body<{ nNew: number; nUpd: number }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows }, ana.cookie));
     expect(r1).toEqual({ nNew: 2, nUpd: 0 });
     const list = (await risks(ana.cookie)).risks;
     expect(list.map((x) => x.id).sort()).toEqual(["RK-01", "RK-07"]);
     expect(list.find((x) => x.id === "RK-07")).toMatchObject({ title: "'=cmd|calc", cat: "People", owner: "Owen Hart", l: 5, i: 1, status: "Open", review: "Draft", imported: true });
     // an update is staged
-    const r2 = body<{ staged: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg2.csv", rows: [{ id: "RK-07", title: "Phishing of staff", l: 3, i: 3, rl: 1, ri: 1, status: "Closed" }] }, ana.cookie));
+    const r2 = body<{ staged: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg2.csv", scale: "1-5", rows: [{ id: "RK-07", title: "Phishing of staff", l: 3, i: 3, rl: 1, ri: 1, status: "Closed" }] }, ana.cookie));
     expect(r2.staged).toBe(true);
     expect((await riskOf(ana.cookie, "RK-07")).title).toBe("'=cmd|calc");
     expect((await call("POST", `ws/risk-imports/${r2.approvalId}/approve`, { reason: "Checked the file" }, owen.cookie)).status).toBe(403); // admin only
@@ -269,12 +269,12 @@ describe("risk register", () => {
     expect(x).toMatchObject({ title: "Phishing of staff", status: "Open" }); expect(x.history.some((h) => /status kept/.test(h.a))).toBe(true);
     expect((await call("POST", `ws/risk-imports/${r2.approvalId}/approve`, { reason: "Checked the file" }, casey.cookie)).body).toEqual({ error: "Request is approved." }); // applied once
     // the importer withdraws a staged import; an admin who imported cannot approve their own
-    const r3 = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg3.csv", rows: [{ id: "RK-07", title: "x" }] }, jordan.cookie));
+    const r3 = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg3.csv", scale: "1-5", rows: [{ id: "RK-07", title: "x" }] }, jordan.cookie));
     expect((await call("POST", `ws/risk-imports/${r3.approvalId}/approve`, { reason: "Checked the file" }, jordan.cookie)).status).toBe(403);
     expect((await call("POST", `ws/risk-imports/${r3.approvalId}/withdraw`, {}, casey.cookie)).status).toBe(403);
     expect((await call("POST", `ws/risk-imports/${r3.approvalId}/withdraw`, {}, jordan.cookie)).status).toBe(200);
     expect(log("risk.import.withdrawn").length).toBe(1);
-    expect((await call("POST", "ws/risks/import", { fileName: "x", rows: Array.from({ length: 5001 }, () => ({ title: "x" })) }, ana.cookie)).status).toBe(400);
+    expect((await call("POST", "ws/risks/import", { fileName: "x", scale: "1-5", rows: Array.from({ length: 5001 }, () => ({ title: "x" })) }, ana.cookie)).status).toBe(400);
   });
 });
 

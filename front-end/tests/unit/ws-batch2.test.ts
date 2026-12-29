@@ -106,11 +106,11 @@ describe("an approved risk goes back to Draft on a material change; a closed ris
       expect([path, r.status, err(r)]).toEqual([path, 403, "This risk is closed, so it can no longer be changed."]);
     }
     expect(err(await call("POST", `ws/risks/${id}/close`, {}, t.jordan.cookie))).toBe("This risk is already closed.");
-    const staged = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "register.csv", rows: [{ id, title: "Office flood (imported)", cat: "Operational", l: 5, i: 5, rl: 5, ri: 5 }] }, t.ana.cookie));
+    const staged = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "register.csv", scale: "1-5", rows: [{ id, title: "Office flood (imported)", cat: "Operational", l: 5, i: 5, rl: 5, ri: 5 }] }, t.ana.cookie));
     const res = await call("POST", `ws/risk-imports/${staged.approvalId}/approve`, { reason: "Checked against the register" }, t.jordan.cookie);
     expect(body<{ nUpd: number; nClosed: number }>(res)).toMatchObject({ nUpd: 0, nClosed: 1 });
     expect(await riskOf(t.jordan.cookie, id)).toMatchObject({ status: "Closed", owner: "Owen Hart" });
-    expect(log("risk.register.imported").at(-1)!.target).toBe("0 new, 0 updated (register.csv); 1 closed risk left unchanged");
+    expect(log("risk.register.imported").at(-1)!.target).toBe("0 new, 0 updated (register.csv); 1 closed risk left unchanged; score scale: 1 to 5, 0 scores converted");
   });
 });
 

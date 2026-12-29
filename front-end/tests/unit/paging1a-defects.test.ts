@@ -62,7 +62,7 @@ describe("paging phase 1a: risk import", () => {
     fill("risk", WS_LIST_LIMIT + 1, (i) => ({ title: `Older risk ${i}`, status: "Open", review: "Draft", owner: "Owen Hart", ownerId: owen.id, l: 2, i: 2, rl: 1, ri: 1, history: [], actions: [], linked: [] }));
     expect(body<{ id: string }>(await call("POST", "ws/risks", { title: "Ransomware on file shares", ownerId: owen.id }, ana.cookie)).id).toBe("RK-01"); // risk #5,002
     expect(await listed("risk")).not.toContain("RK-01"); // the list stops at the oldest 5,000
-    const r = body<{ staged?: boolean; nUpd: number; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [{ id: "RK-01", title: "Changed by a file" }, { title: "A new one" }] }, ana.cookie));
+    const r = body<{ staged?: boolean; nUpd: number; approvalId?: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [{ id: "RK-01", title: "Changed by a file" }, { title: "A new one" }] }, ana.cookie));
     expect(r).toMatchObject({ staged: true, nUpd: 1 });
     expect((row("risk", "RK-01")!.data as { title: string }).title).toBe("Ransomware on file shares"); // nothing applied yet
     expect(log("risk.register.imported")).toEqual([]);

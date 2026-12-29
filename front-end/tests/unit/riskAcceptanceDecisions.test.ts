@@ -212,7 +212,7 @@ describe("the buttons follow the decision's own rule", () => {
     const p = await team(); regulated(); duties(p.casey, "compliance_lead");
     await call("POST", "ws/risks", { title: "Phishing of staff", cat: "People", ownerId: p.owen.id, l: 3, i: 3, rl: 2, ri: 2 }, p.ana.cookie);
     duties(p.taylor, "compliance_lead");
-    expect((await call("POST", "ws/risks/import", { fileName: "register.csv", rows: [{ id: "RK-01", title: "Phishing of staff", cat: "People", l: 4, i: 3, rl: 2, ri: 2, treat: "Mitigate" }] }, p.ana.cookie)).status).toBeLessThan(300);
+    expect((await call("POST", "ws/risks/import", { fileName: "register.csv", scale: "1-5", rows: [{ id: "RK-01", title: "Phishing of staff", cat: "People", l: 4, i: 3, rl: 2, ri: 2, treat: "Mitigate" }] }, p.ana.cookie)).status).toBeLessThan(300);
     const asks = async (who: Who) => body<{ approvals: { id: string; kind: string; block?: string | null }[] }>(await call("GET", "ws/data/risk", {}, who.cookie)).approvals.find((a) => a.kind === "risk.import")!;
     const a = await asks(p.jordan); expect(a.block).toBe(NOT_ELIGIBLE_WHY);
     expect(err(await call("POST", `ws/risk-imports/${a.id}/reject`, { reason: "Not the agreed register" }, p.jordan.cookie))).toBe(a.block);
@@ -257,7 +257,7 @@ describe("while an acceptance waits, what it rests on does not change", () => {
   it("an import leaves such a risk as it is, says so in the diff, the answer and the log, and applies the other rows", async () => {
     const p = await team(); const id = await approvedRisk(p, 3, 4), free = await approvedRisk(p, 2, 2); expect((await accept(p.jordan, id)).status).toBe(200);
     const row = (x: string) => ({ id: x, title: "Legacy VPN", cat: "Technology", l: 5, i: 4, rl: 1, ri: 1, treat: "Mitigate" });
-    const ap = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "register.csv", rows: [row(id), row(free)] }, p.ana.cookie)).approvalId;
+    const ap = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "register.csv", scale: "1-5", rows: [row(id), row(free)] }, p.ana.cookie)).approvalId;
     const dif = body<ImportDiff>(await call("GET", `ws/risk-imports/${ap}`, {}, p.casey.cookie));
     expect(dif.counts).toMatchObject({ update: 1, waiting: 1 }); expect(dif.rows[0]).toMatchObject({ id, kind: "waiting", changes: [], notes: [IMPORT_WAITING_NOTE] });
     expect(body(await call("POST", `ws/risk-imports/${ap}/approve`, { reason: "Checked against the register" }, p.casey.cookie))).toMatchObject({ nUpd: 1, nWaiting: 1 });

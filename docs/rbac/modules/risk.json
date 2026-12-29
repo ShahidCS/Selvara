@@ -182,6 +182,8 @@
     "Accepting above 15: two people. A Company Admin records Board evidence; a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it. The database also refuses a vote by the requester or a forbidden person.",
     "Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.",
     "Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.",
+    "The scale of an import: the importer says which scale the file's scores use (1 to 3 or 1 to 5; 1 to 10 when the file has such a score). One scale applies to the whole file, a score above it stops the check with its row, and every converted score is marked and counted before the import is confirmed. The server refuses scores sent without a scale and a converted score that does not match it, and records the scale and the count in the audit entry, each converted score in the risk's history and in the approver's changes (owner decision 2026-12-29).",
+    "A company that requires a Risk Manager for the second approval of Low and Medium acceptances (risk.authority.medium) needs a Company Admin or Process Owner who also holds that duty; a Risk Analyst, who holds it by role, does not give it. While nobody qualifies, the acceptance is refused when it is recorded, naming who is missing (owner decision 2026-12-29).",
     "Before deciding, the approver sees the import's changes row by row, computed by the server from the staged rows and the current register: for an updated risk each changed field's current and imported value (unchanged fields counted) and a flag when the risk changed after staging; for a new risk every imported value. Only an admin who could decide it, or its importer, can see them (owner decision 2026-12-06, item 5).",
     "Segregation uses the last editor only: someone who edited earlier but is no longer the last editor is not excluded.",
     "Approved risks do not lock, but a material change returns the review to Draft (GAP-030, BP-024). A score change re-checks an acceptance and withdraws it when the residual leaves the accepted band.",
@@ -348,11 +350,11 @@
     },
     {
       "q": "What does the import accept and who may import?",
-      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the file picker offers .xlsx and .csv only, and an old .xls file dropped on it is refused with a message; the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores clamped 1 to 5, id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
+      "a": "Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 5,000 rows, 100 columns); the file picker offers .xlsx and .csv only, and an old .xls file dropped on it is refused with a message; the server re-validates each row: title required (500), category from the list (else Operational), treatment from the list (else Mitigate), scores 1 to 5 on the scale the importer chose for the file (each converted score is checked against what the file says), id pattern, due date a real date 1900-2200, owner by exact unique member name whose role opens Risk or My Work (otherwise the owner is not set and the result and the audit entry count it, GAP-035), formula characters neutralised, status ignored (never closes or accepts). New ids apply at once as Open / Draft; any row that updates an existing id stages the whole file for a Company Admin other than the importer (reason, 72 h); the importer can withdraw."
     },
     {
       "q": "What does the approver of a staged import see?",
-      "a": "Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged."
+      "a": "Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, the score scale of the file and how many scores were converted (each noted on its row), and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged."
     }
   ],
   "demoDifferences": [
@@ -957,7 +959,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Up to 5,000 rows; rows re-validated on the server; new ids apply at once (Open / Draft, never accepted, treatment Accept becomes Mitigate); a file that updates any existing id is staged until a different admin approves; status in the file is ignored, and an update never sets treatment Accept (GAP-031).",
+        "admin": "Up to 5,000 rows; rows re-validated on the server; one score scale for the whole file, chosen by the importer, with every converted score marked and counted; new ids apply at once (Open / Draft, never accepted, treatment Accept becomes Mitigate); a file that updates any existing id is staged until a different admin approves; status in the file is ignored, and an update never sets treatment Accept (GAP-031).",
         "owner": "As Company Admin.",
         "analyst": "As Company Admin."
       },
@@ -969,12 +971,12 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false));",
+          "find": "if (!nUpd) return ok(await applyRows(t, rows, fileName, c.actor, ms, false, scale));",
           "what": "new-only files apply immediately"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "function cleanRow(x: Record<string, unknown>): ImportRow | null {",
+          "find": "function cleanRow(x: Record<string, unknown>, scale: ImportScale | undefined): ImportRow | null {",
           "what": "server re-validation of each row"
         }
       ]

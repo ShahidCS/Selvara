@@ -15,8 +15,9 @@ import { COMPANY_HEADER } from "@/lib/companyHeader";
 /** maxDuration: an integration sync needs more than the default time; each sync also stops itself well before this. */
 export const config = { api: { bodyParser: false }, maxDuration: 60 };
 const JSON_MAX = 16 * 1024;
-/** Adding a framework carries up to 300 requirement lines of 200 characters; a risk register import up to 5,000 converted rows. */
-const LARGE_JSON: Record<string, number> = { "POST ws/frameworks": 96 * 1024, "POST ws/risks/import": 1024 * 1024, /* a signed audit checkpoint (LOG-05): about 170 bytes a company */ "POST admin/audit/checkpoints/verify": 2 * 1024 * 1024, "POST ws/auditlog/checkpoint": 2 * 1024 * 1024, /* browsers' CSP reports, smaller than the default */ "POST csp-report": 8 * 1024 };
+/** Adding a framework carries up to 300 requirement lines of 200 characters; a risk register import up to 5,000 rows, with the converted
+ *  scores as the file writes them. */
+const LARGE_JSON: Record<string, number> = { "POST ws/frameworks": 96 * 1024, "POST ws/risks/import": 1280 * 1024, /* a signed audit checkpoint (LOG-05): about 170 bytes a company */ "POST admin/audit/checkpoints/verify": 2 * 1024 * 1024, "POST ws/auditlog/checkpoint": 2 * 1024 * 1024, /* browsers' CSP reports, smaller than the default */ "POST csp-report": 8 * 1024 };
 /** Vendor questionnaire answers: at most 90 questions (the full assessment of 40 and 50 of the company's own), a character takes up to 3 bytes in
  *  UTF-8. The portal's draft carries comments of 2,000 characters; a member's draft or submission answers of 4,000. */
 const PORTAL_DRAFT_MAX = 640 * 1024; const MEMBER_ANSWERS_MAX = 1280 * 1024;
