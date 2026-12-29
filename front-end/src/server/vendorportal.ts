@@ -200,7 +200,9 @@ const verifyEmail = guard(async (d, r) => {
   if (out === null || out === "dead") return err(404, DEAD);
   // a wrong address gets the same answer as the right one (no code is sent), so the reply never reveals the invited address
   const wait = err(429, "Too many codes asked for. Wait an hour, then try again."); // the same limits for both
-  if (out === "mismatch") return (await codeAskedFrom(d, r)) && (await under(d, "vp-miss", miss, CODES_PER_HOUR)) ? ok({ sent: true, to: maskEmail(email) }) : wait;
+  if (out === "mismatch") { // the address is kept first, so asking again for it stays one address whatever the network's limit says
+    const mine = await under(d, "vp-miss", miss, CODES_PER_HOUR); return (await codeAskedFrom(d, r)) && mine ? ok({ sent: true, to: maskEmail(email) }) : wait;
+  }
   if (!(await sendCode(d, r, { tenantId: k.tenantId, purpose: "vendor-portal", subject: k.qid, email }, "the security questionnaire"))) return wait;
   return ok({ sent: true, to: maskEmail(email) });
 });

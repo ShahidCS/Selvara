@@ -1,3 +1,4 @@
+import { CODE_REFUSED } from "@/server/visitor";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Payments } from "@/server/billing";
@@ -301,9 +302,9 @@ describe("owner decision 2026-12-05: a wrong emailed code on the public Trust Ce
     const wrong = String((Number(good) + 1) % 1_000_000).padStart(6, "0");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      for (let i = 1; i <= 4; i++) expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: wrong }))).toEqual([400, "That code did not work."]);
-      expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: wrong }))).toEqual([400, "Too many wrong codes. Ask for a new one."]);
-      expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: good }))).toEqual([400, "That code has expired. Ask for a new one."]); // the fifth ended it
+      for (let i = 1; i <= 4; i++) expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: wrong }))).toEqual([400, CODE_REFUSED]);
+      expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: wrong }))).toEqual([400, CODE_REFUSED]);
+      expect(err(await call("POST", "trust-public/acme-eu/verify", { email: EMAIL, code: good }))).toEqual([400, CODE_REFUSED]); // the fifth ended it
       const lines = warn.mock.calls.map((c) => String(c[0])).filter((x) => x.includes("trust-public.code.failed"));
       expect(lines).toHaveLength(5);
       expect(lines.every((x) => !x.includes(EMAIL) && !x.includes(wrong) && JSON.parse(x).subject.length === 16)).toBe(true); // a keyed hash, never the address

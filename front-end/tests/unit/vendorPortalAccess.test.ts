@@ -41,6 +41,12 @@ describe("while the company cannot accept files", () => {
     const c = await VendorCompany.start(); c.d.scanner = scanner; Object.defineProperty(c.d.files, "configured", { value: false }); const s = await c.signIn();
     expect((await c.answer(s, "Y", "Described here"))).toMatchObject({ files: false, readiness: { ready: true } });
   });
+  it("when the company's choice cannot be read, nothing is sent on the strength of it", async () => {
+    const c = await VendorCompany.start(); const s = await c.signIn(); await c.answer(s, "Y", "Described here"); const read = c.dir.governanceOf.bind(c.dir);
+    c.dir.governanceOf = async () => { throw new Error("not reachable"); };
+    expect((await c.submit(s)).status).toBe(500); expect((await c.seen().catch(() => null))?.status ?? "Sent").toBe("Sent");
+    c.dir.governanceOf = read; expect((await c.seen()).status).toBe("Sent"); expect((await c.submit(s)).status).toBe(200);
+  });
   it("the shared rule", () => {
     expect(hasEvidence({ comment: " " }, false)).toBe(false); expect(hasEvidence({ comment: "x" }, false)).toBe(true); expect(hasEvidence({ comment: "x" }, true)).toBe(false); expect(hasEvidence({ file: {} }, true)).toBe(true);
     expect([evidenceGap(false), evidenceGap(true)]).toEqual(["Evidence not attached", "New evidence not attached"]);
@@ -59,6 +65,19 @@ describe("asking for a new code", () => {
     const c = await VendorCompany.start(); for (let i = 0; i < 4; i++) expect((await ask(c, "contcat@vendor.example")).status).toBe(200);
     expect(c.logged("vendor.portal.email_mismatch")).toHaveLength(1); expect((await ask(c, LEAD)).status).toBe(200); // the right address still works
     expect((await ask(c, "second@vendor.example")).status).toBe(200); expect((await ask(c, "third@vendor.example")).status).toBe(404); expect((await ask(c, LEAD)).status).toBe(404);
+  });
+  it("a code that does not open the page gets one answer, whichever address was typed and whatever the reason", async () => {
+    const c = await VendorCompany.start(); await ask(c, LEAD); await ask(c, "contcat@vendor.example"); const good = c.code(); const wrong = good === "000000" ? "111111" : "000000";
+    const check = async (email: string, code: string) => { const r = await c.portal("POST", "verify-code", { token: c.token(), email, code }); return [r.status, error(r)]; };
+    const other = await check("contcat@vendor.example", wrong); expect(other[0]).toBe(400);
+    for (let i = 0; i < 6; i++) expect(await check(LEAD, wrong)).toEqual(other); // wrong, the fifth try, and no code left
+    expect(await check(LEAD, good)).toEqual(other); expect(c.logged("vendor.portal.code_failed")).toHaveLength(5);
+    await ask(c, LEAD); c.clock += 11 * 60_000; expect(await check(LEAD, c.code())).toEqual(other); // too late
+  });
+  it("an address asked for while the network's limit is reached still counts as one address", async () => {
+    const c = await VendorCompany.start(); for (let i = 0; i < 6; i++) for (let k = 0; k < 5; k++) await c.portal("POST", "verify-email", { token: c.token(), email: LEAD });
+    for (let i = 0; i < 3; i++) expect((await ask(c, "contcat@vendor.example")).status).toBe(429);
+    expect(c.logged("vendor.portal.email_mismatch")).toHaveLength(1); expect(c.logged("vendor.portal.link_ended")).toHaveLength(0);
   });
   it("a new code replaces the one before", async () => {
     const c = await VendorCompany.start(); await ask(c, LEAD); const old = c.code(); await ask(c, LEAD); const now = c.code(); const check = (code: string) => c.portal("POST", "verify-code", { token: c.token(), email: LEAD, code });

@@ -36,22 +36,26 @@ export async function sendCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "la
   await sendMail(d, v.email, { t: "code", code, purpose: purposeText }, { tenantId: v.tenantId, actor: "Visitor", ip: r.ip });
   return true;
 }
+/** The one answer to a code that does not open the page: a wrong, used or expired one, one try too many, or an address no code was sent to. It
+ *  never says which, so it does not show whether the address is the invited one. */
+export const CODE_REFUSED = "That code did not work. Check it, or ask for a new one: a code works for 10 minutes and 5 tries.";
 /** A wrong code tried against a live code: which of its 5 tries it was, and whether it ended the code. */
 export interface WrongCode { attempt: number; ended: boolean }
 /** Checks a code; on success the visitor's session cookie. Every try is counted first, atomically, in the company's own counter (one
  *  per code, `insert … on conflict … returning` in the database), so tries sent in parallel cannot exceed 5; the fifth ends the code. At most
  *  60 checks an hour from one network address. A wrong code against a live code says which try it was (`wrong`), so the caller can record it;
- *  the hourly limit, an expired or missing code and tries past the fifth do not (no live code was tried), so at most 5 a code are reported. */
+ *  the hourly limit, an expired or missing code and tries past the fifth do not (no live code was tried), so at most 5 a code are reported.
+ *  The person gets CODE_REFUSED in every case but the hourly limit. */
 export async function checkCode(d: Deps, r: Req, v: Omit<Visitor, "created" | "last">, code: string, extra?: () => Promise<Pick<Visitor, "mfaGen">>): Promise<{ ok: true; cookie: string } | { ok: false; error: string; wrong?: WrongCode }> {
   if (!(await under(d, "vcheck-ip", h(r.ip).slice(0, 32), 60))) return { ok: false, error: "Too many attempts. Wait an hour, then try again." };
   const k = codeKey(v); const rec = await d.store.kvGet<{ hash: string; exp: number }>("vcode", k);
-  if (!rec || rec.exp < d.now()) return { ok: false, error: "That code has expired. Ask for a new one." };
+  if (!rec || rec.exp < d.now()) return { ok: false, error: CODE_REFUSED };
   const n = await d.ws.tx({ id: "", name: "Visitor", role: "viewer", tenantId: v.tenantId, ip: r.ip }, d.now(), (t) => t.next(`vc-${h(`${k}|${rec.exp}`).slice(0, 32)}`, 0));
-  if (n > 5) { await d.store.kvDel("vcode", k); return { ok: false, error: "Too many wrong codes. Ask for a new one." }; }
+  if (n > 5) { await d.store.kvDel("vcode", k); return { ok: false, error: CODE_REFUSED }; }
   const a = Buffer.from(h(String(code).replace(/\D/g, "").slice(0, 6))); const b = Buffer.from(rec.hash);
   if (!timingSafeEqual(a, b)) {
     if (n >= 5) await d.store.kvDel("vcode", k);
-    return { ok: false, error: n >= 5 ? "Too many wrong codes. Ask for a new one." : "That code did not work.", wrong: { attempt: n, ended: n >= 5 } };
+    return { ok: false, error: CODE_REFUSED, wrong: { attempt: n, ended: n >= 5 } };
   }
   await d.store.kvDel("vcode", k);
   const token = randomBytes(32).toString("base64url"); const now = d.now();

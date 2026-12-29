@@ -32,11 +32,12 @@ export async function setUploadLimitMb(t: WsTx, mb: number): Promise<number> {
 export const OUTSIDE_SURFACES: readonly UploadSurface[] = ["vendor-portal"];
 export const NOT_SCANNED = "Files cannot be accepted at the moment. Describe the evidence in the comment instead: your customer sees that no file is attached.";
 /** Whether files from outside the company can be accepted now: with a scanner, or when the company accepts them unscanned
- *  (upload.outsideUnscanned, Standard plan only). Read before the unit of work (connGuard.ts); a failed read is a no (deny by default). */
+ *  (upload.outsideUnscanned, Standard plan only). Read before the unit of work (connGuard.ts); a failed read is an error, never an
+ *  answer: "no" would let a comment stand in for a file. */
 export async function outsideFilesAccepted(d: Deps, tenantId: string): Promise<boolean> {
   if (d.scanner) return true;
-  const g = await d.dir.governanceOf(tenantId, "").catch(() => null);
-  return !!g && settingOf<string>(effectiveAll(g.platform, g.company), "upload.outsideUnscanned") === "accept";
+  const g = await d.dir.governanceOf(tenantId, "");
+  return settingOf<string>(effectiveAll(g.platform, g.company), "upload.outsideUnscanned") === "accept";
 }
 /** Checks the request's file for `surface`, or throws the refusal (audited, 422). */
 export async function acceptUpload(d: Deps, actor: Actor, r: Req, surface: UploadSurface, where = ""): Promise<Accepted> {
@@ -45,7 +46,7 @@ export async function acceptUpload(d: Deps, actor: Actor, r: Req, surface: Uploa
   if (!scanner && OUTSIDE_SURFACES.includes(surface)) {
     // phase 4b (review section 1.1 item 11): a file from outside the company goes live only once scanned, unless the company accepts the
     // risk
-    if (!(await outsideFilesAccepted(d, actor.tenantId))) {
+    if (!(await outsideFilesAccepted(d, actor.tenantId).catch(() => false))) { // a file is refused when the choice cannot be read
       logSecurityEvent({ event: "upload.scan.required", ip: r.ip, route: r.route, ...(actor.id ? { userId: actor.id } : {}) }, d.now());
       await d.ws.tx(actor, d.now(), (t) => t.audit("file.refused", `${SURFACE_LABEL[surface]}${where ? ` ${where}` : ""}: no malware scanner is set up, and the company requires one for files from outside`.slice(0, 600), "Security"));
       throw new WsRefused(NOT_SCANNED, 422);

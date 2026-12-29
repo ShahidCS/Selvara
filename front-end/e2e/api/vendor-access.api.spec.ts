@@ -58,3 +58,18 @@ test("the link names the company and its last day; a mistyped address, a new cod
   // a reload without the link asks for the link first
   s.jar.session = ""; await page.reload(); await expect(page.getByRole("heading", { name: "Open the link in your email again" })).toBeVisible({ timeout: 30_000 });
 });
+
+test("when files are accepted again while the page is open, a refused submission brings Add file back", async ({ page, baseURL }) => {
+  test.setTimeout(240_000);
+  const s = await setup(baseURL!, page); const token = s.link; const call = async (path: string, body: Record<string, unknown>) => {
+    const r = await s.api.call("POST", `vendor-portal/${path}`, body, undefined, {}, s.jar.session ? { [VCOOKIE]: s.jar.session } : {}); expect(r.status, path).toBe(200);
+    for (const c of r.cookies ?? []) { const m = c.match(new RegExp(`${VCOOKIE}=([^;]*)`)); if (m) s.jar.session = m[1]; } return r.body as { secret: string };
+  };
+  await call("verify-email", { token, email: LEAD }); await call("verify-code", { token, email: LEAD, code: s.code() }); const { secret } = await call("mfa/enroll", {}); await call("mfa/confirm", { code: await totpAt(secret, s.api.d.now()) });
+  await page.goto("/vendor-portal"); await expect(page.getByText("Files cannot be added at the moment.")).toBeVisible({ timeout: 60_000 });
+  for (const g of await page.getByRole("radiogroup").all()) await g.getByLabel("Yes", { exact: true }).check();
+  for (const q of await page.getByRole("group", { name: /\(required\)/ }).all()) await q.getByRole("textbox").fill("Independent report from May");
+  const submit = page.getByRole("button", { name: `Submit to ${CUSTOMER}` }); await expect(submit).toBeEnabled({ timeout: 30_000 });
+  s.api.d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) } as unknown as typeof s.api.d.scanner; await submit.click();
+  await expect(page.getByText(/still need evidence attached/).first()).toBeVisible({ timeout: 30_000 }); await expect(page.getByText("Add file").first()).toBeVisible(); await expect(page.getByText("Files cannot be added at the moment.")).toHaveCount(0); await expect(submit).toBeDisabled();
+});

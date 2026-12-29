@@ -71,6 +71,8 @@ const LINK_ENDED = "The link you opened no longer works. This page shows the que
 const lastDay = (at: number) => formatInstantDay(at, browserZone());
 /** A refusal that means this page's session is over: it ended, or the browser is signed in to another questionnaire. */
 const isOver = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.code === OTHER_QUESTIONNAIRE);
+/** The server refused what the page allowed: the page may be out of date. */
+const refusedNow = (e: unknown) => e instanceof ApiError && (e.status === 400 || e.status === 409 || e.status === 422);
 const answersTo = (ids: string[]) => `${ids.length === 1 ? "answer" : "answers"} to ${someIds(ids)}`;
 /** The questionnaire as the server has it now, from a save that met newer answers (409 with `conflicts`); null for any other refusal. */
 const conflictOf = (e: unknown): (Portal & { conflicts: string[]; error: string }) | null => {
@@ -192,10 +194,12 @@ export default function ApiVendorPortal() {
     if (!authed) return;
     return watchIdle(() => void signOut("Session ended after 15 minutes without a saved change."));
   }, [authed, signOut]);
+  /** The questionnaire as it is now, after a refusal: whether files can be added may have changed since the page was opened. */
+  const refresh = useCallback(async () => { try { take(await answered(apiFetch<Portal>("/vendor-portal/questionnaire"))); } catch { /* the message about the refusal stays */ } }, [take]);
   const submit = async () => {
     if (busy) return; setBusy(true);
     try { const x = await post<Portal>("/vendor-portal/submit", {}); setP(x); setStep("done"); setToast(x.version > 1 ? `Clarification sent as version ${x.version}.` : "Thank you. Your answers were submitted.", "ok"); }
-    catch (e) { if (isOver(e)) over(e, leave.current?.keep() ?? []); else setToast(msg(e, "Could not submit. Try again."), "bad"); }
+    catch (e) { if (isOver(e)) over(e, leave.current?.keep() ?? []); else { setToast(msg(e, "Could not submit. Try again."), "bad"); if (refusedNow(e)) await refresh(); } }
     setBusy(false);
   };
   return (
@@ -229,7 +233,7 @@ export default function ApiVendorPortal() {
             {step === "dead" ? token ? <Notice title="This link does not work">Open the link in your latest email again. If it still does not work, it may have expired, been replaced by a newer one, or been used with another address too often: ask your contact at the company to send a new link.</Notice>
               : <Notice title="Open the link in your email again">This page opens from the link in your email. Open it again to go on; the answers you saved are still there. If the link does not work, ask your contact at the company to send a new one.</Notice> : null}
             {step === "portal" && p && p.lead !== false ? <Collaborators p={p} setP={take} onToast={setToast} onOver={over} leave={leave} /> : null}
-            {step === "portal" && p ? <Answers p={p} take={take} onSubmit={submit} busy={busy} onToast={setToast} leave={leave} kept={kept} onOver={over} /> : null}
+            {step === "portal" && p ? <Answers p={p} take={take} onSubmit={submit} busy={busy} onToast={setToast} leave={leave} kept={kept} onOver={over} refresh={refresh} /> : null}
             {step === "done" && p ? <Notice title={p.version > 1 ? `Clarification received (version ${p.version})` : "Thank you, your answers were submitted"}>Reference {p.id}. {p.customer} reviews them and may ask for a clarification on some answers, by email. Your answers can no longer be changed unless they do.</Notice> : null}
           </main>
           <aside aria-label="Access and security" style={{ flex: "1 1 300px", minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -310,7 +314,7 @@ function Collaborators({ p, setP, onToast, onOver, leave }: { p: Portal; setP: (
 
 const answerText = (a: Value) => (a.answer || a.comment ? `${ANSWERS.find(([v]) => v === a.answer)?.[1] ?? "No answer chosen"}${a.comment ? `. ${a.comment}` : ""}` : "No answer");
 type Value = Pick<Item, "answer" | "comment">;
-function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p: Portal; take: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void; leave: { current: Leave | null }; kept: Edits<Value>; onOver: (e: unknown, left: string[]) => void }) {
+function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver, refresh }: { p: Portal; refresh: () => Promise<void>; take: (x: Portal) => void; onSubmit: () => void; busy: boolean; onToast: (m: string, tone?: VpTone) => void; leave: { current: Leave | null }; kept: Edits<Value>; onOver: (e: unknown, left: string[]) => void }) {
   const editable = editableOf(p);
   const [limit] = useState(() => p.uploadMax || UPLOAD_MAX_BYTES);
   const timer = useRef(0); const [saving, setSaving] = useState<"" | "saving" | "saved" | "failed">("");
@@ -357,7 +361,7 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
       const j = await res.json().catch(() => ({})); const refused = new ApiError(res.status, String(j.error ?? ""), j.code);
       if (!res.ok && isOver(refused)) { onOver(refused, keep()); return; } sessionSeen();
       if (res.status === 409 && j.items) take(j as Portal); // another file was attached meanwhile: it is shown now, to replace or to keep
-      if (!res.ok) { onToast(j.error || "The file could not be added.", "bad"); return; }
+      if (!res.ok) { onToast(j.error || "The file could not be added.", "bad"); if (refusedNow(refused) && !j.items) await refresh(); return; }
       take(j as Portal); onToast(`${f.name} added.`, "ok");
     } catch { onToast("The file could not be added. Check your connection.", "bad"); }
   };
