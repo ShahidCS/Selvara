@@ -21,6 +21,8 @@
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
 
+import type { ClosureRejection } from "./rulesWs";
+
 export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
   | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "evidence-update" | "join-request" | "test-signoff" | "audit-item";
 export interface ActionItem {
@@ -35,7 +37,7 @@ export interface ActionItem {
 /** A progress note as My Work shows it (GAP-028). */
 export interface OwnedNote { at: number; by: string; text: string }
 /** What the owner path needs, for the items the person owns in a module their role cannot open (GAP-028/GAP-045). */
-export interface OwnedIssue { id: string; title: string; sev: string; status: string; dueDate: string; notes: OwnedNote[]; closure: { by: string; at: string; note: string; mine: boolean } | null }
+export interface OwnedIssue { id: string; title: string; sev: string; status: string; dueDate: string; notes: OwnedNote[]; closure: { by: string; at: string; note: string; mine: boolean } | null; rejected?: ClosureRejection }
 export interface OwnedAction { riskId: string; n: number; text: string; due: string; notes: OwnedNote[] }
 /** `at`: an instant (production) or the demonstration's relative text ("2d ago"). */
 export interface OwnedAiSignal { id: string; at: number | string; sev: string; source: string; text: string; rec: string }

@@ -13,10 +13,10 @@ import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, closureSignedOff, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
   issueWriteBlock, localDayOf, roleBlock,
-  archivedControlBlock, recordTitleBlock,
+  archivedControlBlock, closureRejectedText, recordTitleBlock, type ClosureRejection,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { workOwner } from "./risk";
 import type { Actor, Rec, RecordAuditEntry, WsTx } from "./store";
 
@@ -25,6 +25,7 @@ export interface Issue {
   tasks: { text: string; done: boolean }[]; rootCause: string; corrective: string; linkedControls: string[]; linkedRisks: string[];
   closure?: { approvalId: string; by: string; byId: string; at: string; note: string };
   verification?: { by: string; at: string; note: string; approvalId: string; proposedBy: string };
+  rejected?: ClosureRejection;
   source?: string;
   /** BP-001: the direct closure in force (Low and Medium), as `verification` is for a verified one. */
   closedBy?: { by: string; byId: string; at: string };
@@ -108,7 +109,7 @@ export async function proposeClosureIn(t: WsTx, rec: Rec<Issue>, noteIn: unknown
   assertApprovers(t.actor, deciders, { ...CLOSURE, forbid: [x.ownerId], needs: 1, none: NO_CLOSURE_VERIFIER });
   const a = await t.request({ kind: "issue.close", title: `Verify closure of ${x.id} ${x.title}`.slice(0, 200), subject: x.id, payload: { issueId: x.id, note }, needs: 1,
     approverRoles: ["admin", "owner", "analyst"], forbid: [x.ownerId].filter(Boolean), ttlMs: ISSUE_CLOSE_TTL_H * 3600_000 });
-  x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note };
+  x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note }; delete x.rejected;
   await t.update("issue", rec.id, x, rec.version);
   await t.audit("issue.closure.proposed", `${x.id} (${x.sev}) ${a.id} by ${t.actor.name}${opts.via ? `; ${opts.via}` : ""}`, "Control");
   return a.id;
@@ -219,7 +220,7 @@ export function issueRoutes(h: WsHelpers) {
         reopenedBy: me.name, reopenedById: me.id, reopenedAt: isoDayOf(t.now), reason });
       delete x.verification; delete x.closure; delete x.closedBy;
     }
-    if (to === "Closed") x.closedBy = { by: me.name, byId: me.id, at: isoDayOf(t.now) };
+    if (to === "Closed") { x.closedBy = { by: me.name, byId: me.id, at: isoDayOf(t.now) }; delete x.rejected; }
     x.status = to; x.progressed = true; await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${reason ? `; reason: ${reason}` : ""}${verified ? "; earlier verification kept in the closure history" : ""}`, "Control");
     if (to === "Closed") await followFinding(t, x, true, "closed");
@@ -236,7 +237,8 @@ export function issueRoutes(h: WsHelpers) {
     if (decision === "reject") {
       await t.setApproval(a!.id, "Rejected", note); await t.audit("approval.issue.close.rejected", `${a!.title} (${a!.id}); reason: ${note}`, "Approval");
       await t.audit("issue.closure.rejected", `${x.id} ${a!.id} by ${me.name}: ${note}`, "Control");
-      await t.notify(x.closure!.byId, `${me.name} rejected the closure of issue ${x.id}: ${note.slice(0, 120)}`, `/ws/issues/${x.id}`);
+      x.rejected = { by: me.name, at: isoDayOf(t.now), note }; await t.update("issue", rec.id, x, rec.version);
+      await tellAboutRecord(t, [x.closure!.byId], "issues", `/ws/issues/${x.id}`, closureRejectedText(me.name, x.id, note));
       return false;
     }
     await t.vote(a!.id, note); await t.setApproval(a!.id, "Approved", note);

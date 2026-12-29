@@ -825,6 +825,11 @@ export function issueDueText(due: string, today: string): string {
   return d < 0 ? `Overdue ${-d}d` : d === 0 ? "Due today" : `Due ${d}d`;
 }
 /** BP-001: what an issue keeps of its work. Fields are absent on older issues. */
+/** The last refusal of an issue's closure: kept on the issue, in full, until its closure is proposed again or the issue closes. */
+export interface ClosureRejection { by: string; at: string; note: string }
+/** What the person who proposed the closure is told; the whole reason is on the issue the notice opens. */
+export const closureRejectedText = (by: string, id: string, note: string): string =>
+  note.length > 120 ? `${by} rejected the closure of issue ${id}: ${note.slice(0, 119)}… Open it to read the full reason.` : `${by} rejected the closure of issue ${id}: ${note}`;
 export interface IssueWork { status: string; progressed?: boolean; tasks?: unknown[]; notes?: unknown[]; closure?: unknown; verification?: unknown; closures?: unknown[]; rootCause?: string; corrective?: string }
 /** BP-001: whether work was ever recorded on an issue: a status move, a task, a progress note, a root cause or corrective action, or a closure
  *  request (whatever became of it). Such an issue is a record and is never deleted. */

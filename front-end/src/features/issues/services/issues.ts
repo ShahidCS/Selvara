@@ -124,7 +124,7 @@ export function setIssueStatus(id: string, status: string, reason = "") {
       i.closures = [...(i.closures ?? []), { ...(signed ? { closure: signed } : {}), ...(i.verification ? { verification: i.verification } : {}), ...(i.closedBy ? { closedBy: i.closedBy } : {}), reopenedBy: me, reopenedAt: isoDay(), reason: why }];
       delete i.verification; delete i.closure; delete i.closedBy;
     }
-    if (status === "Closed") i.closedBy = { by: me, at: isoDay() };
+    if (status === "Closed") { i.closedBy = { by: me, at: isoDay() }; delete i.rejected; }
     i.status = status; i.progressed = true;
     wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : "") + (why ? `; reason: ${why}` : ""), "Control");
     if (status === "Closed") followFindingDemo(i.id, true, "closed"); else if (from === "Closed") followFindingDemo(i.id, false, "reopened");
@@ -138,7 +138,7 @@ export function proposeClosure(id: string, note: string) {
     if (!isHighSev(i.sev)) throw new SodError("Only High/Critical issues need verification; move the status directly.");
     const n = reasonText(note, 10, "A description of the fix"); assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
     const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`, subject: i.id, payload: { issueId: i.id, note: n }, needs: 1, approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: 24 * 14 });
-    i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note: n };
+    i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note: n }; delete i.rejected;
     wsLog("issue.closure.proposed", `${i.id} (${i.sev}) ${a.id} by ${a.requestedBy}`, "Control");
     return a.id;
   }, () => post<string>(`/issues/${enc(id)}/closure`, { note }));
@@ -147,7 +147,7 @@ export function decideClosure(id: string, decision: "verify" | "reject", note: s
   return viaApi(() => {
     const i = need(id); guard(whyCannotVerify(i)); const a = pendingClosure(i)!;
     const n = reasonText(note, 10, "A verification note"); const me = getActor().name;
-    if (decision === "reject") { engineReject(a.id, n); wsLog("issue.closure.rejected", `${i.id} ${a.id} by ${me}: ${n}`, "Control"); return false; }
+    if (decision === "reject") { engineReject(a.id, n); i.rejected = { by: me, at: isoDay(), note: n }; wsLog("issue.closure.rejected", `${i.id} ${a.id} by ${me}: ${n}`, "Control"); return false; }
     engineApprove(a.id, n);
     const from = i.status; i.status = "Closed"; i.verification = { by: me, at: isoDay(), note: n, approvalId: a.id, proposedBy: a.requestedBy };
     wsLog("issue.closed.verified", `${i.id} (${i.sev}): ${from} → Closed; proposed by ${a.requestedBy}, verified by ${me} (${a.id})`, "Control");

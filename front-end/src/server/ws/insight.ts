@@ -68,7 +68,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: can("issues") ? `/ws/issues/${i.id}` : null, due: i.dueDate || null, decision: false, sev: i.sev === "Critical" || i.sev === "High" ? "High" : i.sev === "Low" ? "Low" : "Medium", ...(own ? { own } : {}) });
     if (own) {
       const p = await pendingClosureOf(t, i);
-      owned.issues.push({ id: i.id, title: i.title, sev: i.sev, status: i.status, dueDate: i.dueDate, notes: notesOf(i.notes), closure: p && i.closure ? { by: i.closure.by, at: i.closure.at, note: i.closure.note, mine: i.closure.byId === me.id } : null });
+      owned.issues.push({ id: i.id, title: i.title, sev: i.sev, status: i.status, dueDate: i.dueDate, notes: notesOf(i.notes), closure: p && i.closure ? { by: i.closure.by, at: i.closure.at, note: i.closure.note, mine: i.closure.byId === me.id } : null, ...(i.rejected ? { rejected: { by: i.rejected.by, at: i.rejected.at, note: i.rejected.note } } : {}) });
     }
   }
   // open risk treatment actions, risk reviews the person decides, and the risk follow-ups they own

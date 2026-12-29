@@ -19,6 +19,7 @@ import { wsMeta } from "@/services/ws";
 import { addActionNote, addIssueNote, describeAiSystem, markActionDone, proposeIssueClosure, recordRiskReview, triageAiSignal, withdrawIssueClosure, decideRequest } from "./services/owned";
 import { ImportDiffView } from "@/features/risk";
 import { openEmergencyReview } from "@/features/policies";
+import { ClosureRejected } from "@/components/kit/ClosureRejected";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { RISK_REVIEW_ASK } from "@/lib/riskReview";
 
@@ -109,7 +110,8 @@ export function OwnedIssueDialog({ id, close }: { id: string; close: () => void 
               <div style={{ flex: "1 1 240px", minWidth: 0 }}><strong>Awaiting verification.</strong> Proposed by {x.closure.mine ? "you" : x.closure.by} on {formatDay(x.closure.at)}: {x.closure.note}</div>
               {x.closure.mine ? <button className="btn btn-secondary sm" disabled={busy} onClick={() => void withdraw()}>Withdraw proposal</button> : null}
             </div>
-          ) : (
+          ) : (<>
+            {x.rejected ? <ClosureRejected r={x.rejected} /> : null}
             <div className={err ? "field err" : "field"}>
               <label htmlFor="oi-fix">What was fixed</label>
               <textarea className="input" id="oi-fix" rows={3} maxLength={500} style={{ resize: "vertical" }} value={fix} onChange={(e) => setFix(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "oi-fix-err oi-fix-help" : "oi-fix-help"} />
@@ -117,7 +119,7 @@ export function OwnedIssueDialog({ id, close }: { id: string; close: () => void 
               {err ? <p className="field help errmsg" id="oi-fix-err" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 6 }}><button className="btn btn-primary sm" disabled={busy} onClick={() => void propose()}>Propose closure</button></div>
             </div>
-          )}
+          </>)}
         </section>
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot>

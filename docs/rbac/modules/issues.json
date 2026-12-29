@@ -126,7 +126,7 @@
     },
     {
       "trigger": "Closure rejected",
-      "recipients": "the proposer",
+      "recipients": "the proposer, with a link to the issue (to My Work when their role does not open Issues). Who rejected it, when and the whole reason stay on the issue and in its owner's My Work until its closure is proposed again",
       "channel": "in-app"
     },
     {

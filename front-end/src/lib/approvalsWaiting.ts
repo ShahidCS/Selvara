@@ -102,7 +102,7 @@ export function actionableFor(role: string): Actionable {
   for (const i of assignedIssues(role)) {
     const own = opens("issues") ? undefined : `issue:${i.id}`;
     tasks.push({ id: `issue:${i.id}`, kind: "issue", title: `${i.id} ${i.title}`, detail: `${i.sev} severity, ${i.status}`, path: own ? null : `/ws/issues/${encodeURIComponent(i.id)}`, due: demoDue(i.due), decision: false, sev: i.sev === "Low" ? "Low" : i.sev === "Medium" ? "Medium" : "High", ...(own ? { own } : {}) });
-    if (own) owned.issues.push({ id: i.id, title: String(i.title), sev: String(i.sev), status: String(i.status), dueDate: demoDue(i.due) ?? "", notes: notesOf(i.notes), closure: closureOf(i, me) });
+    if (own) owned.issues.push({ id: i.id, title: String(i.title), sev: String(i.sev), status: String(i.status), dueDate: demoDue(i.due) ?? "", notes: notesOf(i.notes), closure: closureOf(i, me), ...(i.rejected ? { rejected: i.rejected } : {}) });
   }
   for (const r of DATA.risks as any[]) if (r.status !== "Closed") (r.actions ?? []).forEach((a: any, n: number) => {
     if (!isSamePerson(a.owner, me) || a.done || a.cancelled) return;

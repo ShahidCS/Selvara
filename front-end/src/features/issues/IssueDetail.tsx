@@ -11,6 +11,7 @@ import { iAm } from "@/lib/grcSod";
 import * as svc from "@/features/issues/services/issues";
 import { useRiskDrawer } from "@/features/risk";
 import { DueText, attempt, openAddTask, openDecideClosure, openDelete, openLink, openProposeClosure, openReopen } from "./IssueLayers";
+import { ClosureRejected } from "@/components/kit/ClosureRejected";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
 import { API_ON } from "@/lib/rbac";
@@ -62,6 +63,8 @@ export function IssueDetail({ id }: { id: string }) {
             {verifyWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{verifyWhy}</p> : null}
           </div></div>
         ) : null}
+
+        {i.rejected && !pend ? <ClosureRejected r={i.rejected} /> : null}
 
         <div className="rec-grid">
           <div className="rec-main">

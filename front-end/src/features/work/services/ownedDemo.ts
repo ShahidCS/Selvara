@@ -79,7 +79,7 @@ export function proposeIssueClosureDemo(id: string, noteIn: unknown): { approval
   assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
   const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`.slice(0, 200), subject: i.id, payload: { issueId: i.id, note }, needs: 1,
     approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: ISSUE_CLOSE_TTL_H });
-  i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note };
+  i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note }; delete i.rejected;
   wsLog("issue.closure.proposed", `${i.id} (${i.sev}) ${a.id} by ${a.requestedBy}; ${OWNER_VIA}`, "Control");
   return { approvalId: a.id };
 }
