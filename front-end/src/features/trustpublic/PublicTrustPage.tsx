@@ -35,10 +35,14 @@ export default function PublicTrustPage({ code }: { code: string }) {
     if (API_MODE !== "http") return;
     let on = true;
     apiFetch<View>(base).then((x) => { if (on) { setV(x); setState("ok"); } }, (e: unknown) => { if (on) setState(notOpen(e)); });
-    // one-click unsubscribe from an update email (the token is in the address fragment, never sent to a server log)
-    const tok = /(?:^|[#&])unsubscribe=([A-Za-z0-9_-]{20,64})/.exec(window.location.hash)?.[1];
-    if (tok) { window.history.replaceState(null, "", window.location.pathname); post(`${base}/unsubscribe`, { token: tok }).then(() => { if (!on) return; setNote({ text: "You are unsubscribed from Trust Center updates.", ok: true }); void reload(); }, (e) => { if (on) setNote({ text: msg(e), ok: false }); }); }
     return () => { on = false; };
+  }, [base]);
+  // one-click unsubscribe from an update email (the token is in the address fragment, never sent to a server log). The token is used once, so its
+  // answer is shown whenever it comes, whatever the page itself could load
+  useEffect(() => {
+    const tok = API_MODE === "http" ? /(?:^|[#&])unsubscribe=([A-Za-z0-9_-]{20,64})/.exec(window.location.hash)?.[1] : undefined; if (!tok) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    post(`${base}/unsubscribe`, { token: tok }).then(() => { setNote({ text: "You are unsubscribed from Trust Center updates.", ok: true }); void reload(); }, (e) => setNote({ text: msg(e), ok: false }));
   }, [base, reload]);
   const say = (text: string, ok = true) => setNote({ text, ok });
   // the visitor's session ended (15 minutes without a request): the page says so and asks for the address again; what is typed stays

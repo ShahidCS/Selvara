@@ -49,7 +49,7 @@ test("a questionnaire link that does not open: not available for now, a connecti
 
 test("a clarification: the other answers cannot change, and their files can still be opened", async ({ page, baseURL }) => {
   test.setTimeout(240_000);
-  const s = await setup(page, baseURL!); const id = await s.send(); await s.signIn();
+  const s = await setup(page, baseURL!); s.api.d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) } as typeof s.api.d.scanner; const id = await s.send(); await s.signIn();
   const v = (await s.go("GET", "vendor-portal/questionnaire")).body as { questions: { id: string }[] }; const [one, two] = v.questions.map((q) => q.id);
   await s.post("draft", { items: Object.fromEntries(v.questions.map((q) => [q.id, { answer: "N", comment: "Not in place", rev: 0 }])) });
   expect((await s.go("POST", `vendor-portal/files/${one}`, { name: "access-policy.pdf" }, onePagePdf(), { name: ["access-policy.pdf"] })).status).toBe(200); await s.post("submit");
