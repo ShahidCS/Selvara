@@ -356,6 +356,11 @@ const link = guard(async (d, r) => {
   const same = open && !!k && k.tenantId === v.tenantId && k.qid === v.subject && (!to || to.email === v.email);
   return ok({ session: !open ? "none" : same ? "same" : "other", works: !!to?.works, mail: mailConfigured(d) });
 });
+/** Signing out ends the session of the questionnaire the page shows. A page of another one, still open in another tab, ends nothing. */
+const signOut = guard(async (d, r) => {
+  const page = r.headers[VENDOR_PAGE_HEADER.toLowerCase()]; const v = page ? await visitorOf(d, r, "vendor-portal") : null;
+  return v && page !== pageMark(v) ? { status: 409, body: { error: OTHER_QUESTIONNAIRE_MSG, code: OTHER_QUESTIONNAIRE } } : endVisitor(d, r);
+});
 const view = (rec: Rec<PortalQuestionnaire>, p: Portal, v: V) => ({
   page: pageMark(v),
   /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: v.email === p.email,
@@ -525,7 +530,7 @@ export function vendorPortalRoutes(): Record<string, (d: Deps, r: Req) => Promis
     "POST vendor-portal/open": open, "POST vendor-portal/verify-email": verifyEmail, "POST vendor-portal/verify-code": verifyCode, "POST vendor-portal/link": link,
     "POST vendor-portal/mfa/enroll": mfaEnroll, "POST vendor-portal/mfa/confirm": mfaConfirm, "POST vendor-portal/mfa/verify": mfaVerify,
     "GET vendor-portal/questionnaire": get, "POST vendor-portal/collaborators": addCollaborator, "POST vendor-portal/collaborators/remove": removeCollaborator, "POST vendor-portal/draft": draft, "POST vendor-portal/files/:q": upload, "GET vendor-portal/files/:q/:as": ownFile, "POST vendor-portal/submit": submit,
-    "POST vendor-portal/sign-out": (d, r) => endVisitor(d, r),
+    "POST vendor-portal/sign-out": signOut,
   };
 }
 export const ANSWER_LABEL = LABEL;

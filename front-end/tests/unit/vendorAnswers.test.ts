@@ -301,5 +301,9 @@ describe("the vendor portal: one browser, two questionnaires", () => {
     expect(store.auditLog.slice(before).filter((x) => /draft|submitted|collaborator/.test(x.action))).toEqual([]); expect((await get(second)).items.G1.comment ?? "").toBe("");
     expect((await api("POST", "vendor-portal/draft", answer, second, two2.page)).status).toBe(200); expect((await get(second)).items.G1.comment).toBe("For the first company");
     expect((await api("GET", "vendor-portal/questionnaire", {}, second)).status).toBe(200); // a page that is only loading says nothing yet
+    // signing out on the first questionnaire's page leaves the second one's session; its own page, or a page that names none, ends it
+    expect(await api("POST", "vendor-portal/sign-out", {}, second, one.page)).toMatchObject({ status: 409, body: { code: "OTHER_QUESTIONNAIRE" } }); expect((await get(second)).page).toBe(two2.page);
+    expect((await api("POST", "vendor-portal/sign-out", {}, second, two2.page)).status).toBe(204); expect((await call("GET", "vendor-portal/questionnaire", {}, second)).status).toBe(401);
+    expect((await api("POST", "vendor-portal/sign-out", {}, second, two2.page)).status).toBe(204); expect((await api("POST", "vendor-portal/sign-out", {}, lead)).status).toBe(204); expect((await call("GET", "vendor-portal/questionnaire", {}, lead)).status).toBe(401);
   });
 });

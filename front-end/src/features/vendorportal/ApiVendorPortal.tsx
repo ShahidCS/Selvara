@@ -92,11 +92,11 @@ export default function ApiVendorPortal() {
   }, [setStep]);
   /** A link was opened. A session for the same questionnaire opens it; one for another questionnaire stays until the person chooses, and
    *  nothing about the link's questionnaire is shown before its own sign-in. */
-  const on = useRef({ run: 0, authed: false }); const leave = useRef<Leave | null>(null);
+  const on = useRef({ run: 0, authed: false, codes: false }); const leave = useRef<Leave | null>(null);
   const start = useCallback(async (t: string) => {
     const run = ++on.current.run; const gone = () => run !== on.current.run; // the page closed, or a newer link was opened
     const l = t ? await post<{ session: "none" | "same" | "other"; works: boolean; mail: boolean }>("/vendor-portal/link", { token: t }).catch(() => null) : null; if (gone()) return;
-    if (on.current.authed) {
+    if (on.current.authed || (on.current.codes && l?.session !== "none")) { // the recovery codes are shown once: they stay on screen too
       if (!l) { setToast("The link could not be checked. Check your connection, then open it again.", "bad"); return; }
       if (l.session === "same") { setToken(t); return; }
       if (l.session === "other") { if (l.works) setOther({ token: t, mail: l.mail, left: [] }); else setToast(LINK_ENDED, "bad"); return; }
@@ -172,7 +172,7 @@ export default function ApiVendorPortal() {
     setToast(anyway ? "You left the other questionnaire. Confirm your email to open this one." : "Your answers in the other questionnaire were saved. Confirm your email to open this one.", "info");
   };
   const stay = () => { setOther(null); if (step === "switch") { setToken(""); void loadPortal().catch(() => setStep("dead")); } };
-  const authed = step === "portal" || step === "done"; useEffect(() => { on.current.authed = authed; }, [authed]);
+  const authed = step === "portal" || step === "done"; useEffect(() => { on.current.authed = authed; on.current.codes = step === "codes"; }, [authed, step]);
   useEffect(() => {
     if (!authed) return;
     return answerTabs({ save: async () => (await leave.current?.save()) ?? [], closed: () => close("closed") });
@@ -209,7 +209,7 @@ export default function ApiVendorPortal() {
             {step in AT ? <Stepper label="Progress through the assessment" steps={STAGES} current={AT[step] ?? 0} futureLabel="Next" /> : null}
             {toast ? <Toast msg={toast.msg} tone={toast.tone} onClose={() => setToastS(null)} /> : null}
             {step === "portal" && lost ? <LeavePrompt ids={lost} busy={leaving} onStay={() => setLost(null)} onLeave={() => signOut("Signed out.", false, true)} /> : null}
-            {other ? <SwitchPrompt left={other.left} busy={leaving} onStay={stay} onSwitch={() => void switchTo(other.left.length > 0)} /> : null}
+            {other ? <SwitchPrompt left={other.left} codes={step === "codes"} busy={leaving} onStay={stay} onSwitch={() => void switchTo(other.left.length > 0)} /> : null}
             {step === "loading" ? <p style={{ color: "var(--muted)" }}>Opening…</p> : null}
             {step === "verify" ? <VerifyEmail onVerify={onEmail} /> : null}
             {step === "otp" ? <OtpStep masked={masked} onVerify={onCode} /> : null}
@@ -256,13 +256,13 @@ function LeavePrompt({ ids, busy, onStay, onLeave }: { ids: string[]; busy: bool
 }
 
 /** Asked when a link to another questionnaire was opened while this one is: nothing about the other one is shown before its own sign-in. */
-function SwitchPrompt({ left, busy, onStay, onSwitch }: { left: string[]; busy: boolean; onStay: () => void; onSwitch: () => void }) {
+function SwitchPrompt({ left, codes, busy, onStay, onSwitch }: { left: string[]; /** the recovery codes are on screen, once */ codes: boolean; busy: boolean; onStay: () => void; onSwitch: () => void }) {
   const first = useRef<HTMLButtonElement>(null); useEffect(() => { first.current?.focus(); }, [left.length]);
   return (
     <section className="card" style={{ padding: "16px 20px", gap: 10 }} aria-labelledby="vp-switch-t">
       <h2 id="vp-switch-t" style={{ fontSize: "var(--type-title-lg-size)", margin: 0, display: "flex", gap: 8, alignItems: "center" }}><Icon name={left.length ? "alert" : "info"} />{left.length ? "Leave without saving?" : "You are signed in to another questionnaire"}</h2>
       <p id="vp-switch-d" role={left.length ? "alert" : undefined} style={{ margin: 0, color: "var(--ink-2)" }}>{left.length ? (left[0] === "another tab" ? "Another tab with this questionnaire has not finished saving. Look at that tab first, or leave without the answers it has not saved." : `Your ${answersTo(left)} could not be saved. Stay and save again, or leave without ${left.length === 1 ? "it" : "them"}.`)
-        : "The link you opened is for a different questionnaire. To open it, you sign out of this one and sign in for the link. Your answers here are saved first."}</p>
+        : `The link you opened is for a different questionnaire. To open it, you sign out of this one and sign in for the link. ${codes ? "Store the recovery codes below first: they are not shown again." : "Your answers here are saved first."}`}</p>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {left.length ? <button type="button" className="btn btn-primary sm" ref={first} aria-describedby="vp-switch-d" onClick={onStay}>Stay with this questionnaire</button>
           : <button type="button" className="btn btn-primary sm" ref={first} disabled={busy} aria-describedby="vp-switch-d" onClick={onSwitch}>{busy ? "Saving…" : "Save and open the other one"}</button>}
@@ -364,7 +364,7 @@ function Answers({ p, take, onSubmit, busy, onToast, leave, kept, onOver }: { p:
           {p.questions.filter((q) => q.domain === dom).map((q) => {
             const on = p.items[q.id]; const e = edits[q.id]; const it = { ...on, ...shownValue<Value>(e, { answer: on.answer, comment: on.comment }, revOf(on)) }; const can = editable.includes(q.id);
             return (
-              <fieldset key={q.id} disabled={!can} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0, opacity: can ? 1 : 0.7 }}>
+              <fieldset key={q.id} disabled={!can || busy} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", margin: 0, opacity: can ? 1 : 0.7 }}>
                 <legend style={{ fontWeight: 600, fontSize: "var(--type-label-md-size)", padding: "0 4px" }}>{q.id}. {q.text}{q.critical ? " (required)" : ""}{p.status === "Reopened" && can ? " · reopened" : ""}</legend>
                 {e?.conflict ? <AnswerConflict name={q.id} saved={answerText(on)} mine={answerText(e.value)} onSaved={() => choose(q.id, false)} onMine={() => choose(q.id, true)} /> : <>
                 <div role="radiogroup" aria-label={`Answer to ${q.id}`} style={{ display: "flex", gap: 14, flexWrap: "wrap", margin: "6px 0 8px" }}>

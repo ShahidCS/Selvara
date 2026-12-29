@@ -34,7 +34,7 @@ async function setup(browser: Browser, origin: string) {
   });
   const secrets: Record<string, string> = {};
   /** Signs in on the page as the contact does: the address, the emailed code, then the authenticator (added the first time). */
-  const signIn = async (page: Page, who: string) => {
+  const signIn = async (page: Page, who: string, atCodes?: () => Promise<void>) => {
     await page.getByLabel("Confirm the work email this request was sent to").fill(LEAD); await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByLabel("6-digit code")).toBeVisible(); await page.getByLabel("6-digit code").fill(last(/code for .* is (\d{6})/)); await page.getByRole("button", { name: "Verify" }).click();
     const code = page.getByLabel("Authentication code"); await expect(code).toBeVisible(); await expect(page.locator("form button[type=submit]")).toBeEnabled(); off += 31_000;
@@ -42,7 +42,7 @@ async function setup(browser: Browser, origin: string) {
     else {
       secrets[who] = net.secret;
       await code.fill(await totpAt(secrets[who], api.d.now())); await page.getByRole("button", { name: "Verify and continue" }).click();
-      await page.getByLabel(/I have stored my recover/).check(); await page.getByRole("button", { name: "Continue to the questionnaire" }).click();
+      await expect(page.getByLabel(/I have stored my recover/)).toBeVisible(); await atCodes?.(); await page.getByLabel(/I have stored my recover/).check(); await page.getByRole("button", { name: "Continue to the questionnaire" }).click();
     }
     await expect(page.getByText(`${who} asks Example Vendor Ltd`)).toBeVisible({ timeout: 30_000 });
   };
@@ -92,6 +92,15 @@ test("a second link pasted over the open questionnaire: stay, a save that fails 
   expect(s.errors).toEqual([]); await s.ctx.close();
 });
 
+test("a second link pasted while the recovery codes are shown: the codes stay on screen", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const s = await setup(browser, baseURL!); const page = await open(s.ctx, s.link1); await s.signIn(page, FIRST, async () => {
+    const stored = page.getByLabel(/I have stored my recover/); await paste(page, s.link2); await expect(ask(page)).toContainText("Store the recovery codes below first"); await expect(stored).toBeVisible(); await quiet(page);
+    await ask(page).getByRole("button", { name: "Stay with this questionnaire" }).click(); await expect(ask(page)).toHaveCount(0); await paste(page, s.link1); await page.waitForTimeout(500); await expect(stored).toBeVisible();
+  });
+  await expect(comment(page)).toBeVisible(); expect(s.errors).toEqual([]); await s.ctx.close();
+});
+
 test("Submit waits for the last change: a slow save, and a failed one that is saved again", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const s = await setup(browser, baseURL!); const page = await open(s.ctx, s.link1); await s.signIn(page, FIRST); const submit = page.getByRole("button", { name: `Submit to ${FIRST}` });
@@ -101,7 +110,10 @@ test("Submit waits for the last change: a slow save, and a failed one that is sa
   await comment(page).fill("First part"); await expect(submit).toBeDisabled(); await page.waitForTimeout(1_000); await comment(page).fill("First part and the rest"); await expect(submit).toBeDisabled();
   s.net.drafts = "off"; go(); await expect(page.getByText("Your last change is not saved.")).toBeVisible({ timeout: 30_000 }); await expect(submit).toBeDisabled(); expect((await s.first()).portal.items.G1.comment).toBe("First part");
   await page.getByRole("button", { name: "Save again" }).click(); await expect(page.getByText("Your last change is not saved.")).toBeVisible({ timeout: 30_000 }); await expect(submit).toBeDisabled();
-  s.net.drafts = "on"; await page.getByRole("button", { name: "Save again" }).click(); await expect(submit).toBeEnabled({ timeout: 30_000 }); await submit.click();
+  s.net.drafts = "on"; await page.getByRole("button", { name: "Save again" }).click(); await expect(submit).toBeEnabled({ timeout: 30_000 });
+  // while the answers are on their way, none of them can change
+  let sent = () => undefined as void; const held = new Promise<void>((r) => { sent = r; }); await s.ctx.route("**/api/vendor-portal/submit", async (route) => { await held; await route.fallback(); });
+  await submit.click(); await expect(comment(page)).toBeDisabled(); sent();
   await expect(page.getByRole("heading", { name: "Thank you, your answers were submitted" })).toBeVisible({ timeout: 30_000 }); expect(await s.first()).toMatchObject({ status: "Submitted", portal: { items: { G1: { comment: "First part and the rest" } } } });
   expect(s.errors).toEqual([]); await s.ctx.close();
 });
