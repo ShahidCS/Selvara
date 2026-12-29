@@ -548,9 +548,9 @@ export function assuranceRoutes(h: WsHelpers) {
         const fw = str(r.body.fw, 80); const ref = txt(r.body.ref, 40); if (!ref) invalid("Requirement code is required.");
         if (r.body.on === false) { // whoever may add a code may take it off again; a catalogue code leaves the requirement's map too
           if ((await reqsOf(t, fw))?.some((q) => q[0] === ref) && ((await fwState(t, fw)).data.reqCtrl[ref] ?? []).includes(id)) await setMapping(t, fw, ref, id, false, me.name);
-          const now = await control(t, id); const refs = now.data.map[fw] ?? [];
+          const mapped = (m: Control["map"]) => (Object.hasOwn(m, fw) ? m[fw] : []); const now = await control(t, id); const refs = mapped(now.data.map);
           if (refs.includes(ref)) { now.data.map[fw] = refs.filter((y) => y !== ref); if (!now.data.map[fw].length) delete now.data.map[fw]; await t.update("control", id, now.data, now.version); }
-          else if (!(x.map[fw] ?? []).includes(ref)) return ok(x.map); // off already
+          else if (!mapped(x.map).includes(ref)) return ok(x.map); // off already
           await t.audit("control.mapping.removed", `${id} ✕ ${fw} ${ref}`);
           return ok((await control(t, id)).data.map);
         }

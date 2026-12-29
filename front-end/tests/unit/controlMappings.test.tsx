@@ -33,6 +33,10 @@ describe("removing a mapped code on the server", () => {
   it("only a role that may add one", async () => {
     const r = await off(ana, "CC9.99x"); expect(r.status).toBe(403); expect(error(r)).toContain("changing controls"); expect((await map()).soc2).toHaveLength(2); expect(x.log("control.mapping.removed")).toHaveLength(0);
   });
+  it("a framework the control does not map changes nothing and writes no entry", async () => {
+    for (const fw of ["iso27001", "no-such-framework", "constructor", "__proto__"]) { const r = await x.call("POST", `ws/controls/${id}/mappings`, { fw, ref: "CC6.1", on: false }, jordan.cookie); expect(r.status, fw).toBe(200); expect(body<Maps>(r), fw).toEqual({ soc2: ["CC6.1", "CC9.99x"] }); }
+    expect(x.log("control.mapping.removed")).toHaveLength(0);
+  });
   it("not on an archived control", async () => {
     await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const c = (await t.get<Record<string, unknown>>("control", id))!; await t.update("control", id, { ...c.data, archived: { at: "2026-12-01", by: "Jordan Avery", reason: "Replaced by another control" } }, c.version); });
     expect((await off(jordan, "CC9.99x")).status).toBe(403);
