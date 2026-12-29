@@ -321,7 +321,7 @@
     },
     {
       "trigger": "Auditor access expired (System)",
-      "recipients": "the lead and every assigned auditor",
+      "recipients": "the lead and every assigned auditor; the person who gave access (the company admins when that person may not open Audits any more), from the daily job",
       "channel": "in-app"
     },
     {
@@ -368,6 +368,11 @@
       "trigger": "Exception recorded on a control test",
       "recipients": "the engagement's creator",
       "channel": "in-app"
+    },
+    {
+      "trigger": "Auditor access ends within 7 days (once per end date)",
+      "recipients": "the lead, every assigned auditor and the person who gave access (or the company admins)",
+      "channel": "in-app, scheduler job 18"
     }
   ],
   "auditEvents": [

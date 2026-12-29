@@ -97,7 +97,7 @@ interface LogShare { from: string; to: string; fromAt: number; toAt: number; by:
 /** Owner decision 2026-12-06 (item 8): a member with the Auditor role assigned to the engagement besides its lead, inside the same access
  *  window. Kept on the record once ended: removed on their own (`ended: "removed"`, with the reason) or with the engagement's access. */
 export interface Assigned { auditorId: string; auditor: string; at: string; by: string; endedAt?: string; endedBy?: string; ended?: "removed" | "access"; reason?: string }
-interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
+interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; /** missing on older records */ grantedById?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
   /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[];
   /** Owner decision 2026-12-29: the work done before this access that was not handed over to its auditors (missing on older records:
    *  lib/engagementWork.ts works it out) */ earlier?: Earlier }
@@ -401,7 +401,7 @@ export function auditRoutes(h: WsHelpers) {
     // the audit log shared with the auditors of an access that has ended is not theirs (one shared since is meant for the new one)
     const log = logShareEndedWith(before, a.logShare) ? dropLogShare(a) : undefined;
     const earlier = earlierFor(a, same, handOver, t.now);
-    a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
+    a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name, grantedById: t.actor.id }; a.lead = `External, ${m!.name}`;
     const held = workFor(a, m!.id); const workSaid = held.any ? `; earlier work not handed over: ${workText(held.held)}` : handOver && theirs.any ? `; earlier work handed over: ${workText(theirs.held)}` : "";
     if (a.stage === "Planned") { a.stage = "Fieldwork"; a.progress = PROGRESS[1]; }
     a.period = `Access ${today} to ${until}`; await save(t, rec);
