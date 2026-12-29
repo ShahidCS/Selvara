@@ -63,7 +63,7 @@ test("a super admin asks for a company's tier and a lock; the approver opens the
 
 test("support withdraws its own MFA reset request; a super admin ends their elevation of another session", async ({ browser, baseURL }) => {
   test.setTimeout(240_000); const api = world(baseURL!);
-  const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"); const ravi = await superAdmin(api, "ravi@platform.example", "Ravi Shah"); const sam = await support(api, "sam@platform.example", "Sam Hayes");
+  const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan"); await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const ravi = await superAdmin(api, "ravi@platform.example", "Ravi Shah"); const sam = await support(api, "sam@platform.example", "Sam Hayes");
   const asked = await api.call("POST", "admin/mfa/requests", { userId: casey.id, tenantId: api.company, checks: [...MFA_CHECKS], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-78", named: ravi.id }, sam); expect(asked.status, JSON.stringify(asked.body)).toBe(202);
   const s = await as(browser, api, sam, "/admin/customers/requests"); await s.page.getByRole("button", { name: /^Withdraw: Reset MFA of Casey Morgan/ }).click(); await expect(s.page.getByText("Request withdrawn")).toBeVisible({ timeout: 30_000 });
   expect((await api.d.plat.approvals(ravi.id)).find((a) => a.kind === "mfa-reset-admin")!.status).toBe("Withdrawn"); expect(s.errors).toEqual([]); await s.close();
