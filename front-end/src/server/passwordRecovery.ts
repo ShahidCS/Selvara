@@ -9,8 +9,18 @@ import { supportResets } from "./mfaReset";
 import { ssoRequirement } from "./sso/enforce";
 import { RECOVERY, RECOVERY_HAS_APP, RECOVERY_TOKEN_RE, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
 
-export interface RecoveryLink { userId: string; /** The company the request was made for. */ tenantId: string; requestId: string; /** Asked for by Selvara staff. */ platform: boolean; expires: number }
-const LINK = "recover", OF = "recoverOf", ENDED = "recoverEnded";
+export interface RecoveryLink { userId: string; /** The company the request was made for. */ tenantId: string; requestId: string; /** Asked for by Selvara staff. */ platform: boolean; expires: number; /** What had ended the person's earlier links when this one was approved (recoveryEnds). */ ends: Ends }
+const LINK = "recover", OF = "recoverOf", ENDED = "recoverEnded", END = "recoverEnds";
+/** The marks a newer request (or the end of every membership) and the end of the membership in one company leave, each a new value. A link
+ *  works while no mark is newer than its own, so one that is in use, or about to be sent, at that moment ends too. A mark outlives any link. */
+type Ends = [person: string | null, company: string | null];
+const inCompany = (userId: string, tenantId: string) => `${userId}/${tenantId}`;
+export const recoveryEnds = async (d: Deps, userId: string, tenantId: string): Promise<Ends> => [await d.store.kvGet<string>(END, userId), await d.store.kvGet<string>(END, inCompany(userId, tenantId))];
+/** Whether the link ended: its request was withdrawn, or a mark is newer than its own. */
+async function hasEnded(d: Deps, x: Omit<RecoveryLink, "expires">): Promise<boolean> {
+  if (await d.store.kvGet(ENDED, x.requestId)) return true;
+  return (await recoveryEnds(d, x.userId, x.tenantId)).some((mark, i) => mark !== null && mark !== x.ends[i]);
+}
 
 /** Why this person cannot be restored this way now, or null. Asked when the request is made, when it is approved and when the link is used.
  *  Directory reads: call it before a unit of work (connGuard.ts). */
@@ -30,21 +40,24 @@ const live = (d: Deps, x: RecoveryLink | null): RecoveryLink | null => (x && x.e
 /** The person's unused link, if it is this request's (any request's without `requestId`). */
 export async function recoveryLinkOf(d: Deps, userId: string, requestId?: string): Promise<RecoveryLink | null> {
   const hash = await d.store.kvGet<string>(OF, userId); const x = hash ? live(d, await d.store.kvGet<RecoveryLink>(LINK, hash)) : null;
-  return x && (requestId === undefined || x.requestId === requestId) ? x : null;
+  return x && (requestId === undefined || x.requestId === requestId) && !(await hasEnded(d, x)) ? x : null;
 }
-/** Ends the person's unused link (only this request's, or this company's, when given). True when there was one. */
+/** Ends the person's unused link (only this request's, or this company's, when given), also when it is being used at this moment. True when
+ *  there was one. */
 export async function endRecoveryLink(d: Deps, userId: string, only: { requestId?: string; tenantId?: string } = {}): Promise<boolean> {
-  if (only.requestId !== undefined) await d.store.kvSet(ENDED, only.requestId, 1, RECOVERY.LINK_MS); // also when the link is being used at this moment (restoreRecoveryLink)
+  if (only.requestId !== undefined) await d.store.kvSet(ENDED, only.requestId, 1, RECOVERY.LINK_MS);
+  else await d.store.kvSet(END, only.tenantId === undefined ? userId : inCompany(userId, only.tenantId), randomId(9), 2 * RECOVERY.LINK_MS);
   const hash = await d.store.kvGet<string>(OF, userId); if (!hash) return false;
   const x = await d.store.kvGet<RecoveryLink>(LINK, hash);
   if (x && ((only.requestId !== undefined && x.requestId !== only.requestId) || (only.tenantId !== undefined && x.tenantId !== only.tenantId))) return false;
   await d.store.kvDel(LINK, hash); await d.store.kvDel(OF, userId); return !!live(d, x);
 }
 const keep = async (d: Deps, hash: string, x: RecoveryLink) => { const ms = Math.max(1, x.expires - d.now()); await d.store.kvSet(LINK, hash, x, ms); await d.store.kvSet(OF, x.userId, hash, ms); };
-/** Sends the link of a request that has just been approved, once the decision has committed. False: it did not go, and there is no link. */
+/** Sends the link of a request that has just been approved, once the decision has committed (`ends`: recoveryEnds as the decision was made).
+ *  False: it did not go, and there is no link. */
 export async function sendRecoveryLink(d: Deps, x: Omit<RecoveryLink, "expires">, by: string): Promise<boolean> {
-  await endRecoveryLink(d, x.userId);
-  const p = await d.store.profileById(x.userId); if (!p || (await d.store.kvGet(ENDED, x.requestId))) return false; // withdrawn since it was approved
+  const before = await d.store.kvGet<string>(OF, x.userId); if (before) await d.store.kvDel(LINK, before);
+  const p = await d.store.profileById(x.userId); if (!p || (await hasEnded(d, x))) return false; // withdrawn, or a newer request was made, since it was approved
   const token = randomId(32); await keep(d, await sha256Hex(token), { ...x, expires: d.now() + RECOVERY.LINK_MS });
   // the token travels in the address's fragment, which browsers never send to a server, so it stays out of request logs and referrers
   const r = await sendMail(d, p.email, { t: "password-recovery", by, link: `${d.site.origin}/login#recover=${token}`, minutes: RECOVERY.LINK_MIN }, { tenantId: x.tenantId, actor: "System", ip: "system" }).catch(() => ({ sent: false }));
@@ -56,12 +69,12 @@ export async function sendRecoveryLink(d: Deps, x: Omit<RecoveryLink, "expires">
 export async function openRecoveryLink(d: Deps, token: string, ip: string): Promise<{ hash: string; link: RecoveryLink } | null> {
   if (!RECOVERY_TOKEN_RE.test(token)) return null;
   const hash = await sha256Hex(token); const link = live(d, await d.store.kvGet<RecoveryLink>(LINK, hash));
-  if (!link || (await d.store.kvGet<string>(OF, link.userId)) !== hash || (await recoveryRefusal(d, link.userId, link.tenantId, link.platform, ip))) return null;
+  if (!link || (await d.store.kvGet<string>(OF, link.userId)) !== hash || (await hasEnded(d, link)) || (await recoveryRefusal(d, link.userId, link.tenantId, link.platform, ip))) return null;
   return { hash, link };
 }
 /** Takes the link, once. False when another request took it, or it ended, in the meantime. */
 export async function takeRecoveryLink(d: Deps, hash: string): Promise<boolean> {
   const x = live(d, await d.store.kvTake<RecoveryLink>(LINK, hash)); if (x) await d.store.kvDel(OF, x.userId); return !!x;
 }
-/** Puts back a link whose new password was refused, so the person can choose another; not when its request was withdrawn meanwhile. */
-export async function restoreRecoveryLink(d: Deps, hash: string, link: RecoveryLink) { if (!(await d.store.kvGet(ENDED, link.requestId))) await keep(d, hash, link); }
+/** Puts back a link whose new password was refused, so the person can choose another; not when it was ended meanwhile. */
+export async function restoreRecoveryLink(d: Deps, hash: string, link: RecoveryLink) { if (!(await hasEnded(d, link))) await keep(d, hash, link); }

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
+import { PasswordRefused } from "@/server/errors";
+import { endSessions } from "@/server/ws/people";
 import { body, error, PW, world, type Who, type World } from "./identityHarness";
 
 /* A password forgotten before an authenticator was added (SOD_MATRIX sections 3 and 4): someone asks, a second person approves, and only then a
@@ -53,6 +55,23 @@ describe("a company restores a member who never added an authenticator", () => {
     const get = x.store.kvGet.bind(x.store); let first = true; // the withdrawal comes in when the approval has committed and the link is about to be made
     x.store.kvGet = (async (ns: string, k: string) => { if (ns === "recoverOf" && first && x.log("person.password.recovery").length) { first = false; await x.decide(id, "withdraw", x.jordan); } return get(ns, k); }) as typeof x.store.kvGet;
     await x.decide(id, "approve", x.casey); expect(first).toBe(false); expect(x.link()).toBe("");
+  });
+  it("a link whose password is refused stays usable, unless a newer request or the end of the membership ended it meanwhile", async () => {
+    /** The person uses the link; the sign-in service refuses the password after `meanwhile` ran. */
+    const refusedAfter = async (x: Awaited<ReturnType<typeof ready>>, token: string, meanwhile: () => Promise<unknown>) => {
+      const set = x.auth.setPassword.bind(x.auth); x.auth.setPassword = async () => { x.auth.setPassword = set; await meanwhile(); throw new PasswordRefused(["pwned"]); };
+      expect((await x.use(token)).status).toBe(400);
+    };
+    const s = await ready(); const a = await s.approved(); await refusedAfter(s, a.token, async () => undefined); expect(await s.valid(a.token)).toBe(true); expect((await s.use(a.token)).status).toBe(204);
+    const n = await ready(); const b = await n.approved(); await refusedAfter(n, b.token, async () => expect((await n.ask()).status).toBe(200)); expect(await n.valid(b.token)).toBe(false); expect((await n.use(b.token)).status).toBe(400);
+    const m = await ready(); const c = await m.approved(); await refusedAfter(m, c.token, async () => expect((await m.call("POST", `ws/members/${m.sam}/suspend`, { reason: "Unusual sign-ins are being checked" }, m.jordan.cookie)).status).toBe(200));
+    m.dir.memberships.find((x) => x.userId === m.sam)!.status = "Active"; expect(await m.valid(c.token)).toBe(false);
+  });
+  it("a newer request that arrives before the approved request's link is sent stops the link; the newer one's own link works", async () => {
+    const x = await ready(); const first = body<{ id: string }>(await x.ask()).id; let next = "";
+    const get = x.store.kvGet.bind(x.store); x.store.kvGet = (async (ns: string, k: string) => { if (ns === "recoverEnded" && !next && x.log("person.password.recovery").length) { next = "asked"; next = body<{ id: string }>(await x.ask()).id; } return get(ns, k); }) as typeof x.store.kvGet;
+    await x.decide(first, "approve", x.casey); expect(next).not.toBe(""); expect(x.link()).toBe("");
+    expect((await x.decide(next, "approve", x.casey)).status).toBe(200); expect(await x.valid(x.link())).toBe(true);
   });
   it("only a company admin asks, for someone else, with the checks, a reason, notes and a ticket, and an eligible approver decides", async () => {
     const x = await ready(); const omar = await x.member("omar@north.example", "Omar Diaz", [x.NORTH, "owner"]); const erin = await x.member("erin@north.example", "Erin Cole", [x.NORTH, "employee"]);
@@ -110,6 +129,12 @@ describe("Selvara staff restore someone in several companies, or a company's adm
     expect(body<{ requests: Row[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).requests[0]).toMatchObject({ id, status: "Withdrawn" }); // its history says so
     expect((await x.call("POST", `admin/mfa/requests/${id}/withdraw`, {}, x.drew.cookie)).status).toBe(409);
     const y = await multi(); await y.say(body<{ id: string }>(await y.req()).id, y.ravi); y.dir.memberships.find((m) => m.userId === y.sam && m.tenantId === y.NORTH)!.status = "Removed"; expect((await y.use(y.link())).status).toBe(400);
+  });
+  it("a newer staff request ends the link, also while its password is being refused; leaving another company does not", async () => {
+    const x = await multi(); await x.say(body<{ id: string }>(await x.req()).id, x.ravi); const token = x.link(); const set = x.auth.setPassword.bind(x.auth); let meanwhile: () => Promise<unknown> = () => endSessions(x.d, x.sam, x.CONTOSO, "Offboarded");
+    x.auth.setPassword = async () => { await meanwhile(); throw new PasswordRefused(["pwned"]); };
+    expect((await x.use(token)).status).toBe(400); expect(await x.valid(token)).toBe(true);
+    meanwhile = async () => expect((await x.req()).status).toBe(202); expect((await x.use(token)).status).toBe(400); expect(await x.valid(token)).toBe(false); x.auth.setPassword = set; expect((await x.use(token)).status).toBe(400);
   });
   it("is refused for someone with an authenticator, and an MFA reset stays its own request", async () => {
     const x = await multi(); expect(error(await x.req({ userId: x.robin.id, tenantId: x.CONTOSO }))).toMatch(/has an authenticator/);

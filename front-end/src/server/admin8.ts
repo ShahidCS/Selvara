@@ -31,7 +31,7 @@ import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
 import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
-import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
+import { endRecoveryLink, recoveryEnds, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -166,7 +166,7 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", by: "Selvara support", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" });
     };
   } else if (a.kind === RECOVERY_ADMIN) {
-    const uid = String(p.userId); const told = checked.told ?? [];
+    const uid = String(p.userId); const told = checked.told ?? []; const ends = await recoveryEnds(d, uid, String(p.tenantId));
     // each company's own log names that company only; the link itself is in no log and on no screen
     const what = (company: string) => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: a single-use link to choose a new password goes to the person's own email address`;
     await within(d, q, decider, async (t) => {
@@ -174,7 +174,7 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       for (const x of told) await t.companyAudit(x.tenantId, "password.recovery.approved", what(x.company), "Authentication");
     });
     return async () => {
-      if (!(await sendRecoveryLink(d, { userId: uid, tenantId: String(p.tenantId), requestId: a.id, platform: true }, "Selvara support").catch(() => false))) return RECOVERY_NOT_SENT;
+      if (!(await sendRecoveryLink(d, { userId: uid, tenantId: String(p.tenantId), requestId: a.id, platform: true, ends }, "Selvara support").catch(() => false))) return RECOVERY_NOT_SENT;
       const text = `Selvara support approved a password recovery of ${p.person}. They choose a new password with a link sent to their own address, then add an authenticator. If you did not expect this, contact Selvara support.`;
       for (const x of told) for (const userId of x.admins) await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId, at: d.now(), text, tenantId: x.tenantId }).catch(() => undefined);
     };

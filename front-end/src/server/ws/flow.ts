@@ -15,7 +15,7 @@ import { breakGlassWarning } from "../sso/breakGlass";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { afterLeaving } from "../billingContact";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
-import { endRecoveryLink, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "../passwordRecovery";
+import { endRecoveryLink, recoveryEnds, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "../passwordRecovery";
 import { RECOVERY_MEMBER, RECOVERY_NOT_SENT } from "@/lib/passwordRecovery";
 import { WsConflict, type Actor } from "./store";
 
@@ -111,7 +111,7 @@ export function flowRoutes(h: WsHelpers) {
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === RECOVERY_MEMBER) {
         // the link goes once the decision has committed (the email's log entry is written on another connection: connGuard.ts); it is never shown here
-        const link = { userId: String(a.payload.personId), tenantId: me.tenantId, requestId: a.id, platform: false }; const from = `the company admins of ${c.a.company?.name ?? "your company"}`;
+        const personId = String(a.payload.personId); const link = { userId: personId, tenantId: me.tenantId, requestId: a.id, platform: false, ends: await recoveryEnds(d, personId, me.tenantId) }; const from = `the company admins of ${c.a.company?.name ?? "your company"}`;
         after = async () => { if (!(await sendRecoveryLink(d, link, from).catch(() => false))) answer.warning = `${RECOVERY_NOT_SENT}.`; };
         await t.audit("person.password.recovery", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; a single-use link goes to the person's own email address`, "Access", false, behalf);
       } else if (a.kind === "offboard") {
