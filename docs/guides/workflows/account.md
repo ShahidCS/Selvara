@@ -34,7 +34,7 @@ Every signed-in person, including platform staff, manages their own sign-in and 
 - credential id
 - public key
 - sign count
-- label (device)
+- label (the name the person gave it, at most 40 characters, else the device; equal names are numbered)
 - createdAt
 
 **Session** (owned by the person)
@@ -188,7 +188,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auth.signed_in / auth.signed_out | sign-in completes or the person signs out | actor, method (authenticator, passkey or recovery code), device, company, IP &lt;IP&gt; |
 | auth.password.changed / auth.password.reset_requested / auth.password.reset | password events | actor, time, IP &lt;IP&gt; |
 | auth.totp.added / auth.totp.replaced / auth.totp.removed / auth.totp.removed_with_recovery_code / recovery.codes.regenerated | second-factor changes | actor, label, IP &lt;IP&gt; |
-| auth.passkey.added / auth.passkey.removed | passkey changes | actor, device, IP &lt;IP&gt; |
+| auth.passkey.added / auth.passkey.removed | passkey changes | actor, the passkey's name (and, when removed, when it was added), device, IP &lt;IP&gt; |
 | session.others.revoked / auth.company.switched | sessions ended or company switched | actor, count, or the company switched to and whether the person entered from or returned from another company (never which), device, IP &lt;IP&gt; |
 | auth.ip.blocked (platform log); security events (function log) | network blocks; failed sign-ins, locks and re-authentication failures | address or keyed hash of the email, never the address itself for unknown accounts |
 | delegation.created | delegation started (after a step-up) | actor, time, record (delegation), id, from → to, until, reason, until before and after |
@@ -207,6 +207,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Plan limit reached | Not tied to a plan: at most 2 authenticator apps, 10 recovery codes, 3 reset requests per hour per address and per account, 5 wrong codes per attempt, lockout by the strictest preset of the person's companies (Strict for platform staff). |
 | File upload rejected | No uploads in this module. |
 | Session ends while typing | The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Text typed in a dialog comes back when the same dialog is opened again; a dialog that shows another record, or this one after a change, only offers it. A field the person did not change keeps what the record holds now, and a message says when the record was changed meanwhile. Passwords (also one shown as text), codes, secrets, tokens, card numbers, webhook addresses and files are never kept. Signing out in that tab, a save, or a sign-in there by somebody else or into another company removes the text. |
+| Two passkeys added from the same kind of browser | Each has its own name: the one the person gave it, else the device's name with a number. The Remove button, the confirmation, the notice and the audit entry give the name and when it was added. When a passkey was last used is not recorded. |
 
 ## Questions this module must answer
 

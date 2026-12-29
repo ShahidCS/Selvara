@@ -29,12 +29,12 @@ import { wsLog } from "./audit";
 import { adminLog } from "./adminAudit";
 import { elevationActive, endElevation } from "./elevation";
 import { allowAction, allowJoin, clientIp, ipBlockMessage, isTrusted, recentFailures, recordIpFailure, recordIpSuccess, reputationOf } from "./ipGuard";
-import { appLabel, type AuthApp, type Factor, CHALLENGE, LOCKOUT, MFA, PASSKEY_NEEDS_APP, ruleFor, RESET, acct, hasRecentAuth, allowResetFor, dropTicket, getTicket, hashCodes, newTicket, redeemRecoveryCode, type Ticket, clearRecentAuth, createReset, currentSession, deviceLabel, endCurrentSession, findReset, markRecentAuth, notify, revokeSessions, saveAcct, setWelcome, sha256, startSession, verifyChallenge } from "./accountSecurity";
+import { appLabel, type AuthApp, type Factor, CHALLENGE, LOCKOUT, MFA, passkeyGone, passkeyLabel, PASSKEY_NEEDS_APP, ruleFor, RESET, acct, hasRecentAuth, allowResetFor, dropTicket, getTicket, hashCodes, newTicket, redeemRecoveryCode, type Ticket, clearRecentAuth, createReset, currentSession, deviceLabel, endCurrentSession, findReset, markRecentAuth, notify, revokeSessions, saveAcct, setWelcome, sha256, startSession, verifyChallenge } from "./accountSecurity";
 
 /** Sign-in events go to the audit log of the space the person works in. */
-function logAuth(action: string) {
+function logAuth(action: string, target?: string) {
   const r = roleOf(appStore.get().role);
-  if (r.spaces.includes("ws")) wsLog(action, r.person, "Access"); else adminLog(action, r.person, { categories: ["Account"] });
+  if (r.spaces.includes("ws")) wsLog(action, target ?? r.person, "Access"); else adminLog(action, target ?? r.person, { categories: ["Account"] });
 }
 
 /** Demo accounts exist only when the app runs without an API (the public demonstration). A production build has none. */
@@ -285,7 +285,7 @@ export function removePasskey(id: string) {
   const keys = acct().passkeys[me.email] || []; const k = keys.find((x) => x.id === id); if (!k) throw new SodError("Passkey not found.");
   if (needsPasskey(appStore.get().role) && keys.length <= 1) throw new SodError("Platform super admins must keep at least one passkey.");
   acct().passkeys[me.email] = keys.filter((x) => x.id !== id); saveAcct();
-  notify(me.email, "A passkey was removed from your account."); logAuth("auth.passkey.removed");
+  const gone = passkeyGone(k); notify(me.email, gone.notice); logAuth("auth.passkey.removed", gone.audit);
 }
 /** Add another passkey from the account page: the password confirmed within 5 minutes. Returns the challenge to sign. */
 export function startAddPasskey(): { challenge: string; rpId: string; exclude: string[]; email: string; name: string } {
@@ -296,13 +296,14 @@ export function startAddPasskey(): { challenge: string; rpId: string; exclude: s
   return { challenge: pendingAdd, rpId: site().rpId, exclude: (acct().passkeys[me.email] || []).map((k) => k.id), email: me.email, name: me.person };
 }
 let pendingAdd: string | null = null;
-export function finishAddPasskey(r: { id: string; publicKey: string; clientDataJSON: string }) {
+export function finishAddPasskey(r: { id: string; publicKey: string; clientDataJSON: string; label?: string }) {
   const me = currentAccount(); if (!me || !pendingAdd) throw new Error("Start again.");
   if (!needsPasskey(appStore.get().role) && !appsOf(acct().mfa[me.email]).length) { pendingAdd = null; throw new SodError(PASSKEY_NEEDS_APP); }
   const ok = checkRegistration(r.clientDataJSON, { challenge: pendingAdd, origin: site().origin }); pendingAdd = null;
   if (!ok) throw new SodError("That passkey could not be verified.");
-  const s = acct(); s.passkeys[me.email] = [...(s.passkeys[me.email] || []), { id: r.id, publicKey: r.publicKey, signCount: 0, createdAt: Date.now(), label: deviceLabel() }]; saveAcct();
-  notify(me.email, `A passkey was added to your account (${deviceLabel()}).`); logAuth("auth.passkey.added");
+  const s = acct(); const have = s.passkeys[me.email] || []; const label = passkeyLabel(r.label, deviceLabel(), have);
+  s.passkeys[me.email] = [...have, { id: r.id, publicKey: r.publicKey, signCount: 0, createdAt: Date.now(), label }]; saveAcct();
+  notify(me.email, `A passkey was added to your account (${label}).`); logAuth("auth.passkey.added", `Passkey added · ${label}`);
 }
 export type { Ticket };
 export function signOut(audit = true) {

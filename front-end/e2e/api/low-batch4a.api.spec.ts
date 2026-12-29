@@ -40,10 +40,10 @@ test("GAP-076: a member adds a passkey on Your account and signs in with it inst
   // the browser does not know the password was confirmed at sign-in, so the dialog asks for it (the server checks it within 5 minutes)
   await expect(dlg.getByText("Confirm your password to continue.")).toBeVisible();
   await dlg.getByRole("textbox", { name: "Password", exact: true }).fill(PW); await dlg.getByRole("button", { name: "Confirm", exact: true }).click();
-  await dlg.getByRole("button", { name: "Add a passkey" }).click();
+  await dlg.getByRole("textbox", { name: "Name for the new passkey (optional)" }).fill("Work laptop"); await dlg.getByRole("button", { name: "Add a passkey" }).click();
   await expect(dlg).toHaveCount(0, { timeout: 15_000 });
   await expect(card.getByRole("listitem")).toHaveCount(1);
-  await expect(card.getByRole("button", { name: /^Remove passkey/ })).toBeEnabled(); // not required: the app stays
+  await expect(card.getByRole("button", { name: /^Remove passkey: Work laptop, added \d/ })).toBeEnabled(); // not required: the app stays
   expect((await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length).toBe(1);
   expect(api.store.auditLog.filter((x) => x.action === "auth.passkey.added").map((x) => x.actorId)).toEqual([erin.id]);
 

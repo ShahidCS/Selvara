@@ -11,7 +11,7 @@ import { NOT_YOU, sendMail } from "./mail";
 import { supportContact } from "./supportContact";
 import { vendorPortalRoutes } from "./vendorportal";
 import { trustPublicRoutes } from "./trustpublic";
-import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
+import { appLabel, CHALLENGE, CUSTOM_BOUNDS, LOCKOUT, MFA, passkeyGone, passkeyLabel, PASSKEY_NEEDS_APP, REAUTH_MS, RESET, SSO_APP_AGAIN, type LockoutRule } from "@/lib/accountSecurity";
 import { checkPassword, POLICY } from "@/lib/credentials";
 import { IP_POLICY, LEVEL_LABEL, REPUTATION } from "@/lib/ipGuard";
 import { netCovers, trustedNetBlock, TRUSTED_NETS_MAX } from "@/lib/trustedNets";
@@ -966,15 +966,16 @@ const passkeyAdd = signed(async (d, r, { s: me, p, a }) => {
   const challenge = await d.store.kvGet<string>("pkadd", me.idHash); await d.store.kvDel("pkadd", me.idHash);
   if (challenge && !isSuper(a) && !(await d.auth.listTotp(p.id)).length) return err(409, PASSKEY_NEEDS_APP);
   if (!challenge || !checkRegistration(s(r.body.clientDataJSON, 4096), { challenge, origin: d.site.origin })) return err(400, "That passkey could not be verified.");
-  await d.store.insertPasskey({ id: s(r.body.id, 512), userId: p.id, publicKey: s(r.body.publicKey, 1024), signCount: 0, createdAt: d.now(), label: device(r) });
-  await notify(d, p.id, `A passkey was added to your account (${device(r)}).`); await audit(d, r, actorOf(p, a), "auth.passkey.added", `Passkey added · ${device(r)}`); return ok();
+  const label = passkeyLabel(r.body.label, device(r), await d.store.passkeysOf(p.id));
+  await d.store.insertPasskey({ id: s(r.body.id, 512), userId: p.id, publicKey: s(r.body.publicKey, 1024), signCount: 0, createdAt: d.now(), label });
+  await notify(d, p.id, `A passkey was added to your account (${label}).`); await audit(d, r, actorOf(p, a), "auth.passkey.added", `Passkey added · ${label}`); return ok();
 });
 const passkeyDelete = signed(async (d, r, { s: me, p, a }) => {
   const no = await accountGate(d, r, { s: me, p }, ACCOUNT_PURPOSE.removePasskey); if (no) return no;
   const keys = await d.store.passkeysOf(p.id); const id = s(r.path[2], 512);
-  if (!keys.some((k) => k.id === id)) return err(404, "Passkey not found.");
+  const key = keys.find((k) => k.id === id); if (!key) return err(404, "Passkey not found.");
   if (isSuper(a) && keys.length <= 1) return err(400, "Platform super admins must keep at least one passkey.");
-  await d.store.deletePasskey(id); await notify(d, p.id, "A passkey was removed from your account."); await audit(d, r, actorOf(p, a), "auth.passkey.removed", "Passkey removed"); return ok();
+  await d.store.deletePasskey(id); const gone = passkeyGone(key); await notify(d, p.id, gone.notice); await audit(d, r, actorOf(p, a), "auth.passkey.removed", gone.audit); return ok();
 });
 
 /** Switches the session to another company the person is an active member of (D1: one company per session). Platform staff reach a company

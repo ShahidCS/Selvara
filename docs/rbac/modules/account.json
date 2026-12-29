@@ -44,7 +44,7 @@
         "credential id",
         "public key",
         "sign count",
-        "label (device)",
+        "label (the name the person gave it, at most 40 characters, else the device; equal names are numbered)",
         "createdAt"
       ],
       "ownedBy": "the person (required for platform super admins; optional for everyone else, used instead of the authenticator code)"
@@ -229,7 +229,7 @@
     {
       "event": "auth.passkey.added / auth.passkey.removed",
       "when": "passkey changes",
-      "fields": "actor, device, IP <IP>"
+      "fields": "actor, the passkey's name (and, when removed, when it was added), device, IP <IP>"
     },
     {
       "event": "session.others.revoked / auth.company.switched",
@@ -291,6 +291,10 @@
     {
       "case": "Session ends while typing",
       "behaviour": "The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Text typed in a dialog comes back when the same dialog is opened again; a dialog that shows another record, or this one after a change, only offers it. A field the person did not change keeps what the record holds now, and a message says when the record was changed meanwhile. Passwords (also one shown as text), codes, secrets, tokens, card numbers, webhook addresses and files are never kept. Signing out in that tab, a save, or a sign-in there by somebody else or into another company removes the text."
+    },
+    {
+      "case": "Two passkeys added from the same kind of browser",
+      "behaviour": "Each has its own name: the one the person gave it, else the device's name with a number. The Remove button, the confirmation, the notice and the audit entry give the name and when it was added. When a passkey was last used is not recorded."
     }
   ],
   "specific": [

@@ -1,3 +1,4 @@
+import { fmtUtc } from "@/lib/elevation";
 import { beforeEach, describe, expect, it } from "vitest";
 import { COOKIE, type Req, type Res } from "@/server/core";
 import { handle } from "./confirmedHandle";
@@ -160,6 +161,20 @@ describe("GAP-076: a passkey or an authenticator code completes a member's secon
     const erin = await member("erin@acme.example", "employee", "Erin Test"); const key = await addPasskey(erin.c);
     expect((await call("DELETE", `me/passkeys/${encodeURIComponent(key.id)}`, {}, erin.c)).status).toBe(204);
     expect((await signIn(erin.email)).passkey).toBeUndefined();
+  });
+
+  it("a passkey has the name the person gives it, else its device; equal names are numbered; the notice and the audit entry name the one removed", async () => {
+    const erin = await member("erin@acme.example", "employee", "Erin Test");
+    const add = async (label?: string) => { const key = await testAuthenticator(RP, ORIGIN); const o = body<{ challenge: string }>(await call("POST", "me/passkeys/options", {}, erin.c));
+      expect((await call("POST", "me/passkeys", { ...key.register(o.challenge), ...(label === undefined ? {} : { label }) }, erin.c)).status).toBe(204); return key; };
+    await add(); await add("  "); const named = await add("<Work> key"); await add("Work key"); await add("k".repeat(60));
+    const labels = (await store.passkeysOf(erin.id)).map((k) => k.label); const [dev] = labels;
+    expect(labels).toEqual([dev, `${dev} (2)`, "Work key", "Work key (2)", "k".repeat(40)]);
+    expect((await call("DELETE", `me/passkeys/${encodeURIComponent(named.id)}`, {}, erin.c)).status).toBe(204);
+    const added = fmtUtc((await store.passkeysOf(erin.id))[0].createdAt);
+    expect(store.notices.filter((n) => n.userId === erin.id).map((n) => n.text)).toEqual(expect.arrayContaining(["A passkey was added to your account (Work key).", `The passkey "Work key", added ${added}, was removed from your account.`]));
+    expect(log("auth.passkey.removed").at(-1)!.target).toBe(`Passkey removed · Work key, added ${added}`);
+    expect(log("auth.passkey.added").map((x) => x.target)).toContain("Passkey added · Work key (2)");
   });
 
   /** A company's own MFA reset through People: asked by one admin, approved by the named other one (the real decision and its unit of work). */

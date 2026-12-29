@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ADMIN_AUDIT } from "@/lib/adminAudit";
 import { acct, clearRecentAuth, noticesFor, resetAcct } from "@/lib/accountSecurity";
 import { resetIpGuard } from "@/lib/ipGuard";
+import { WS_AUDIT } from "@/lib/audit";
 import { completePasskey, completeSignIn, finishAddPasskey, myPasskeys, reauthenticate, removePasskey, resetMembers, resetSignInState, signOut, startAddPasskey, type SignInStep } from "@/lib/session";
 import { SodError } from "@/lib/sod";
 import { appStore } from "@/lib/store";
@@ -128,6 +129,13 @@ describe("GAP-076: a member's passkey instead of the code (demonstration build)"
     await completeSignIn(st2.ticket, await codeFor(ALEX)); // the code still works
     expect(appStore.get().signedIn).toBe(true);
     expect(myPasskeys()).toHaveLength(1);
+  });
+  it("a passkey keeps the name it was given, and the removal is recorded with that name", async () => {
+    await realAccount("Alex Kim", ALEX, PW); await attempt(ALEX, PW);
+    for (let i = 0; i < 2; i++) { const key = await authenticator(); finishAddPasskey({ ...key.register(startAddPasskey().challenge), label: "Work laptop" }); }
+    expect(myPasskeys().map((k) => k.label)).toEqual(["Work laptop", "Work laptop (2)"]);
+    removePasskey(myPasskeys()[1].id);
+    expect(WS_AUDIT.find((e) => e.action === "auth.passkey.removed")?.target).toMatch(/^Passkey removed · Work laptop \(2\), added \d{4}-/);
   });
   it("a demo account has no authenticator app, so it cannot add a passkey", async () => {
     await attempt("jordan.avery@demo.selvara.test", DEMO);

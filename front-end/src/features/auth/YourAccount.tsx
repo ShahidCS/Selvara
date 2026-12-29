@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CardGrid, Chip, Facts, Icon, Segmented, Empty } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { getWelcome, hasRecentAuth, PASSKEY_NEEDS_APP, REAUTH_MS, SESSION_MS, SSO_APP_AGAIN } from "@/lib/accountSecurity";
+import { getWelcome, hasRecentAuth, MFA, PASSKEY_NEEDS_APP, REAUTH_MS, SESSION_MS, SSO_APP_AGAIN } from "@/lib/accountSecurity";
 import { LENGTH_COPY } from "@/lib/credentials";
 import { SESSION_RULES } from "@/lib/sessionEnd";
 import { roleOf } from "@/lib/rbac";
@@ -244,8 +244,8 @@ const PASSKEY_OPTIONAL = "Optional. At sign-in you can use a passkey instead of 
 function Passkeys({ view }: { view: auth.AccountView }) {
   const L = useLayer();
   const needsApp = !view.passkeyRequired && !view.authenticators.length;
-  const add = () => L.openModal("Add a passkey", (close) => <ConfirmThen close={close} label="Add a passkey" sso={view.sso} run={async () => { await auth.addPasskey(); bumpData(); L.toast("Passkey added"); }} />);
-  const remove = (id: string, label: string) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong> no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" sso={view.sso} danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
+  const add = () => L.openModal("Add a passkey", (close) => <AddPasskeyFlow close={close} sso={view.sso} />);
+  const remove = ({ id, label, createdAt }: { id: string; label: string; createdAt: number }) => L.openModal("Remove passkey", (close) => <><p style={{ margin: "0 0 10px" }}>Passkey <strong>{label}</strong>, added <When ms={createdAt} />, no longer signs you in once it is removed.</p><ConfirmThen close={close} label="Remove passkey" sso={view.sso} danger run={async () => { await auth.removePasskey(id); bumpData(); L.toast("Passkey removed"); }} /></>);
   return (
     <section className="card" aria-labelledby="ya-pk" data-tour="account-passkeys"><div className="c-head"><h2 id="ya-pk">Passkeys</h2>{view.passkeyRequired ? <div className="r">{view.passkeys.length ? <span className="tag">Required for your role</span> : <Chip cls="warn" icon="alert">Required, none added</Chip>}</div> : null}</div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: "var(--type-body-sm-size)" }}>
@@ -255,7 +255,7 @@ function Passkeys({ view }: { view: auth.AccountView }) {
             {view.passkeys.map((k) => (
               <li key={k.id} style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid var(--line)", flexWrap: "wrap" }}>
                 <div><div style={{ fontWeight: 600 }}>{k.label}</div><div className="sub" style={{ fontSize: "var(--type-caption-size)" }}>Added <When ms={k.createdAt} /></div></div>
-                <button className="btn btn-ghost sm" aria-label={`Remove passkey: ${k.label}`} disabled={view.passkeyRequired && view.passkeys.length <= 1} title={view.passkeyRequired && view.passkeys.length <= 1 ? "Add another passkey before removing this one" : undefined} onClick={() => remove(k.id, k.label)}><Icon name="x" />Remove</button>
+                <button className="btn btn-ghost sm" aria-label={`Remove passkey: ${k.label}, added ${localWhen(k.createdAt)}`} disabled={view.passkeyRequired && view.passkeys.length <= 1} title={view.passkeyRequired && view.passkeys.length <= 1 ? "Add another passkey before removing this one" : undefined} onClick={() => remove(k)}><Icon name="x" />Remove</button>
               </li>
             ))}
           </ul>
@@ -265,6 +265,14 @@ function Passkeys({ view }: { view: auth.AccountView }) {
       </div>
     </section>
   );
+}
+
+/** Adds a passkey, with an optional name: without one it is named after the device (the server numbers equal names). */
+function AddPasskeyFlow({ close, sso }: { close: () => void; sso?: auth.AccountView["sso"] }) {
+  const L = useLayer(); const [name, setName] = useState("");
+  return <ConfirmThen close={close} label="Add a passkey" sso={sso} run={async () => { await auth.addPasskey(name); bumpData(); L.toast("Passkey added"); }}>
+    <div className="field"><label htmlFor="pk-label">Name for the new passkey (optional)</label><input className="input" id="pk-label" maxLength={MFA.LABEL_MAX} placeholder="For example: Work laptop" value={name} onChange={(e) => setName(e.target.value)} /></div>
+  </ConfirmThen>;
 }
 
 /** Adds or replaces an authenticator app: the password, a code from an app already in use (or a recovery code when the app is lost), then the
@@ -339,7 +347,7 @@ function RemoveAppFlow({ close, app }: { close: () => void; app: { id: string; l
 
 /** Confirm the password (unless confirmed in the last 5 minutes), then run a sensitive change. `sso.ownPassword`: the server asks for the
  *  password with a second step instead ("Confirm it's you" opens over this dialog). */
-function ConfirmThen({ close, label, run, danger, sso }: { close: () => void; label: string; run: () => Promise<void>; danger?: boolean; /** BP-029: a single sign-on in the last 5 minutes counts as the confirmation */ sso?: auth.AccountView["sso"] }) {
+function ConfirmThen({ close, label, run, danger, sso, children }: { /** Shown above the button once the person confirmed. */ children?: React.ReactNode; close: () => void; label: string; run: () => Promise<void>; danger?: boolean; /** BP-029: a single sign-on in the last 5 minutes counts as the confirmation */ sso?: auth.AccountView["sso"] }) {
   const [ok, setOk] = useState(hasRecentAuth() || !!sso?.fresh || !!sso?.ownPassword); const [pw, setPw] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const confirm = async (e: React.FormEvent) => { e.preventDefault(); setErr(""); try { await auth.reauthenticate(pw); setPw(""); setOk(true); } catch (x) { setErr(msg(x, "Could not confirm your password.")); } };
   const go = async () => { setBusy(true); setErr(""); try { await run(); close(); } catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out." : msg(x, "Could not complete the change.")); if (sso && /^Confirm your password/.test(msg(x, ""))) setOk(false); } setBusy(false); };
@@ -354,6 +362,7 @@ function ConfirmThen({ close, label, run, danger, sso }: { close: () => void; la
   );
   return (
     <div>
+      {children}
       <ErrP id="ct-err2" msg={err} />
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{label}</button></div>
     </div>
