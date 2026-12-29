@@ -43,6 +43,13 @@ async function openRisk(p: Page, id: string) {
   await rows(p, "Risk register").filter({ hasText: id }).first().locator("td").nth(1).click();
 }
 
+test("a risk's own address opens that risk in the register, and another one's opens that one", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "analyst"); const p = s.page;
+  for (const id of ["RK-01", "RK-02"]) { await gotoModule(p, `/ws/risk/${id}`); await expect(p.locator("#riskDetail")).toContainText(id); await expect(p.getByRole("tab", { name: "Register", exact: true })).toHaveAttribute("aria-selected", "true"); }
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
+
 test("closing a risk is for a Company Admin or Control Owner: a Risk Analyst sees why it is disabled", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "analyst"); const p = s.page;
   await openRisk(p, "RK-01");

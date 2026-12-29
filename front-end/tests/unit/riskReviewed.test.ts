@@ -63,7 +63,7 @@ describe("a review that changes nothing", () => {
   it("My Work lists the review from the day it is due, with the company's cadence", async () => {
     const id = await approved(); await change(id, (r) => { r.reviewed = day(-20); }); expect((await work(owen)).tasks.some((t) => t.kind === "risk-due")).toBe(false);
     await change(id, (r) => { r.reviewed = day(-400); }); const [task] = (await work(owen)).tasks.filter((t) => t.kind === "risk-due");
-    expect(task).toMatchObject({ id: `risk-due:${id}`, path: "/ws/risk", title: `Review risk ${id} Legacy VPN` }); expect((await work(ana)).tasks.some((t) => t.kind === "risk-due")).toBe(false);
+    expect(task).toMatchObject({ id: `risk-due:${id}`, path: `/ws/risk/${id}`, title: `Review risk ${id} Legacy VPN` }); expect((await work(ana)).tasks.some((t) => t.kind === "risk-due")).toBe(false);
   });
 });
 

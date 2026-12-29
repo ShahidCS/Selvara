@@ -115,7 +115,7 @@ export function actionableFor(role: string): Actionable {
     if (!isSamePerson(r.owner, me) || r.pendingAcceptance) continue;
     const band = rband(sCur(r)).name; const due = riskReviewDue(r.reviewed, band, {}); if (!riskReviewIsDue(r, due, today)) continue;
     const own = opens("risk") ? undefined : `review:${r.id}`; if (own) (owned.reviews ??= []).push({ id: r.id, title: String(r.title), band, reviewed: String(r.reviewed) });
-    tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : "/ws/risk", due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
+    tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : `/ws/risk/${encodeURIComponent(r.id)}`, due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
   }
   // as the server lists them (server/ws/insight.ts), with the same rule functions: a risk submitted for approval that this person may approve
   // (riskDecideBlock: a role that approves risks, not its last editor or submitter), and the owner's follow-ups (changes requested, an

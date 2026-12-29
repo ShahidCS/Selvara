@@ -26,7 +26,7 @@ const NOTE = "Checked the gateway list; the exposure is the same.";
 describe("the demonstration's Record review", () => {
   it("the owner only, with a note: the day moves and everything else stays", async () => {
     const r = risk(); await expect(recordReview(r.id, NOTE)).rejects.toThrow(RISK_REVIEW_OWNER_ONLY);
-    as("owner"); expect(actionableFor("owner").tasks.find((t) => t.id === `risk-due:${r.id}`)).toMatchObject({ kind: "risk-due", path: "/ws/risk" });
+    as("owner"); expect(actionableFor("owner").tasks.find((t) => t.id === `risk-due:${r.id}`)).toMatchObject({ kind: "risk-due", path: "/ws/risk/RK-V1" });
     expect(await recordReview(r.id, "same")).toMatchObject({ ok: false }); expect(await recordReview(r.id, NOTE)).toMatchObject({ ok: true });
     expect(r).toMatchObject({ review: "Approved", lastEditedBy: "Sam Lee", rl: 1, ri: 3 }); expect(r.reviewed > "2025").toBe(true); expect(r.history.at(-1).a).toBe(`Reviewed without a change: ${NOTE}`);
     expect(actionableFor("owner").tasks.some((t) => t.id === `risk-due:${r.id}`)).toBe(false); expect(WS_AUDIT.some((e: any) => e.action === "risk.reviewed" && e.target.startsWith(r.id))).toBe(true);

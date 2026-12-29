@@ -16,6 +16,8 @@ export function riskGoReg(patch: Partial<RiskFilter>) {
   setModState(K_TAB, "reg"); setModState<string | null>(K_SEL, null);
 }
 export function riskClearFilters() { setModState(K_RF, { ...RF_INIT }); }
+/** Opens a risk's detail on the Register tab (it stays open when it is open already). */
+export function riskShow(id: string) { if (getModState<string | null>(K_SEL, null) !== id || getModState<string>(K_TAB, "dash") !== "reg") { setModState<string | null>(K_SEL, null); riskOpenDetail(id); } }
 /** Toggle the detail panel for a risk and switch to the Register tab (prototype riskOpenDetail). */
 export function riskOpenDetail(id: string) {
   const cur = getModState<string | null>(K_SEL, null);

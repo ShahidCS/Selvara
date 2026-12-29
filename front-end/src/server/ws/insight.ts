@@ -82,7 +82,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     const due = r.ownerId === me.id && !r.pendingAcceptance ? riskReviewDue(r.reviewed, bandOf(curScore(r as unknown as Record<string, unknown>)), gov) : null;
     if (riskReviewIsDue(r, due, today)) {
       const own = can("risk") ? undefined : `review:${r.id}`; if (own) (owned.reviews ??= []).push({ id: r.id, title: r.title, band: bandOf(curScore(r as unknown as Record<string, unknown>)), reviewed: r.reviewed });
-      tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : "/ws/risk", due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
+      tasks.push({ id: `risk-due:${r.id}`, kind: "risk-due", title: `Review risk ${r.id} ${r.title}`, detail: `Last reviewed ${r.reviewed}`, path: own ? null : `/ws/risk/${encodeURIComponent(r.id)}`, due, decision: false, sev: "Medium", ...(own ? { own } : {}) });
     }
     if (!can("risk")) continue;
     if (r.review === "Submitted" && r.status !== "Closed" && !riskDecideBlock({ role, review: r.review, isEditorOrSubmitter: r.lastEditedById === me.id || r.submittedById === me.id, approve: true }))
