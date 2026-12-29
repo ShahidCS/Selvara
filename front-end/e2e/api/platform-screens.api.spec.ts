@@ -97,3 +97,25 @@ test("a Billing admin reads the whole invoice number and due date, asks to keep 
   await push(b.page, "/help/getting-started"); await push(b.page, "/help/billing"); await expect(main.getByRole("button", { name: "Open Billing & Invoices" })).toBeVisible({ timeout: 30_000 }); await push(b.page, "/help/invite"); await expect(main.getByRole("heading", { level: 1 })).toHaveText(/Invite people/); await expect(main.getByRole("button", { name: "Open Team & Rules" })).toHaveCount(0);
   expect(b.errors).toEqual([]); await b.close();
 });
+
+test("a super admin reads what deciding a request to keep the plan does, and the whole invoice number and due date", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000); const api = world(baseURL!); const blair = await api.member("blair@northwind.example", "billing", "Blair Lane"); const ravi = await superAdmin(api, "ravi@platform.example", "Ravi Shah"); const at = Date.now(); const id = "INV-202612-NORTHWIND-0001";
+  await bill(api, { pendingPlan: { plan: "Starter", requestedBy: "Blair Lane", at, source: "PR-0" } }); expect((await api.call("POST", "ws/billing/plan-request", { plan: "Professional" }, blair.cookie)).status).toBe(200);
+  const inv = { id, tenantId: api.company, ref: "northwind", company: "Northwind Payments", from: "2026-12-01", to: "2026-12-31", issuedAt: at, dueAt: at + 30 * DAY, currency: "USD", lines: [], subtotal: 249_900, taxType: "VAT", taxRate: 20, tax: 49_980, total: 299_880, rate: { perUsd: 1, source: "fixed", lockedAt: at }, status: "Open", paid: 0, credited: 0, refunded: 0, writtenOff: 0, providerPaid: 0 } as unknown as Invoice;
+  await plat(api, (t) => t.insert("billing-invoice", id, api.company, inv));
+  const r = await as(browser, api, ravi.cookie, "/admin/billing/plans"); const main = r.page.locator("main#content"); await expect(main.getByText("(cancels the change to Starter)", { exact: false })).toBeVisible({ timeout: 30_000 });
+  await main.getByRole("button", { name: "Decline keeping Professional for Northwind Payments" }).click(); const dlg = r.page.getByRole("dialog", { name: "Decline keeping Professional" }); await expect(dlg.getByText(/^The change to Starter still applies/)).toBeVisible(); await dlg.getByRole("button", { name: "Cancel" }).click();
+  await main.getByRole("button", { name: "Accept keeping Professional for Northwind Payments" }).click(); const yes = r.page.getByRole("dialog", { name: "Accept keeping Professional" }); await expect(yes.getByText("The company keeps Professional. Its pending change to Starter is cancelled.")).toBeVisible();
+  await yes.getByLabel(/Reason/).fill("Agreed with the account team"); await yes.getByRole("button", { name: "Accept" }).click(); await expect(yes).toHaveCount(0, { timeout: 30_000 }); await expect(main.getByText("No plan requests")).toBeVisible({ timeout: 30_000 });
+  await main.getByRole("tab", { name: "Invoices" }).click(); const row = main.getByRole("row", { name: new RegExp(id) }); await expect(row).toBeVisible({ timeout: 30_000 });
+  for (const text of [id, new Date(inv.dueAt).toISOString().slice(0, 10)]) expect(await row.getByText(text, { exact: true }).evaluate((e) => { const td = e.closest("td")!; return td.scrollWidth <= td.clientWidth + 1 && e.getBoundingClientRect().right <= td.getBoundingClientRect().right + 1; }), text).toBe(true);
+  expect(r.errors).toEqual([]); await r.close();
+});
+
+test("My questions reads a question again when its notice is opened from the page itself", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000); const api = world(baseURL!); const blair = await api.member("blair@northwind.example", "billing", "Blair Lane"); const sam = await support(api);
+  const q = ((await api.call("POST", "help/questions", { subject: "Where is my invoice?", body: "I cannot find it.", topic: "billing" }, blair.cookie)).body as { question: { id: string } }).question;
+  const b = await as(browser, api, blair.cookie, "/help/questions"); const main = b.page.locator("main#content"); await expect(main.getByText("I cannot find it.")).toBeVisible({ timeout: 30_000 });
+  expect((await api.call("POST", `admin/help/${q.id}/answer`, { text: "Under Billing & Invoices.", seen: Date.now() }, sam)).status).toBe(200); await expect(main.getByText("Under Billing & Invoices.")).toHaveCount(0);
+  await push(b.page, `/help/questions/${q.id}`); await expect(main.getByText("Under Billing & Invoices.")).toBeVisible({ timeout: 30_000 }); expect(b.errors).toEqual([]); await b.close();
+});
