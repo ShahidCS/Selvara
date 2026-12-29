@@ -32,7 +32,7 @@ const THEME_NAME: Record<string, string> = { auto: "Auto (follows your device)",
 const APPR_ICON = { width: 28, height: 28, display: "inline-grid", placeItems: "center", flex: "0 0 auto" } as const;
 
 export function Topbar() {
-  const route = useRoute(); const go = useGo(); const L = useLayer(); const router = useRouter(); const recordName = useRecordName(route.param);
+  const route = useRoute(); const go = useGo(); const L = useLayer(); const router = useRouter(); const recordName = useRecordName(route.mod, route.param);
   useData(); useModVersion(); // the unread badge follows data and read state
   const theme = useApp((s) => s.theme); const density = useApp((s) => s.density); const roleId = useApp((s) => s.role);
   const collapsed = useApp((s) => s.collapsed); const mobOpen = useApp((s) => s.mobOpen);

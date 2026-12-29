@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { DATA } from "./data";
 import { setModState, useModState } from "./store";
 
 /* The name of the record a page shows, for its browser title and its breadcrumb: an address may hold an id, which nobody reads. The page
@@ -9,8 +10,13 @@ export function useNameRecord(param: string | null | undefined, name: string | u
   useEffect(() => { if (param && name) setModState<Named>(KEY, { param, name }); }, [param, name]);
 }
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** The name for an address part: the record's name when the page gave it, null for a technical id without one, else the part itself. */
-export const recordNameOf = (param: string | null, named: Named | null): string | null => (param && named?.param === param ? named.name : param && ID.test(param) ? null : param);
-export function useRecordName(param: string | null): string | null {
-  const [named] = useModState<Named | null>(KEY, null); return recordNameOf(param, named);
+/** The name for an address part: the record's name when the page gave it; a person's page goes by their name, or by "Person" while the list loads or
+    when nobody in it has that id; null for any other technical id without a name, else the part itself (RK-01, POL-2). */
+export function recordNameOf(param: string | null, named: Named | null, mod = ""): string | null {
+  if (param && named?.param === param) return named.name;
+  if (mod === "people" && param && param !== "new") return (DATA.people.find((p: { id: string; name?: string }) => p.id === param)?.name as string | undefined) || "Person";
+  return param && ID.test(param) ? null : param;
+}
+export function useRecordName(mod: string, param: string | null): string | null {
+  const [named] = useModState<Named | null>(KEY, null); return recordNameOf(param, named, mod);
 }

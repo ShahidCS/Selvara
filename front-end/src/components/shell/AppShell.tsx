@@ -61,7 +61,7 @@ function Frame({ children }: { children: ReactNode }) {
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
   const wsLoading = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().loading, () => false);
   const wsReady = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().ready, () => false);
-  const route = parseRoute(router.asPath); const recordName = useRecordName(route.param);
+  const route = parseRoute(router.asPath); const recordName = useRecordName(route.mod, route.param);
   // production: only the first load of a company and role replaces the page with its skeleton. A refresh after a change keeps the page as it is
   // (an answer, what is typed, the tab and the scroll position stay), but nothing in it can be used until the records are the new ones. A page
   // opened while a refresh runs waits for it, so it never starts from the old records.
