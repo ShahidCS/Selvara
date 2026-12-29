@@ -170,17 +170,17 @@ export function AddAnswerPage() {
 
 /** Phase 4f (review section 6.4): who works on a questionnaire. Admins and owners choose among the members who work on questionnaires; a Member
  *  then sees only the questionnaires they wrote, edited or were given (the server decides). */
-export function AssignForm({ i, current, close, L }: { i: number; current: string[]; close: () => void; L: LayerApi }) {
-  const members = useMembers().filter((m) => ["admin", "owner", "employee"].includes(m.role));
-  const [picked, setPicked] = useState<string[]>(() => members.filter((m) => current.includes(m.name)).map((m) => m.id));
+export function AssignForm({ i, current, close, L }: { i: number; current: svc.Assignee[]; close: () => void; L: LayerApi }) {
+  const listed = useMembers(); const members = (API_ON ? listed : svc.demoMembers()).filter((m) => ["admin", "owner", "employee"].includes(m.role));
+  const [chosen, setPicked] = useState<string[]>(() => current.map((x) => x.id)); // by member id: two people may share a name
+  const picked = members.filter((m) => chosen.includes(m.id)); // someone who no longer works on questionnaires is not offered, nor sent
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setErr(""); setBusy(true);
     try {
-      const names = members.filter((m) => picked.includes(m.id)).map((m) => m.name);
-      await svc.assignQuestionnaire(i, picked, names);
-      L.toast(names.length ? `Assigned to ${names.join(", ")}` : "No one is assigned now"); bumpData(); close();
+      await svc.assignQuestionnaire(i, picked.map((m) => ({ id: m.id, name: m.name })));
+      L.toast(picked.length ? `Assigned to ${picked.map((m) => m.name).join(", ")}` : "No one is assigned now"); bumpData(); close();
     } catch (x) { setErr(uiMessage(x)); setBusy(false); }
   };
   return (
@@ -189,12 +189,12 @@ export function AssignForm({ i, current, close, L }: { i: number; current: strin
       <fieldset className="field"><legend>Assigned to</legend>
         {members.length ? members.map((m) => (
           <label key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6 }}>
-            <input type="checkbox" checked={picked.includes(m.id)} onChange={() => toggle(m.id)} />{m.name}
+            <input type="checkbox" checked={chosen.includes(m.id)} onChange={() => toggle(m.id)} />{m.name}
           </label>
         )) : <p className="field help">Loading members…</p>}
         <p className="field help">A Member sees only the questionnaires they wrote, worked on or were given. Admins and owners see them all.</p>
       </fieldset>
-      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button></LayerFoot>
+      <LayerFoot><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy || !members.length}>{busy ? "Saving…" : "Save"}</button></LayerFoot>
     </form>
   );
 }

@@ -105,7 +105,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
   const addQs = () => L.openModal("Add the customer's questions", (close) => <AddQuestionsForm i={i} close={close} L={L} />);
   // phase 4f: admins and owners give a questionnaire to members (a hint; the server decides)
   const canAssign = !sent && /^(admin|owner|super)/i.test(role);
-  const assignees: string[] = q.assignees ?? [];
+  const assignees: svc.Assignee[] = q.assignees ?? [];
   const assign = () => L.openModal("Assign questionnaire", (close) => <AssignForm i={i} current={assignees} close={close} L={L} />);
   return (
     <Page title={q.name} rid={q.id} sub={sent ? "Sent to the customer" : undefined} back={back} acts={<>
@@ -123,7 +123,7 @@ export function QuestionnaireDetail({ id }: { id: string }) {
               <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                 <Ring pct={pct} size={76} color="var(--accent)" />
                 <dl className="fact-cols" style={{ flex: "1 1 320px" }}>
-                  <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
+                  <div><dt>Assigned to</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{assignees.length ? assignees.map((x) => x.name).join(", ") : "Nobody yet"}{canAssign ? <IconAction sm icon="edit" label={assignees.length ? "Change" : "Assign"} name={assignees.length ? "Change who it is assigned to" : "Assign the questionnaire"} onClick={assign} /> : null}</span></dd></div>
                   <div><dt>Progress</dt><dd><span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>{done} of {total} count for the send{editable && !needQs ? <IconAction sm icon="plus" label="Add questions" name="Add questions or change the total" onClick={addQs} /> : null}</span></dd></div>
                   <div><dt>Due</dt><dd><DueCell q={q} /></dd></div>
                 </dl>

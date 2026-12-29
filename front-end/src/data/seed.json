@@ -7795,7 +7795,10 @@
   {
    "name": "Globex, vendor due diligence",
    "assignees": [
-    "Priya Nair"
+    {
+     "id": "employee",
+     "name": "Priya Nair"
+    }
    ],
    "prog": "18 / 144",
    "status": "In progress",
@@ -7810,7 +7813,10 @@
   {
    "name": "Contoso, CAIQ",
    "assignees": [
-    "Priya Nair"
+    {
+     "id": "employee",
+     "name": "Priya Nair"
+    }
    ],
    "prog": "0 / 261",
    "status": "Not started",
