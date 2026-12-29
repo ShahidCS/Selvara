@@ -22,7 +22,7 @@ import { aiDescribeStale } from "@/lib/actionable";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import { createRiskIn, workOwner, workOwnerIn } from "./risk";
 import { STALE_COPY, WsConflict, type Actor, type Rec, type WsTx } from "./store";
@@ -311,7 +311,7 @@ export function aiRoutes(h: WsHelpers) {
     if (again) {
       const why = aiReviewAgain(fromConfirmed, r.cls);
       await t.audit("ai.review.started", `${a.id} ${a.name}: ${why}`, CAT);
-      if (a.ownerId && a.ownerId !== me.id) await t.notify(a.ownerId, `AI system ${a.id} ${a.name}: ${why}.`, `/ws/ai`);
+      await tellAboutRecord(t, [a.ownerId], "ai", "/ws/ai", `AI system ${a.id} ${a.name}: ${why}.`);
     }
     const looser = !tighter && r.guardrail !== a.guardrail && guardrailBlock(r.cls, a.guardrail) === null;
     const notes = [again ? `It is back in review: the class ${r.cls} asks more than ${fromConfirmed || "before"}.` : "", looser ? `The guardrail stays ${a.guardrail}; request a change if ${r.guardrail} is enough.` : ""];

@@ -252,7 +252,7 @@ export function issueRoutes(h: WsHelpers) {
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.closed.verified", `${x.id} (${x.sev}): ${from} → Closed; proposed by ${x.closure!.by}, verified by ${me.name} (${a!.id})`, "Control");
     await followFinding(t, x, true, "closed after the fix was verified");
-    if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`, `/ws/issues/${x.id}`);
+    await tellAboutRecord(t, [x.closure!.byId], "issues", `/ws/issues/${x.id}`, `${me.name} verified the fix and closed issue ${x.id}.`);
     return true;
   }, { decides: true });
   const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => { await withdrawClosureIn(t, await load(t, r.path[2])); return ok(true); }));

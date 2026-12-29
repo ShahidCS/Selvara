@@ -121,6 +121,7 @@ describe("GAP-028: an issue's owner whose role cannot open Issues updates it fro
     // the analyst who can open Issues verifies; the issue closes and leaves My Work
     expect((await call("POST", "ws/issues/R-61/closure/decision", { decision: "verify", note: "Rescan report reviewed, clean." }, p.ana.cookie)).status).toBe(200);
     expect(log("issue.closed.verified")).toEqual([expect.stringContaining("proposed by Priya Nair, verified by Ana Silva")]);
+    expect(store.notices.filter((n) => n.userId === p.priya.id && /verified the fix/.test(n.text)).map((n) => [n.text, n.link])).toEqual([["Ana Silva verified the fix and closed issue R-61.", "/ws/work"]]); // the page their role opens
     const a = await actionable(p.priya.cookie);
     expect(a.tasks.some((t) => t.id === "issue:R-61")).toBe(false); expect(a.owned?.issues).toEqual([]);
     expect(err(await call("POST", "ws/work/owned/issues/R-61/notes", { text: "After closing" }, p.priya.cookie))).toEqual([400, "This issue is closed."]);

@@ -326,6 +326,18 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
   });
 });
 
+describe("the owner of an AI system whose role does not open AI governance", () => {
+  it("is told that it is back in review with the page they do open", async () => {
+    const { jordan, casey, owen, priya } = await people(); const go = async (c: string, p: string, b: Record<string, unknown> = {}) => { const r = await call("POST", `ws/ai/systems${p}`, b, c); expect(r.status, JSON.stringify(r.body)).toBeLessThan(300); return r; };
+    for (const [who, link] of [[priya, "/ws/work"], [owen, "/ws/ai"]] as const) {
+      const id = body<{ id: string }>(await go(jordan.cookie, "", { name: "Credit scoring", ownerId: who.id, tier: "Medium" })).id;
+      await d.ws!.tx(system(jordan.id), clock, async (t) => { const rec = (await t.get<AiSystem>("ai-system", id))!; rec.data.status = "Approved"; await t.update("ai-system", id, rec.data, rec.version); });
+      await go(jordan.cookie, `/${id}/eu-classification`, { high: true, transparency: true, area: "Employment & worker management", role: "Deployer" }); await go(casey.cookie, `/${id}/eu-classification/confirm`);
+      expect(store.notices.filter((n) => n.userId === who.id && n.text.startsWith(`AI system ${id} `)).map((n) => n.link)).toEqual([link]);
+    }
+  });
+});
+
 describe("BP-009: the review of an AI system", () => {
   type Sys = AiSystem & { obligations: [string, string][] };
   const sys = async (c: string, id: string) => body<{ systems: Sys[] }>(await call("GET", "ws/data/ai", {}, c)).systems.find((x) => x.id === id)!;
