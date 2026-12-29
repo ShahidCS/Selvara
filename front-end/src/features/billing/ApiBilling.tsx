@@ -6,7 +6,7 @@ import { elevationLock, ServerElevationBanner, useServerElevation } from "@/comp
 import { BillingContactLeft } from "@/components/kit/billingContact";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { BILLING_CONTACT_HELP_ADMIN } from "@/lib/billingContact";
-import { useNameRecord } from "@/lib/recordName";
+import { tabNamed, useNameRecord } from "@/lib/recordName";
 import { useLayer } from "@/hooks/useLayer";
 import { invoiceText, minorMoney, planDecisionText } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
@@ -36,7 +36,7 @@ export function ApiBilling({ param }: { param?: string | null }) {
   const [view, setView] = useModState<string>("billing.api.view", "accounts"); const tab = VIEWS.some((x) => x[0] === param) ? param! : null; // /admin/billing/plans: a tab's own address
   useEffect(() => { if (tab) setView(tab); }, [tab, setView]);
   useEffect(() => { let on = true; api.billing().then((x) => { if (on) { setB(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
-  useNameRecord(tab ? null : param, b?.accounts.find((a) => a.tenantId === param)?.company);
+  useNameRecord(...(tab ? tabNamed(VIEWS, param, view) : [param, b?.accounts.find((a) => a.tenantId === param)?.company] as const));
   const lock = elevationLock(s);
   const acts = b ? <>
     <IconAction icon="plus" label="Set up account" disabled={!!lock} title={lock} onClick={() => L.openModal("Set up a billing account", (close) => <AccountForm b={b} close={close} />)} />

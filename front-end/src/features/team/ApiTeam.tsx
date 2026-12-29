@@ -20,6 +20,7 @@ import { PolicyWindow } from "./PolicyWindow";
 import { VendorRules } from "./VendorRules";
 import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
+import { tabNamed, useNameRecord } from "@/lib/recordName";
 import { useRoute, useRouteAgain } from "@/lib/route";
 import { JoinRequests } from "./JoinRequests";
 import { Governance } from "./Governance";
@@ -48,6 +49,7 @@ export function ApiTeam() {
   useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.api.view", param); }, [param, again]); // a link to one tab (phase 3c-1c: /ws/team/exports)
   const exportReq = useTableExport("approvals"); // phase 3c-1: the four-eyes requests, step-up by default
   const view = VIEWS.some((x) => x[0] === v) ? v : "members";
+  useNameRecord(...tabNamed(VIEWS, param, view));
   if (!manage) return <Page mod="team"><Empty icon="alert" title="Not available for your role">Team &amp; Rules is for company admins.</Empty></Page>;
   return (
     <Page mod="team" sub={company ? `People and sign-in settings of ${company.name}` : undefined}>

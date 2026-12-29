@@ -17,6 +17,7 @@ import { setModState, useApp, useData, useModState } from "@/lib/store";
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/services/team";
 import { useOpenPerson } from "@/features/people";
+import { tabNamed, useNameRecord } from "@/lib/recordName";
 import { useGo, useRoute, useRouteAgain } from "@/lib/route";
 import { ApproverForm, ChangeRoleForm } from "./TeamForms";
 import { askReason } from "@/components/kit/ReasonDialog";
@@ -56,6 +57,7 @@ function TeamTabs() {
   const { param } = useRoute(); const again = useRouteAgain();
   useEffect(() => { if (param && VIEWS.some((x) => x[0] === param)) setModState("team.view", param); }, [param, again]); // a link to one tab (phase 3c-1c: /ws/team/exports)
   const view = VIEWS.some((x) => x[0] === v) ? v : "members";
+  useNameRecord(...tabNamed(VIEWS, param, view));
   const T = svc.TEAM_SETTINGS;
   useEffect(() => { const t = () => { svc.sweepInvites(); settle(); }; t(); const iv = setInterval(t, 30_000); return () => clearInterval(iv); }, []);
   const flush = view === "members" || view === "perms";

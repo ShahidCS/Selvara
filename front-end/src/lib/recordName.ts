@@ -9,6 +9,10 @@ interface Named { param: string; name: string }
 export function useNameRecord(param: string | null | undefined, name: string | undefined) {
   useEffect(() => { if (param && name) setModState<Named>(KEY, { param, name }); }, [param, name]);
 }
+/** For useNameRecord on a page with tabs that have their own address (/ws/team/requests): the label of the tab it shows now, which may be another
+ *  one than the address names, because choosing a tab does not change the address. */
+export const tabNamed = (views: readonly (readonly [string, string])[], param: string | null | undefined, view: string): [string | null, string | undefined] =>
+  (param && views.some((x) => x[0] === param) ? [param, views.find((x) => x[0] === view)?.[1]] : [null, undefined]);
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The name for an address part: the record's name when the page gave it; a person's page goes by their name, or by "Person" while the list loads or
     when nobody in it has that id; null for any other technical id without a name, else the part itself (RK-01, POL-2). */
