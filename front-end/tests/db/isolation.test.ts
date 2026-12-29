@@ -612,7 +612,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(log.find((x) => x.action === "support.access.started")!.actor).toBe("Sam Hayes (Selvara platform)");
       expect(await sup.close(sam, "ended by platform staff", "198.51.100.7", at(), entry(sam, null, "platform.support.ended"))).toBe(true);
       expect(await sup.view(sam, A, "members", "198.51.100.9")).toBeNull();
-      expect(await sup.close(sam, "again", "198.51.100.7", at(), entry(sam, null, "x"))).toBe(false);
+      expect(await sup.close(sam, "again", "198.51.100.7", at(), entry(sam, null, "x"))).toBe(false); expect(await sup.ended(sam, at())).toMatchObject({ why: "self" });
     });
 
     it("revoking the grant ends a live session at once; the support entries keep the company's chain intact", async () => {
