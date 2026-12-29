@@ -45,10 +45,11 @@ export class PgHelpDesk implements HelpDesk {
   constructor(private db: Db) {}
   private co<T>(tenantId: string, userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx<T>({ tenantId, userId }, work); }
   private plat<T>(userId: string, work: (q: Tx) => Promise<T>) { return this.db.tx<T>({ tenantId: null, userId, platform: true }, work); }
-  /** Questions with their messages; row level security decides which questions are visible. */
+  /** Questions with their messages; row level security decides which questions are visible. `where` numbers its
+   *  parameters from $2: $1 is the limit. */
   private async load(q: Tx, where: string, args: unknown[], limit = INBOX_PAGE): Promise<HelpQ[]> {
     // the open ones never give way to closed ones: the person's list counts them (OPEN_MAX)
-    const qs = await q.query(`select * from (select * from support_questions ${where} order by (status = 'Closed'), updated_ms desc limit ${limit}) x order by updated_ms desc`, args);
+    const qs = await q.query(`select * from (select * from support_questions ${where} order by (status = 'Closed'), updated_ms desc limit $1::int) x order by updated_ms desc`, [limit, ...args]);
     if (!qs.length) return [];
     const ms = await q.query("select * from support_messages where question_id = any($1::uuid[]) order by at_ms, id", [qs.map((x) => x.id)]);
     return qs.map((x) => qRow(x, ms.filter((m) => m.question_id === x.id).map(mRow)));
@@ -60,17 +61,17 @@ export class PgHelpDesk implements HelpDesk {
       const id = r[0].id;
       await q.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, $3, false, $4, $5)", [id, userId, a.asker, a.body, at]);
       await q.query(auditSql, auditArgs(entry(refOf(id))));
-      return (await this.load(q, "where id = $1", [id]))[0];
+      return (await this.load(q, "where id = $2", [id]))[0];
     });
   }
-  async mine(tenantId: string, userId: string) { return this.co(tenantId, userId, (q) => this.load(q, "where tenant_id = $1 and asker_id = $2", [tenantId, userId])); }
+  async mine(tenantId: string, userId: string) { return this.co(tenantId, userId, (q) => this.load(q, "where tenant_id = $2 and asker_id = $3", [tenantId, userId])); }
   async followUp(tenantId: string, userId: string, asker: string, id: string, text: string, at: number, entry: (ref: string) => AuditRow) {
     return this.co(tenantId, userId, async (q) => {
       const u = await q.query("update support_questions set status = 'Open', updated_ms = greatest(updated_ms, $4) where id = $1 and tenant_id = $2 and asker_id = $3 and status <> 'Closed' returning id", [id, tenantId, userId, at]);
       if (!u.length) return null;
       await q.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, $3, false, $4, $5)", [id, userId, asker, text, at]);
       await q.query(auditSql, auditArgs(entry(refOf(id))));
-      return (await this.load(q, "where id = $1", [id]))[0];
+      return (await this.load(q, "where id = $2", [id]))[0];
     });
   }
   async closeMine(tenantId: string, userId: string, id: string, at: number, entry: (ref: string) => AuditRow) {
@@ -78,7 +79,7 @@ export class PgHelpDesk implements HelpDesk {
       const u = await q.query("update support_questions set status = 'Closed', updated_ms = greatest(updated_ms, $4) where id = $1 and tenant_id = $2 and asker_id = $3 and status <> 'Closed' returning id", [id, tenantId, userId, at]);
       if (!u.length) return null;
       await q.query(auditSql, auditArgs(entry(refOf(id))));
-      return (await this.load(q, "where id = $1", [id]))[0];
+      return (await this.load(q, "where id = $2", [id]))[0];
     });
   }
   async inbox(userId: string, pages: number) {
@@ -99,7 +100,7 @@ export class PgHelpDesk implements HelpDesk {
       if (!u.length) return null;
       await q.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, $3, true, $4, $5)", [id, userId, staffName, text, at]);
       await q.query(auditSql, auditArgs(entry(refOf(id))));
-      return (await this.load(q, "where id = $1", [id]))[0];
+      return (await this.load(q, "where id = $2", [id]))[0];
     });
   }
   async setStatus(userId: string, id: string, status: "Open" | "Closed", seen: number, at: number, entry: (ref: string) => AuditRow) {
@@ -108,7 +109,7 @@ export class PgHelpDesk implements HelpDesk {
       const u = await q.query("update support_questions set status = $2, updated_ms = greatest(updated_ms, $3) where id = $1 and status <> $2 returning id", [id, status, at]);
       if (!u.length) return null;
       await q.query(auditSql, auditArgs(entry(refOf(id))));
-      return (await this.load(q, "where id = $1", [id]))[0];
+      return (await this.load(q, "where id = $2", [id]))[0];
     });
   }
 }
