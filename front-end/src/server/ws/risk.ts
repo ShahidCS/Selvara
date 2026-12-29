@@ -699,7 +699,7 @@ export function riskRoutes(h: WsHelpers) {
     }
     if (needsSecond(sc, settingOf<string>(gov, "risk.fourEyesFrom"))) { // phase 4d: four-eyes; High goes to the Risk Committee
       const w = riskBand(sc) === "High" ? "committee" : "second"; const kind = ASKS[w].kind;
-      const authority = settingOf<string>(gov, ACCEPTANCE_AUTHORITY[kind]); // gap G4
+      const authority = settingOf<string>(gov, ACCEPTANCE_AUTHORITY[kind]);
       const who = isDuty(authority) ? ` by a ${DUTY_LABEL[authority]}` : ""; const deciders = decidersOf(me, rows, w, forbid, authority);
       const ap = await t.request({ ...ASKS[w], title: `${kind === COMMITTEE_KIND ? "Risk Committee: approve" : "Approve"} the acceptance of risk ${r.id} (residual ${sc})`, subject: r.id, needs: 1, forbid, ttlMs: RISK_BOARD_TTL_H * 3600_000, payload: { riskId: r.id, residual: sc, until: acc.until, ...(who ? { authority } : {}) } });
       r.pendingAcceptance = { ...acc, approvalId: ap.id, second: w, ...(who ? { authority } : {}) };
