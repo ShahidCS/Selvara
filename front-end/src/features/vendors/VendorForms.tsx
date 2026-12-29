@@ -1,4 +1,4 @@
-import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { RECORD_TITLE_MAX, vendorGateStands } from "@/lib/rulesWs";
 import { useRecordField } from "@/hooks/useRecordField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Empty, FormActions, FormMessage, FormSection, Page, Select } from "@/components/ui";
@@ -106,7 +106,7 @@ export function ReassessFormPage({ id }: { id: string }) {
   const ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []);
   const rec = `${LIST}/${encodeURIComponent(id)}`; const back = { href: rec, label: v?.name ? String(v.name) : "Vendor" };
   const submit = useSubmit({ run: () => svc.reassess(id, { score, outcome: out, by }), allowLeave, setErr, setBusy,
-    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed" + (r.status === "In review" ? (v?.gate === "Approved" ? ". It stays in review." : ". It stays in review until its gate is approved.") : "")); bumpData(); go(rec); } });
+    done: (r) => { wsLog("vendor.reassessed", r.name + ", score " + r.score + ", " + r.outcome, "Vendor"); L.toast(r.name + " reassessed" + (r.status === "In review" ? (vendorGateStands(v ?? {}) ? ". It stays in review." : ". It stays in review until its gate is approved.") : "")); bumpData(); go(rec); } });
   if (!v) return <Missing />;
   if (!vendorCanAssess(role)) return <Denied title="Reassess vendor" back={back} text="Only a risk analyst, admin or owner can assess vendors." />;
   return (

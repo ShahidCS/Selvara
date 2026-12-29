@@ -25,6 +25,7 @@ beforeEach(reset); afterEach(reset);
 const logged = (action: string) => WS_AUDIT.filter((e) => e.action === action);
 const add = async (name: string, tier = "High") => { as("admin"); const r: any = await createVendor({ name, cat: "Cloud", tier, data: false } as any); expect(r.ok).toBe(true); return DATA.vendors.find((v: any) => v.name === name) as any; };
 const A = { score: "80", outcome: "Approved, continue", by: "" };
+const reassessAs = async (role: string, id: string) => { as(role); expect(await reassess(id, A)).toMatchObject({ ok: true }); };
 
 describe("vendors in the demonstration", () => {
   it("a Critical gate request is refused when suspended people leave too few who could approve it", async () => {
@@ -76,6 +77,23 @@ describe("vendors in the demonstration", () => {
     expect(logged("approval.vendor.gate.excluded")).toHaveLength(n + 1);
     await expect((async () => decideApproval(ap, "approve", "Checked the documents"))()).rejects.toThrow(/Segregation of duties/);
     expect(getApproval(ap)).toMatchObject({ status: "Pending", approvals: [] });
+  });
+  it("a vendor in use that is raised to Critical stays in use while its gate is approved again; a rejection blocks it", async () => {
+    const v = await add("Test Raise"); as("admin2"); await setGate(v.id, "Approved"); expect(v).toMatchObject({ gate: "Approved", status: "Active" });
+    const people = ROLES.filter((r) => /^(admin|owner)/.test(r.id) && r.tenant).map((r) => r.person); const n = logged("vendor.gate.renewal_required").length;
+    const raise = async () => { as("admin2"); await changeTier(v.id, "Critical"); const id = v.tierPending; as("owner"); await decideApproval(id, "approve", "Checked the documents"); };
+    await raise(); expect(v).toMatchObject({ tier: "Critical", gate: "Pending", status: "Active", gateRenewal: { from: "High" } }); expect(logged("vendor.gate.renewal_required")).toHaveLength(n + 1);
+    for (const p of people) expect(demoNoticesFor(p).some((x) => x.text.startsWith("Test Raise was raised to the Critical tier.") && x.path === `/ws/vendors/${v.id}`), p).toBe(true);
+    as("admin2"); expect(await setGate(v.id, "Approved")).toMatchObject({ ok: true, pending: true }); const ap = v.gatePending; expect(getApproval(ap)!.title).toMatch(/raised to Critical \(in use; a rejection blocks the gate\)$/);
+    expect(await setGate(v.id, "Approved")).toMatchObject({ ok: false }); // one request at a time
+    await reassessAs("analyst", v.id); expect(v.status).toBe("Active");
+    as("owner"); await decideApproval(ap, "reject", "No recent assurance report"); expect(v).toMatchObject({ gate: "Blocked", status: "In review", gateReason: "The new approval as a Critical vendor was rejected: No recent assurance report" }); expect(v.gateRenewal).toBeUndefined();
+  });
+  it("a vendor in review that is raised to Critical keeps its status, and the notice does not say that it is in use", async () => {
+    const v = await add("Test Review"); as("admin2"); await setGate(v.id, "Approved"); as("analyst"); await reassess(v.id, { ...A, outcome: "Escalate, remediation required" }); expect(v).toMatchObject({ gate: "Approved", status: "In review" });
+    as("admin2"); await changeTier(v.id, "Critical"); as("owner"); await decideApproval(v.tierPending, "approve", "Checked the documents"); expect(v).toMatchObject({ gate: "Pending", status: "In review", gateRenewal: { from: "High" } });
+    expect(logged("vendor.gate.renewal_required").find((x) => x.target.startsWith("Test Review"))!.target).toMatch(/its status stays In review$/);
+    const owner = ROLES.find((r) => r.id === "owner")!.person; expect(demoNoticesFor(owner).find((x) => x.text.startsWith("Test Review"))!.text).toContain("Its status stays In review, and its onboarding gate");
   });
   it("other roles assess nothing", async () => {
     const v = await add("Test Member"); as("employee"); await expect(reassess(v.id, A)).rejects.toThrow(); await expect(addFinding(v.id, { title: "x", sev: "Low" })).rejects.toThrow();

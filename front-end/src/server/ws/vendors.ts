@@ -25,14 +25,20 @@
    Follow-ups of 2026-12-25: a risk analyst assesses vendors (sends questionnaires, records findings and assessments) and decides nothing
    (BP-027, vendorAssessBlock; every other action keeps vendorManageBlock), and whoever recorded an assessment never approves that vendor's
    gate; a blocked gate is reopened with a reason before it can be approved (BP-023); a vendor is Active only once its gate is Approved
-   (BP-026). */
+   (BP-026).
+   Raising a vendor whose gate is Approved to Critical reopens that gate (owner decision, lib/rulesWs.ts vendorGateRenewalNeeded): it needs the
+   Critical number of people again, under the gate's usual rules. The vendor stays in use and is marked as awaiting approval; company admins
+   and owners are told; blocking the gate or rejecting that approval blocks the vendor.
+   Changing a questionnaire's contact also ends the access of every colleague the earlier contact added (vendorportal.ts endCollaborators).
+   A member's answers carry revisions, as the portal's do (lib/answerRevisions.ts). */
 import { isLogoDataUrl, LOGO_MAX_BYTES } from "@/lib/logoImage";
 import { cleanLogo } from "../upload";
-import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorManageBlock, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock } from "@/lib/rulesWs";
+import { MFA_RESET_TTL_H, VENDOR_CRITICAL_TTL_H, VENDOR_FINDING_SEVS, VENDOR_OUTCOMES, addMonthsIso, certStateOf, isoDayOf, roleBlock, vendorAnswerBlock, vendorActiveOnApproval, vendorAssessBlock, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateStands, vendorManageBlock, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorScore, vendorStatusAfterAssessment, VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_GATE_BLOCKED, VENDOR_ASK_NOBODY, VENDOR_GATE_NOBODY, recordTitleBlock, type VendorGateRenewal } from "@/lib/rulesWs";
 import { PRESET_LABEL, approvalsNeeded, isVendorTier, monthsFor, presetFor, presetQuestions, type VendorPreset } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
 import { addedQuestions, vendorQuestionsOn } from "./vendorQuestions";
 import { reasonBlock } from "@/lib/rules";
+import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, namesOf, needsOf, ok, refuse, stepUp, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
@@ -45,7 +51,7 @@ import { approvalRecord } from "./structured";
 import { isEmail } from "@/lib/security";
 import { mailConfigured, maskEmail, sendMail } from "../mail";
 import { workEmailBlock } from "../visitor";
-import { idList, isContact, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
+import { activeCollabs, endCollaborators, idList, isContact, mailPortal, mfaId, mfaNow, newPortal, portalReadiness, questionsOf, resetContactMfa, type PortalQuestionnaire } from "../vendorportal";
 import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 
@@ -54,7 +60,7 @@ import type { FileSurfaceDef } from "../files/routes";
 const portalView = (q: PortalQuestionnaire, now: number, role: string) => {
   if (!q.portal) return q;
   const p = q.portal; const can = fileCan("vendor-q", role);
-  return { ...q, portal: { email: p.email, due: p.due, expiresAt: p.expiresAt, linkLive: !p.dead && p.expiresAt > now, version: p.version, clarify: p.clarify, history: p.history, readiness: portalReadiness(p),
+  return { ...q, portal: { email: p.email, due: p.due, expiresAt: p.expiresAt, linkLive: !p.dead && p.expiresAt > now, version: p.version, clarify: p.clarify, history: p.history, readiness: portalReadiness(p), colleagues: activeCollabs(p).length,
     questions: questionsOf(p), preset: p.preset ?? "short",
     items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name, can } : null }])) } };
 };
@@ -68,6 +74,7 @@ export interface Vendor {
   requestedBy?: string; requestedById?: string; addedBy?: string; addedById?: string; approvedBy?: string; data?: boolean; requestId?: string;
   /** GAP-049: who last changed whether the vendor processes customer data, and when (a change by an admin or owner after it was added). */ dataChangedBy?: string; dataChangedAt?: string;
   /** BP-023: the last time a blocked gate was reopened: who, when, why, and why it had been blocked. */ gateReopened?: { by: string; byId: string; at: string; reason: string; blocked?: string };
+  /** Raised to Critical after its gate was approved: the gate waits for a new approval and the vendor stays in use (until the gate is decided). */ gateRenewal?: VendorGateRenewal;
 }
 export interface VendorQuestionnaire {
   id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[];
@@ -75,6 +82,7 @@ export interface VendorQuestionnaire {
   /** Owner decision of 2026-12-06: the preset of the vendor's tier when it was sent, and that tier (missing on one sent before the presets). */ preset?: VendorPreset; tier?: string;
   /** How many of the company's own questions (custom vendor questions add-on) it was sent with, after the preset's; missing: none. */ custom?: number;
   /** GAP-047: an open questionnaire cancelled by an admin or owner (kept, never deleted), with who, when and why. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
+  /** Sent to a member: each answer's revision, by position (missing: from before revisions). */ marks?: AnswerMark[];
 }
 /** GAP-047: a questionnaire still waiting for the contact's answers (it can be cancelled or given another contact). */
 export const OPEN_Q: readonly VendorQuestionnaire["status"][] = ["Sent", "Reopened"];
@@ -106,7 +114,7 @@ async function portalContacts(t: WsTx, pending: { kind: string; id: string; payl
   for (const x of await t.list<PortalQuestionnaire>("vendor-questionnaire")) {
     const p = x.data.portal; if (!p) continue;
     // phase 3c: collaborators whose access has not ended are contacts too (an authenticator reset reaches them)
-    for (const e of [p.email, ...(p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead).map((c) => c.email)]) if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor));
+    for (const e of [p.email, ...activeCollabs(p).map((c) => c.email)]) if (e) by.set(e, (by.get(e) ?? new Set()).add(x.data.vendor));
   }
   const out = [];
   for (const [email, vendors] of by) out.push({ email, vendors: [...vendors], mfa: (await mfaNow(t, email)).enrolled, resetPending: pending.find((a) => a.kind === VENDOR_MFA_RESET && a.payload.contact === mfaId(email))?.id ?? null });
@@ -132,7 +140,12 @@ const gateParties = (a: { requestedBy: string; requestedByName: string; votes: {
 /** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). */
 async function approveGate(t: WsTx, rec: Rec<Vendor>) {
   const v = rec.data; const active = vendorActiveOnApproval(v, await waitingFor(t, v.id));
-  v.gate = "Approved"; delete v.gateReason; if (active) v.status = "Active"; await save(t, rec);
+  v.gate = "Approved"; delete v.gateReason; delete v.gateRenewal; if (active) v.status = "Active"; await save(t, rec);
+}
+/** Marks the gate Blocked and takes the vendor out of use. */
+async function blockGate(t: WsTx, rec: Rec<Vendor>, reason: string) {
+  const v = rec.data; v.gate = "Blocked"; v.gateReason = reason; v.status = "In review"; delete v.gateRenewal; await save(t, rec);
+  await t.audit("vendor.gate.blocked", `${v.name}; reason: ${reason}`, "Vendor");
 }
 async function load(t: WsTx, id: string): Promise<Rec<Vendor>> { return (await t.get<Vendor>("vendor", str(id, 40))) ?? missing("Vendor"); }
 const save = (t: WsTx, rec: Rec<Vendor>) => t.update("vendor", rec.id, rec.data, rec.version);
@@ -179,13 +192,26 @@ registerFourEyes("vendor.gate", { mod: "vendors", block: async (t, a) => {
   if ([...gateParties(a), { id: t.actor.id, name: t.actor.name }].some((x) => vendorAssessedBy(v, x))) refuse("Segregation of duties: someone who recorded an assessment of this vendor started or approved this request. Reject it, and a different admin or owner starts it again.");
   await approveGate(t, rec);
   await t.audit("vendor.gate.approved", `${v.name} (Critical, ${needsOf(a) + 1} people: approved by ${a.requestedByName}, ${by})`, "Vendor");
+}, closed: async (t, a, how, reason) => {
+  // the new approval of a vendor in use was refused: it is blocked, as by the Block action (a first approval refused leaves the gate Pending)
+  if (how !== "rejected") return;
+  const rec = await t.get<Vendor>("vendor", String(a.payload.vendorId)); if (!rec?.data.gateRenewal || rec.data.gate !== "Pending") return;
+  await blockGate(t, rec, `The new approval as a Critical vendor was rejected: ${reason}`.slice(0, 300));
 } });
-registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by) => {
+registerFourEyes("vendor.tier", { mod: "vendors", apply: async (_d, t, a, by, ms) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data; const to = String(a.payload.to);
   if (!isVendorTier(to)) invalid("Invalid tier.");
   // a questionnaire already sent keeps the questions it was sent with; the next one gets the new tier's preset
-  const from = v.tier; v.tier = to; v.nextReview = await nextReviewOf(t, to); await save(t, rec);
+  const from = v.tier; v.tier = to; v.nextReview = await nextReviewOf(t, to);
+  // owner decision: raised to Critical, an approved gate needs approval again; the vendor stays in use while it is collected
+  const renew = vendorGateRenewalNeeded(v.gate, from, to);
+  if (renew) { v.gate = "Pending"; v.gateRenewal = { at: day(t.now), from, requestedBy: a.requestedByName, approvedBy: by }; }
+  await save(t, rec);
   await t.audit("vendor.tier.changed", `${v.name}: ${from} → ${to} (approved by ${by}; requested by ${a.requestedByName})`, "Vendor");
+  if (!renew) return;
+  const { people } = await criticalNeeds(t);
+  await t.audit("vendor.gate.renewal_required", `${v.name}: raised from ${from} to Critical, so its approved gate is pending again (${people} people); ${vendorRenewalStatus(v.status)}`, "Vendor");
+  for (const m of ms) if (GATE_ROLES.includes(m.role)) await t.notify(m.id, vendorRenewalNotice(v.name, people, v.status), `/ws/vendors/${encodeURIComponent(v.id)}`);
 } });
 registerFourEyes("vendor.waiver", { mod: "vendors", apply: async (_d, t, a, by) => {
   const rec = await load(t, String(a.payload.vendorId)); const v = rec.data;
@@ -302,7 +328,7 @@ export function vendorRoutes(h: WsHelpers) {
     if (to === was) invalid(`${v.name} is already recorded as ${was ? "processing" : "not processing"} customer data.`);
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     v.data = to; v.dataChangedBy = t.actor.name; v.dataChangedAt = day(t.now); await save(t, rec);
-    const listed = v.gate === "Approved" ? (to ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
+    const listed = vendorGateStands(v) ? (to ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
     await t.audit("vendor.data.changed", `${v.name}: processes customer data ${was ? "yes" : "no"} → ${to ? "yes" : "no"}${listed}; reason: ${reason}`, "Vendor");
     return { data: to };
   });
@@ -315,8 +341,7 @@ export function vendorRoutes(h: WsHelpers) {
       for (const a of (await pendingOf(t, ["vendor.gate"])).filter((x) => x.payload.vendorId === v.id)) {
         await t.setApproval(a.id, "Withdrawn", `gate blocked by ${t.actor.name}`); await t.audit("approval.vendor.gate.withdrawn", `${a.title} (${a.id}); gate blocked`, "Approval");
       }
-      v.gate = "Blocked"; v.gateReason = reason; v.status = "In review"; await save(t, rec);
-      await t.audit("vendor.gate.blocked", `${v.name}; reason: ${reason}`, "Vendor");
+      await blockGate(t, rec, reason);
       return { name: v.name, pending: false };
     }
     if (v.gate === "Approved") invalid("The onboarding gate is already approved.");
@@ -327,7 +352,7 @@ export function vendorRoutes(h: WsHelpers) {
     if (v.tier === "Critical") {
       const n = await criticalNeeds(t); const forbid = gateForbidOf(v, pre.approvers);
       assertApprovers(t.actor, pre.approvers, { kind: "vendor.gate", forbid, needs: n.approvals, none: VENDOR_GATE_NOBODY });
-      await t.request({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
+      await t.request({ kind: "vendor.gate", title: v.gateRenewal ? vendorRenewalTitle(v.name.slice(0, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${v.name.slice(0, 80)}`, subject: v.id, payload: { vendorId: v.id, firstApprover: t.actor.name, people: n.people, needsTotal: n.approvals }, needs: n.needs,
         approverRoles: GATE_ROLES, forbid, ttlMs: VENDOR_CRITICAL_TTL_H * 3600_000 });
       await t.audit("vendor.gate.approval_requested", `${v.name} (Critical tier, ${n.people} people: started by ${t.actor.name}; ${n.more})`, "Vendor", false, { record: { kind: "vendor", id: v.id } });
       return { name: v.name, pending: true, people: n.people };
@@ -387,7 +412,7 @@ export function vendorRoutes(h: WsHelpers) {
     const open: ApprovalRow[] = []; // read again with a lock, so a vote being recorded now is seen
     for (const x of await pendingOf(t, ["vendor.gate"])) if (x.payload.vendorId === v.id) { const a = await t.approval(x.id, ["vendor.gate"]); if (a?.status === "Pending") open.push(a); }
     if (open.some((a) => gateParties(a).some((x) => x.id === t.actor.id))) refuse(`Segregation of duties: ${VENDOR_APPROVER_ASSESS}.`);
-    v.score = sc!; v.status = vendorStatusAfterAssessment(v.gate, out); v.nextReview = await nextReviewOf(t, v.tier);
+    v.score = sc!; v.status = vendorStatusAfterAssessment(v.gate, out, v.gateRenewal); v.nextReview = await nextReviewOf(t, v.tier);
     v.reassessments.push({ at: day(t.now), by: txt(b.by, 80) || t.actor.name, recordedBy: t.actor.name, recordedById: t.actor.id, score: sc!, outcome: out }); await save(t, rec);
     await t.audit("vendor.reassessed", `${v.name}, score ${sc}, ${out}`, "Vendor");
     // and from now on they may not decide the open approval: it leaves their My Work, its buttons are off and no vote of theirs is taken
@@ -526,7 +551,8 @@ export function vendorRoutes(h: WsHelpers) {
   });
   /** GAP-047 (owner's decision: both): gives a questionnaire still waiting for answers another contact. By email: the new work address gets a
    *  new link and the old link stops working (the earlier contact's open portal session too: a session opens only the questionnaire of its own
-   *  address); draft answers stay for the new contact. To a member: another member with the Vendor role; the earlier contact no longer sees it.
+   *  address); draft answers stay for the new contact, and every colleague the earlier contact
+   *  added loses access (also at the same domain; the new contact can add them again). To a member: another member with the Vendor role; the earlier contact no longer sees it.
    *  The way it was sent stays (email stays email, a member stays a member). */
   const contactQ = wsRoute(h, "vendors", async (d, r, c) => {
     refuse(vendorManageBlock(c.actor.role));
@@ -544,8 +570,10 @@ export function vendorRoutes(h: WsHelpers) {
         if (email === p.email) invalid("That is already the contact's address. Use Send a new link instead.");
         const fresh = newPortal(email, p.due, t.now, undefined, undefined, linkDays);
         p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;
+        const ended = endCollaborators(p, t.now, "contact");
         await t.update("vendor-questionnaire", rec.id, q, rec.version);
         await t.audit("vendor.questionnaire.contact_changed", `${q.vendor} (${rec.id}): ${was} → ${email}; a new link was sent to the new address and the earlier link no longer works`, "Vendor");
+        if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${q.vendor} (${rec.id}): ${ended.join(", ")}, because the contact changed`, "Vendor");
         return { q, token: fresh.token };
       }
       const next = ms.find((m) => m.id === contactId && m.role === "vendor");
@@ -592,26 +620,41 @@ export function vendorRoutes(h: WsHelpers) {
     if (rec.data.contactId !== me.id) missing("Questionnaire"); // a vendor sees only what was sent to them
     return rec;
   };
+  /** The answers as a draft or a submission. A page sends `changes`: the answers it changed, each with the revision it saw; one changed since
+   *  (the same questionnaire open elsewhere) is kept and named in `conflicts` (409), and nothing is submitted. A page from before revisions
+   *  sends `answers`, every one: it never replaces a newer answer (lib/answerRevisions.ts). */
   const answer = (submit: boolean) => wsRoute(h, "questionnaires", async (d, r, c) => {
-    const raw = Array.isArray(r.body.answers) ? (r.body.answers as unknown[]) : null; if (!raw) invalid("Send the answers.");
-    return tx(d, c, async (t) => {
+    const old = Array.isArray(r.body.answers) ? (r.body.answers as unknown[]) : null; const given = Array.isArray(r.body.changes) ? (r.body.changes as unknown[]) : null;
+    if (!old && !given) invalid("Send the answers.");
+    const out = await tx(d, c, async (t) => {
       const rec = await mine(t, r.path[2], c.actor); const q = rec.data;
       if (q.status === "Cancelled") invalid("Your customer cancelled this questionnaire."); // GAP-047
       if (q.status === "Submitted") invalid("This questionnaire was submitted. Your customer can reopen it if they need more.");
-      const before = q.answers ?? [];
-      q.answers = q.questions.map((_, i) => txt(raw![i], 4000));
-      const changed = q.questions.map((_, i) => i).filter((i) => (before[i] ?? "") !== q.answers[i]).map((i) => `Q${i + 1}`);
-      const missingN = q.questions.filter((x, i) => x.required && !q.answers[i]).length;
-      if (submit) {
+      const sent = given ? given.map((x) => (x && typeof x === "object" ? x : {}) as { i?: unknown; a?: unknown; rev?: unknown }).filter((x) => Number.isInteger(x.i) && !!q.questions[x.i as number]).map((x) => ({ i: x.i as number, a: x.a, rev: x.rev ?? null }))
+        : q.questions.map((_, i) => ({ i, a: old![i], rev: undefined }));
+      const answers = q.questions.map((_, i) => q.answers?.[i] ?? ""); const marks = q.questions.map((_, i) => q.marks?.[i] ?? {}); const changed: string[] = []; const conflicts: number[] = [];
+      for (const x of sent) {
+        const a = txt(x.a, 4000); const was = answers[x.i];
+        const verdict = answerSave({ mark: marks[x.i], blank: !was }, { same: a === was, blank: !a, rev: x.rev }, c.actor.id);
+        if (verdict === "conflict" && !conflicts.includes(x.i)) conflicts.push(x.i);
+        if (verdict === "save") { answers[x.i] = a; marks[x.i] = nextMark(marks[x.i], x.rev, c.actor.id); changed.push(`Q${x.i + 1}`); }
+      }
+      q.answers = answers; if (changed.length) q.marks = marks;
+      const missingN = q.questions.filter((x, i) => x.required && !q.answers[i]).length; const send = submit && !conflicts.length;
+      if (send) {
         if (missingN) invalid(`${missingN} required question${missingN === 1 ? "" : "s"} still need${missingN === 1 ? "s" : ""} answers`);
         q.status = "Submitted"; q.submittedAt = day(t.now);
       }
-      await t.update("vendor-questionnaire", rec.id, q, rec.version);
-      if (submit) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await t.notify(q.sentById, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
+      if (send || changed.length) await t.update("vendor-questionnaire", rec.id, q, rec.version);
+      if (send) { await t.audit("vendor.questionnaire.submitted", `${q.vendor} (${q.id}) by ${c.actor.name}`, "Vendor"); await t.notify(q.sentById, `${c.actor.name} submitted the security questionnaire for ${q.vendor}.`); }
       // GAP-056 (owner's decision): a draft save that changed answers is recorded with the question numbers only, never the answers
       else if (changed.length) await t.audit("vendor.questionnaire.draft_saved", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(changed)}`, "Vendor");
-      return ok(missingN);
+      if (conflicts.length) await t.audit("vendor.questionnaire.draft_conflict", `${q.vendor} (${q.id}) by ${c.actor.name}: ${idList(conflicts.map((i) => `Q${i + 1}`))} changed since the page was opened; the saved answers were kept`, "Vendor");
+      return { missingN, conflicts, answers, revs: marks.map(revOf) };
     });
+    // the revisions go back too, so text typed while this save was under way continues from them
+    if (!out.conflicts.length) return ok({ missing: out.missingN, revs: out.revs });
+    return { status: 409, body: { error: conflictText(out.conflicts.map((i) => `Q${i + 1}`), !!given), conflicts: out.conflicts, answers: out.answers, revs: out.revs } };
   });
 
   return {

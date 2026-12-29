@@ -37,7 +37,7 @@ beforeEach(() => {
 beforeEach(() => { d.scanner = { scan: async () => ({ clean: true, engine: "Test scanner" }) }; });
 afterEach(() => warn.mockRestore());
 type C = Record<string, string>;
-const call = (method: string, path: string, body: Record<string, unknown> = {}, cookies: C = {}, raw?: Uint8Array, ip = "198.51.100.7"): Promise<Res> => handle(d, { method, path: path.split("/").filter(Boolean), body, ip, raw,
+const call = (method: string, path: string, body: Record<string, unknown> = {}, cookies: C = {}, raw?: Uint8Array, ip = "198.51.100.7", query?: Record<string, string[]>): Promise<Res> => handle(d, { method, path: path.split("/").filter(Boolean), body, ip, raw, query,
   cookies, headers: { origin: ORIGIN, "content-type": raw ? "application/octet-stream" : "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } } as Req);
 async function code(email: string) {
   const secret = auth.secretOf(email)!; const step = Math.floor(clock / 30_000);
@@ -336,8 +336,9 @@ describe("WS2: vendor portal files", () => {
     expectFileHeaders(await get("vendor-portal/files/G1/view", vc), "application/pdf", true, "iso-cert.pdf");
     expectFileHeaders(await get("vendor-portal/files/G1/download", vc), "application/pdf", false, "iso-cert.pdf");
     expect(served().map((x) => [x.action, x.actor, x.cat])).toEqual([["file.viewed", "Vendor contact c•••@vendor.example", "Vendor"], ["file.downloaded", "Vendor contact c•••@vendor.example", "Vendor"]]);
-    // a replaced file is gone; the new one is served
-    expect((await call("POST", "vendor-portal/files/G1", { name: "iso-cert-2026.pdf" }, vc, PDF)).status).toBe(200);
+    // a replaced file is gone; the new one is served (the page names the file it replaces)
+    const had = body<{ items: Record<string, { file: { id: string } }> }>(await get("vendor-portal/questionnaire", vc)).items.G1.file.id;
+    expect((await call("POST", "vendor-portal/files/G1", { name: "iso-cert-2026.pdf" }, vc, PDF, undefined, { had: [had] })).status).toBe(200);
     expect((await get("vendor-portal/files/G1/download", vc)).headers!["content-disposition"]).toContain("iso-cert-2026.pdf");
   });
 });

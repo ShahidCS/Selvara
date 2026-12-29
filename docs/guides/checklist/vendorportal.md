@@ -24,7 +24,7 @@ Files: `src/features/vendorportal/*` (VendorPortalPage, VerifyEmail, OtpStep, Mf
 | Clarification round (reviewer notes, new text different from previous, new file name for "Yes", version N+1) | 73-76, 116-117 | Clarification.tsx, clarReadiness | Done | Reopened ids are demo data (G1, I3) |
 | Confirmation + "Simulate clarification (demo)" + Restart demo | tpl 311-318 | EndStates.tsx | Done | |
 | "What you can see" panel, 11 portal controls | tpl 321-331 | VendorPortalPage.tsx, CONTROLS | Done | |
-| Idle timeout 15 min, Sign out toast "Signed out. Your answers were saved." | 99 | VendorPortalPage.tsx | Done | Timer cleared on unmount |
+| Idle timeout 15 min, Sign out toast "Signed out. Your answers were saved." | 99 | VendorPortalPage.tsx | Done | Timer cleared on unmount. Production (`ApiVendorPortal.tsx`): signing out saves first; when an answer is still not saved, it asks before signing out and the message names the question |
 | Audit of views/answers/uploads | controls list | services `recordView` | Stub | In-memory event names only; no `wsLog` |
 
 ## Open questions
@@ -82,3 +82,7 @@ Server must enforce:
 **Low batch 6a (GAP-054, GAP-047)**: asking for a clarification emails a link that starts a new sign-in (the emailed code, then the contact's authenticator), so the vendor can answer it after their earlier session ended; so does **Send a new link** on a reopened questionnaire. The link the submission used stays refused. When the company gives the questionnaire another work address (Vendors › Change contact), the new address gets its own link and adds its own authenticator app; the earlier address's link and open session stop working at once. A cancelled questionnaire's link and sessions stop too ("This link no longer works").
 
 **Follow-up fixes of 2026-12-25 (BP-025, BP-027)**: a Risk Analyst sends the questionnaire or a new link, reads the answers and views the evidence; downloading it, asking for a clarification, cancelling and changing the contact stay with an admin or owner. The contact gets one reminder when the answer date has passed without a submission, up to 30 days late.
+
+**Answers from more than one page (production)**: the contact and their colleagues can answer at the same time. Each answer keeps a revision (`src/lib/answerRevisions.ts`): a save sends only the answers changed on that page, each with the revision it saw. An answer changed meanwhile stays, the reply is 409 with the questionnaire as it is now, and the page shows "Saved answer" and "Your answer" to choose from; submitting waits for the choice. An evidence file is replaced only from a page that shows it (the upload names the file it saw), and the audit entry of a replacement names both files. A page opened before the release sends no revisions: it never replaces a newer answer or a file, and says to copy the text and reload. A draft save takes up to 640 KB. A member with the Vendor role answers under the same rules in Questionnaires (`questionnaires/VendorPortal.tsx`), where a submission asked for during a save waits for it.
+
+**Another contact (production)**: when the company gives the questionnaire to another address, whatever its domain, the colleagues the earlier contact added lose access with that contact: their links stop and their open sessions end at the next request. The new contact can add colleagues again.

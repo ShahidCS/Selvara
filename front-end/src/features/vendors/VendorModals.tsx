@@ -8,6 +8,8 @@ import { bumpData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { FINDING_SEVS, VENDOR_TIERS, tierCadence, vFind } from "@/features/vendors/lib/vendors";
 import { presetText } from "@/lib/vendorPolicy";
+import { vendorGateRenewalNeeded, vendorGateStands } from "@/lib/rulesWs";
+import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
 import { attempt } from "@/components/kit/sodKit";
 import { reasonBlock } from "@/lib/rules";
@@ -69,7 +71,7 @@ function DataForm({ id }: { id: string }) {
   const to = !(v?.data === true);
   const [why, setWhy] = useState(""); const [err, setErr] = useState("");
   if (!v) return <NotFound />;
-  const listed = v.gate === "Approved" ? (to ? " Its procurement gate is approved, so it will be listed as a sub-processor on your public Trust Center." : " It will no longer be listed as a sub-processor on your public Trust Center.") : "";
+  const listed = vendorGateStands(v) ? (to ? " The vendor is in use, so it will be listed as a sub-processor on your public Trust Center." : " It will no longer be listed as a sub-processor on your public Trust Center.") : "";
   const invalid = (m: string) => { setErr(m); document.getElementById("vd-why")?.focus(); };
   // the reason is checked here first, so a short one shows on the field without a refused request (the server checks it again)
   const save = () => { const short = reasonBlock(why); return short ? invalid(short) : act(() => svc.setProcessesData(id, to, why), () => { L.closeLayer(); L.toast(to ? "Recorded as processing customer data" : "Recorded as not processing customer data"); bumpData(); }, invalid); };
@@ -99,6 +101,7 @@ function TierForm({ id }: { id: string }) {
         <p style={{ margin: "0 0 10px" }}><strong>{v.name}</strong> is {v.tier ? `in the ${v.tier} tier` : "not tiered yet"}.</p>
         <div className="field"><label htmlFor="vt-tier">Tier</label><SelectList className="select" id="vt-tier" data-focus value={VENDOR_TIERS.includes(t) ? t : VENDOR_TIERS[0]} onChange={(e) => setT(e.target.value)}>{VENDOR_TIERS.map((x) => <option key={x}>{x}</option>)}</SelectList></div>
         <p className="field help">Tier drives the reassessment cadence ({tierCadence(VENDOR_TIERS.includes(t) ? t : VENDOR_TIERS[0]).toLowerCase()}) and the questionnaire ({presetText(t)}). A tier change is applied only after a different admin or owner approves it. A questionnaire already sent keeps its questions.</p>
+        {vendorGateRenewalNeeded(v.gate, String(v.tier), t) ? <p className="field help">Raising this vendor to Critical reopens its approved gate: {vendorRules.get().criticalPeople} people must approve it again. {v.status === "Active" ? "The vendor stays in use meanwhile, marked as awaiting approval." : "The vendor is marked as awaiting approval meanwhile; its status does not change."}</p> : null}
       </div>
       <Foot L={L} label="Request tier change" onSave={save} />
     </>

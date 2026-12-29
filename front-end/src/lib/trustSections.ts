@@ -10,7 +10,7 @@ export type TrustSections = Record<TrustSection, boolean>;
 export const TRUST_SECTIONS: { key: TrustSection; label: string; hint: string }[] = [
   { key: "documents", label: "Documents", hint: "Public documents by name, and how many documents are under NDA (their names stay hidden until granted)." },
   { key: "faq", label: "Frequently asked questions", hint: "Library answers made public. While hidden, the chatbot does not answer from them either." },
-  { key: "subprocessors", label: "Sub-processors", hint: "Approved vendors that process customer data." },
+  { key: "subprocessors", label: "Sub-processors", hint: "Vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical." },
   { key: "updates", label: "Updates", hint: "Your last five public publications." },
   { key: "controls", label: "Live control status", hint: "Pass or In review per control domain, computed live. Turning it on needs a second admin or owner." },
 ];

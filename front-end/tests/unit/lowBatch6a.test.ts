@@ -130,7 +130,7 @@ describe("GAP-047: cancel an open questionnaire", () => {
     expect((await qs(jordan.c)).find((q) => q.id === qid)).toMatchObject({ status: "Cancelled", cancelledBy: "Jordan Test", cancelReason: "The contact left the vendor", portal: { linkLive: false } });
     expect(log("vendor.questionnaire.cancelled").map((x) => x.target)).toEqual([`Example Vendor Ltd (${qid}), waiting for answers, sent to ${EMAIL}; reason: The contact left the vendor`]);
     expect((await call("GET", "vendor-portal/questionnaire", {}, s.c)).status).toBe(404); // the open session stops
-    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, s.c)).status).toBe(404);
+    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, s.c)).status).toBe(401); // the session ended at the request before
     expect((await call("POST", "vendor-portal/open", { token })).status).toBe(404);
     expect(body<{ error: string }>(await call("POST", `ws/vendor-questionnaires/${qid}/cancel`, { reason: "The contact left the vendor" }, jordan.c)).error).toBe("This questionnaire was already cancelled.");
     expect((await call("POST", `ws/vendor-questionnaires/${qid}/link`, {}, jordan.c)).status).toBe(400);
@@ -227,7 +227,7 @@ describe("phase 3c: vendor collaborators (access ends at submission)", () => {
     // the lead submits what the colleague saved; the colleague's access ends then
     expect((await call("POST", "vendor-portal/submit", {}, lead.c)).status).toBe(200);
     expect((await call("GET", "vendor-portal/questionnaire", {}, help.c)).status).toBe(404);
-    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, help.c)).status).toBe(404);
+    expect((await call("POST", "vendor-portal/draft", { items: allNo() }, help.c)).status).toBe(401); // the session ended at the request before
     expect(log("vendor.portal.collaborators_ended")).toHaveLength(1);
     expect((await call("POST", "vendor-portal/collaborators", { email: "late@vendor.example" }, lead.c)).status).toBe(409); // after submission
   });

@@ -4,6 +4,8 @@
  * onboarding gate needs an approver other than the requester / whoever added the vendor; a Critical vendor's onboarding takes the number of people
  * the company set (owner decision of 2026-12-06, default 3: the initiator and two other approvers, approvals engine); the request keeps its count;
  * a tier change and a certificate waiver are approvals by someone other than the initiator (waivers carry reason + expiry + named approver).
+ * Raising a vendor whose gate is Approved to Critical reopens the gate for the Critical number of people; the vendor stays in use and is marked
+ * as awaiting approval until the gate is decided (blocking it, or rejecting that approval, blocks the vendor), as on the server.
  * The next review follows the company's cadence for the tier; a questionnaire is sent with its own copy of the tier's preset.
  * Rule violations throw SodError (the UI shows its message). The real API MUST enforce all of this server-side from the session identity. */
 import { isLogoDataUrl } from "@/lib/logoImage";
@@ -22,7 +24,9 @@ import { customText } from "@/lib/vendorQuestions";
 import { demoAddedQuestions } from "@/services/vendorQuestions";
 import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
-import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateStands, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorStatusAfterAssessment } from "@/lib/rulesWs";
+import { notifyDemo } from "@/lib/demoNotices";
+import { ROLES } from "@/lib/rbac";
 import { demoSuspended } from "@/lib/teamRoles";
 import { eligibleApprovers } from "@/services/mfa";
 import { wsPost } from "@/services/ws";
@@ -45,7 +49,9 @@ const ownersOf = (v: any) => [v.requestedBy, v.addedBy].filter(Boolean);
 /** BP-027: nor the gate by whoever recorded an assessment of the vendor. */
 const gateForbid = (v: any): string[] => [...new Set<string>([...ownersOf(v), ...(v.reassessments ?? []).map((x: any) => x.recordedBy).filter(Boolean)])];
 /** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). The demonstration's questionnaires get no answers. */
-function approveGate(v: any) { const active = vendorActiveOnApproval(v, false); v.gate = "Approved"; delete v.gateReason; if (active) v.status = "Active"; }
+function approveGate(v: any) { const active = vendorActiveOnApproval(v, false); v.gate = "Approved"; delete v.gateReason; delete v.gateRenewal; if (active) v.status = "Active"; }
+/** Marks the gate Blocked and takes the vendor out of use. */
+function blockGate(v: any, why: string) { v.status = "In review"; v.gate = "Blocked"; v.gateReason = why; delete v.gateRenewal; }
 const APPROVERS = ["admin", "owner"];
 /** A Critical onboarding approval with the company's count as it is now: the initiator starts it, `people - 1` others approve. The request
  *  keeps its own count (a later change of the setting never changes it). The engine's request type allows 1 or 2; the count is set after. */
@@ -88,7 +94,12 @@ registerApprovalHandler("vendor.gate", {
     approveGate(v); delete v.gatePending;
     wsLog("vendor.gate.approved", `${v.name} (Critical, approved by ${approversOf(a)})`, "Vendor");
   },
-  closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.gatePending; },
+  closed: (a, how) => {
+    const v = vFind(payloadStr(a, "vendorId")); if (!v) return; delete v.gatePending;
+    // as the server: the new approval of a vendor in use was refused, so it is blocked
+    if (how !== "rejected" || v.gate !== "Pending" || !v.gateRenewal) return;
+    const why = clampText(`The new approval as a Critical vendor was rejected: ${a.decidedReason ?? ""}`, 300); blockGate(v, why); wsLog("vendor.gate.blocked", `${v.name}; reason: ${why}`, "Vendor");
+  },
 });
 registerApprovalHandler("vendor.tier", {
   apply: (a) => {
@@ -97,6 +108,11 @@ registerApprovalHandler("vendor.tier", {
     // a questionnaire already sent keeps the questions it was sent with; the next one gets the new tier's preset
     const from = v.tier as string; v.tier = to; v.due = windowOf(to); delete v.tierPending;
     wsLog("vendor.tier.changed", `${v.name}: ${from} → ${to} (approved by ${approversOf(a)}; requested by ${a.requestedBy})`, "Vendor");
+    if (!vendorGateRenewalNeeded(v.gate, from, to)) return;
+    const people = vendorRules.get().criticalPeople;
+    v.gate = "Pending"; v.gateRenewal = { at: nowStamp().slice(0, 10), from, requestedBy: a.requestedBy, approvedBy: approversOf(a) };
+    wsLog("vendor.gate.renewal_required", `${v.name}: raised from ${from} to Critical, so its approved gate is pending again (${people} people); ${vendorRenewalStatus(v.status)}`, "Vendor");
+    for (const r of ROLES) if (r.tenant && /^(admin|owner)/.test(r.id) && !demoSuspended(r.person)) notifyDemo(r.person, vendorRenewalNotice(String(v.name), people, v.status), `/ws/vendors/${encodeURIComponent(v.id)}`);
   },
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.tierPending; },
 });
@@ -163,7 +179,7 @@ export function setGate(id: string, decision: string, reason = "") {
       // blocking wins, as on the server: a pending Critical gate approval is withdrawn so it can never override the block
       const ap = v.gatePending ? getApproval(v.gatePending) : undefined;
       if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); }
-      delete v.gatePending; v.status = "In review"; v.gate = "Blocked"; v.gateReason = why;
+      delete v.gatePending; blockGate(v, why);
       return { ok: true, name: v.name as string, pending: false };
     }
     if (v.gate === "Approved") return fail("The onboarding gate is already approved.");
@@ -174,7 +190,7 @@ export function setGate(id: string, decision: string, reason = "") {
     if (v.tier === "Critical") {
       // as the server (ws/common.ts assertApprovers): refused when fewer active people than it needs could approve it
       const few = fewApprovers(approvalsNeeded(vendorRules.get().criticalPeople), gateForbid(v), VENDOR_GATE_NOBODY); if (few) return fail(few);
-      const ap = criticalApproval({ kind: "vendor.gate", title: `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
+      const ap = criticalApproval({ kind: "vendor.gate", title: v.gateRenewal ? vendorRenewalTitle(clampText(v.name, 80), v.status) : `Approve onboarding gate for Critical-tier vendor ${clampText(v.name, 80)}`, subject: v.id, payload: { vendorId: v.id }, forbid: gateForbid(v) });
       v.gatePending = ap.id; return { ok: true, name: v.name as string, pending: true, people: Number(ap.payload.people) };
     }
     approveGate(v);
@@ -268,7 +284,7 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     const out = pickOf(input.outcome, REASSESS_OUTCOMES, REASSESS_OUTCOMES[0]);
     const ap = v.gatePending ? getApproval(v.gatePending) : undefined; // BP-027, as the server
     if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
-    v.score = sc; v.status = vendorStatusAfterAssessment(v.gate, out); v.due = windowOf(v.tier);
+    v.score = sc; v.status = vendorStatusAfterAssessment(v.gate, out, v.gateRenewal); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
     // as the server: from now on they may not decide the open approval of this vendor's gate
     if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {
@@ -299,7 +315,7 @@ export function setProcessesData(id: string, data: boolean, reason: string) {
     if (data === was) return fail(`${v.name} is already recorded as ${was ? "processing" : "not processing"} customer data.`);
     const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters.");
     v.data = data; v.dataChangedBy = getActor().name; v.dataChangedAt = nowStamp().slice(0, 10);
-    const listed = v.gate === "Approved" ? (data ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
+    const listed = vendorGateStands(v) ? (data ? "; now listed as a sub-processor on the Trust Center" : "; no longer listed as a sub-processor on the Trust Center") : "";
     wsLog("vendor.data.changed", `${v.name}: processes customer data ${was ? "yes" : "no"} → ${data ? "yes" : "no"}${listed}; reason: ${why}`, "Vendor");
     return { ok: true, data };
   }, () => post<Res<{ data: boolean }>>(`/vendors/${enc(id)}/data`, { data, reason }));

@@ -233,7 +233,7 @@ A Company Admin or Owner who neither wrote nor ever edited the answer (answerVer
 
 **What does a Vendor-role member see here?**
 
-Only the outbound vendor questionnaires sent to them (assigned), never the inbound list, the library, the knowledge base or approvals. They save drafts and submit; submitted answers lock until the customer's admin or owner reopens them.
+Only the outbound vendor questionnaires sent to them (assigned), never the inbound list, the library, the knowledge base or approvals. They save drafts and submit (a save stores the answers changed on that page; one changed elsewhere meanwhile is kept, and both are shown so they choose); submitted answers lock until the customer's admin or owner reopens them.
 
 **When can a questionnaire be sent, and who decides which questions are mandatory?**
 

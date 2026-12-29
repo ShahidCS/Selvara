@@ -15,7 +15,8 @@ import { PRESET_LABEL, awaitingText, othersText, peopleText, presetText } from "
 import { CUSTOM_DOMAIN, customText } from "@/lib/vendorQuestions";
 import { vendorRules } from "@/services/vendorSettings";
 import * as svc from "@/features/vendors/services/vendors";
-import { VENDOR_ASSESSOR_GATE } from "@/lib/rulesWs";
+import { VENDOR_ASSESSOR_GATE, vendorGateStands } from "@/lib/rulesWs";
+import { AwaitingGate } from "./AwaitingGate";
 import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
 import { useSyncExternalStore } from "react";
@@ -86,7 +87,7 @@ export function VendorDetail({ id }: { id: string }) {
 
   return (
     <Page title={v.name} rid={String(v.id)} back={back} acts={<>
-      <StatusChip s={v.status} />
+      <StatusChip s={v.status} /><AwaitingGate v={v} />
       <IconAction icon="ext" label="Send questionnaire" disabled={!canAssess} title={assessTitle} onClick={sendQ} />
       <IconAction icon="frameworks" label="Change tier" disabled={!can} title={manageTitle} onClick={() => openChangeTier(L, id)} />
       <button className="btn btn-primary" disabled={!canAssess} title={assessTitle} onClick={() => go(`/ws/vendors/${encodeURIComponent(id)}/reassess`)}><Icon name="refresh" />Reassess</button>
@@ -102,7 +103,7 @@ export function VendorDetail({ id }: { id: string }) {
 
             <div className="card">{head("Risk and procurement gate")}<div className="c-body">
               <dl className="meta-grid lstart" style={{ alignItems: "center" }}><dt>Category</dt><dd>{v.cat}</dd>
-                <dt>Customer data</dt><dd style={rowDd}><span style={{ flex: "1 1 16rem", minWidth: 0 }}>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && v.gate === "Approved" ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span>
+                <dt>Customer data</dt><dd style={rowDd}><span style={{ flex: "1 1 16rem", minWidth: 0 }}>{v.data === true ? "Processes customer or personal data" : "Does not process customer data"}{v.data === true && vendorGateStands(v) ? ", listed as a sub-processor on the Trust Center" : ""}{v.dataChangedBy ? ` (changed by ${v.dataChangedBy}, ${v.dataChangedAt})` : ""}</span>
                   <span style={rowEnd}><IconAction sm icon="edit" label="Change" disabled={!can} title={manageTitle} onClick={() => openChangeData(L, id)} /></span></dd>
                 <dt>Procurement gate</dt><dd style={rowDd}><Chip cls={GATE_CHIP[gateVal][0]} icon={GATE_CHIP[gateVal][1]}>{gateVal}</Chip>
                   {v.gate === "Approved" ? <span className="t-body-sm" style={{ flex: "1 1 16rem", minWidth: 0, color: "var(--muted)" }}>The gate is already approved. Block it if the vendor should no longer be used.</span> : null}
@@ -112,9 +113,11 @@ export function VendorDetail({ id }: { id: string }) {
                   </span></dd></dl>
               {v.gate === "Approved" || v.gate === "Blocked" ? null : <WhyNot id="vg-why" text={gateWhy} />}
               {pendingOf(v.tierPending) ? <p className="field help">A tier change is awaiting approval (see Vendor approvals).</p> : null}
+              {v.gate === "Pending" && v.gateRenewal ? <p className="field help">Raised from {v.gateRenewal.from} to Critical on {dayText(v.gateRenewal.at)} (requested by {v.gateRenewal.requestedBy}, approved by {v.gateRenewal.approvedBy}), so the gate must be approved again{v.tier === "Critical" && !gatePend ? ` by ${vendorRules.get().criticalPeople} people` : ""}. {v.status === "Active" ? "The vendor stays in use meanwhile. " : ""}{v.status === "Active" ? "Blocking the gate or rejecting the approval ends its use." : "Rejecting the approval blocks the gate."}</p> : null}
               {v.gate === "Blocked" && v.gateReason ? <p className="field help">Blocked: {v.gateReason}</p> : null}
               {v.gate === "Blocked" ? <p className="field help">{can ? "Reopen the gate with a reason before it can be approved." : "Read-only: only admin or owner can reopen the procurement gate."}</p> : null}
-              {v.gate === "Pending" && v.gateReopened ? <p className="field help">Reopened by {v.gateReopened.by}, {dayText(v.gateReopened.at)}: {v.gateReopened.reason}{v.gateReopened.blocked ? `. It had been blocked: ${v.gateReopened.blocked}` : ""}</p> : null}
+              {/* a reopening from before an approval is settled: it is not why the gate waits now */}
+              {v.gate === "Pending" && v.gateReopened && !v.gateRenewal ? <p className="field help">Reopened by {v.gateReopened.by}, {dayText(v.gateReopened.at)}: {v.gateReopened.reason}{v.gateReopened.blocked ? `. It had been blocked: ${v.gateReopened.blocked}` : ""}</p> : null}
             </div></div>
 
             <div className="card">{head("Certificates & attestations", <span style={{ marginLeft: "auto", display: "flex", gap: 6, flexWrap: "wrap" }}>

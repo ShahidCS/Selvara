@@ -36,11 +36,11 @@ export interface WsMember { id: string; name: string; role: string; /** the sign
 /** The company's active members (owner and assignee pickers), and what the server says about optional services. */
 /** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
  *  Center's public page and the incident history. */
-export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string; /** how many of the company's own questions (custom vendor questions add-on) it was sent with */ custom?: number;
+export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string; /** how many of the company's own questions (custom vendor questions add-on) it was sent with */ custom?: number; /** sent to a member: each answer's revision, by position */ marks?: { rev?: number }[];
   /** GAP-047: cancelled by an admin or owner, with a reason. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
   /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
   /** Sent by email and answered in the standalone vendor portal (group 8b). `questions`: its own copy of the questions it was sent with. */
-  portal?: { email: string; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[]; questions?: VendorQuestion[]; preset?: VendorPreset;
+  portal?: { email: string; /** how many colleagues of the contact are helping now */ colleagues?: number; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[]; questions?: VendorQuestion[]; preset?: VendorPreset;
     readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null }> } }
 /** The Trust Center as a member outside administration sees it (an admin's copy is the preview). A section the company does not publish is
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
@@ -257,7 +257,7 @@ export function recordVersionFor(path: string, data: Record<string, unknown> = D
   const id = decodeURIComponent(recordIdIn(path.split("?")[0].split("/").filter(Boolean))); if (!id) return null; const hold = heldVersion(id); // text typed from an older version still open on the page (lib/recordHold.ts)
   const found = new Set<number>();
   for (const v of Object.values(data)) if (Array.isArray(v)) for (const r of v) if (r && typeof r === "object" && (r as { id?: unknown }).id === id && typeof (r as { _v?: unknown })._v === "number") found.add((r as { _v: number })._v);
-  if (!found.size) return hold; // a record kept outside DATA (an assigned questionnaire, a connection)
+  if (!found.size) return hold; // a record kept outside DATA (a connection)
   if (found.size !== 1) return null;
   const now = [...found][0]; return Math.min(now, hold ?? now);
 }

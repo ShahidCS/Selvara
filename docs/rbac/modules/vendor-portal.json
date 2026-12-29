@@ -126,7 +126,7 @@
   ],
   "deletion": [
     "No delete, cancel or withdraw route for a vendor questionnaire; an open one blocks sending another to the same vendor.",
-    "A file replaced before submission is removed from storage (not kept); a file that belonged to a submitted version stays.",
+    "A file replaced before submission is removed from storage (not kept; the audit entry names it); a file that belonged to a submitted version stays.",
     "Records stay in ws_records (no DELETE grant, migration 0008)."
   ],
   "notifications": [
@@ -193,8 +193,8 @@
       "fields": "actor \"Vendor contact <masked address>\", time, vendor, questionnaire id, method, IP <IP>"
     },
     {
-      "event": "vendor.portal.file_added / file.refused",
-      "when": "evidence is added or refused for active content",
+      "event": "vendor.portal.file_added / vendor.portal.file_conflict / file.refused",
+      "when": "evidence is added (the entry names a file it replaced), not added because another file was attached since the page was opened, or refused for active content",
       "fields": "actor (masked address), time, question id, file name, threat, IP <IP>"
     },
     {
@@ -213,8 +213,8 @@
       "fields": "actor, time, \"Vendor contact <masked address>\", vendors, reason, requester and approver, request id, IP <IP>"
     },
     {
-      "event": "vendor.portal.viewed / vendor.portal.draft_saved; vendor.questionnaire.viewed / vendor.questionnaire.draft_saved",
-      "when": "the contact opens the questionnaire, or saves a draft that changed an answer or comment (portal); a member vendor contact opens Questionnaires or saves answers (GAP-056)",
+      "event": "vendor.portal.viewed / vendor.portal.draft_saved / vendor.portal.draft_conflict; vendor.questionnaire.viewed / vendor.questionnaire.draft_saved / vendor.questionnaire.draft_conflict",
+      "when": "the contact opens the questionnaire, or saves a draft that changed an answer or comment (portal); a member vendor contact opens Questionnaires or saves answers (GAP-056); a save met an answer changed since the page was opened, which was kept",
       "fields": "actor (masked address in the portal, the member's name otherwise), vendor, questionnaire id and version, the question ids or numbers saved; never the answers or comments"
     }
   ],
@@ -229,7 +229,7 @@
     },
     {
       "case": "Record reassigned",
-      "behaviour": "Before submission an Admin or Owner can change the contact (Vendors, Change contact): an emailed questionnaire goes to another work address with a new link, and the earlier link and any open portal session of the earlier address stop working; the answers saved so far stay for the new contact, who adds their own authenticator app (GAP-047)."
+      "behaviour": "Before submission an Admin or Owner can change the contact (Vendors, Change contact): an emailed questionnaire goes to another work address with a new link, and the earlier link and any open portal session of the earlier address stop working, and so does the access of every colleague the earlier contact added (the new contact can add colleagues again); the answers saved so far stay for the new contact, who adds their own authenticator app (GAP-047)."
     },
     {
       "case": "Plan limit reached",
@@ -247,7 +247,7 @@
     },
     {
       "q": "What can a vendor see and do?",
-      "a": "Only its own questionnaire: the customer and vendor names, due date, the questions, its own answers, comments, evidence file names, readiness and any clarification note. It can save drafts, attach evidence (portal), submit, and sign out. It cannot see the customer's data, other vendors or its risk rating. Since WS2 (phase 1b) the vendor contact in the portal can view and download the evidence files now attached to their own questionnaire (second step given, link live; audited as the contact); a Vendor-role member in the workspace attaches no files."
+      "a": "Only its own questionnaire: the customer and vendor names, due date, the questions, its own answers, comments, evidence file names, readiness and any clarification note. It can save drafts, attach evidence (portal), submit, and sign out. A save stores the answers changed on that page; an answer someone else (or another tab) changed meanwhile is kept, and both are shown so the person chooses. An evidence file is replaced only from a page that shows it: when a colleague attached one meanwhile, it stays and is shown, and the person decides whether to replace it. Signing out saves first and names any answer that is not saved. It cannot see the customer's data, other vendors or its risk rating. Since WS2 (phase 1b) the vendor contact in the portal can view and download the evidence files now attached to their own questionnaire (second step given, link live; audited as the contact); a Vendor-role member in the workspace attaches no files."
     },
     {
       "q": "Session limits?",
@@ -950,7 +950,7 @@
         "billing": "N"
       },
       "notes": {
-        "vendor": "Account-less visitor only, and only the invited contact: a colleague at the same email domain, at most 5 at a time, while answers can change. The colleague signs in the same way, saves answers and evidence but never submits or adds others; their access ends at submission or removal. Audited; the sender is notified."
+        "vendor": "Account-less visitor only, and only the invited contact: a colleague at the same email domain, at most 5 at a time, while answers can change. The colleague signs in the same way, saves answers and evidence but never submits or adds others; their access ends at submission, at removal, or when the company changes the contact. Audited; the sender is notified."
       },
       "sources": [
         {
@@ -965,8 +965,8 @@
         },
         {
           "file": "front-end/src/server/vendorportal.ts",
-          "find": "for (const c of ended) { c.endedAt = t.now; c.endedWhy = \"submitted\"; }",
-          "what": "access ends at submission"
+          "find": "for (const c of ended) { c.endedAt = now; c.endedWhy = why; }",
+          "what": "access ends at submission, and when the company changes the contact"
         }
       ]
     },

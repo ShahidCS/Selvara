@@ -34,7 +34,15 @@
      (server/visitor.ts, 5 tries a code), not recorded.
    - The questions (owner decision of 2026-12-06): each questionnaire keeps its own copy of the questions it was sent with (`questions`), the
      preset of the vendor's tier at that time (lib/vendorPolicy.ts: Critical and High the full assessment, Medium and Low the short one); a
-     later tier change never touches a questionnaire already sent. One sent before this release has none and answers the short set. */
+     later tier change never touches a questionnaire already sent. One sent before this release has none and answers the short set.
+   - The contact and their colleagues may answer at the same time: each answer keeps a revision (lib/answerRevisions.ts). A save carries the
+     answers that page changed, each with the revision it saw; an answer changed since is kept, and the page is told (409, `conflicts`, with
+     the questionnaire as it is now) so the person chooses. The other answers of the same save are stored.
+   - An evidence file is replaced only by a page that shows it: an upload names the file it saw on the question (`had`, fileTag). When another
+     file is there now, that file stays, the new one is not kept and the page gets the questionnaire as it is now (409). The audit entry of a
+     replacement names both files.
+   - Colleagues work for the contact who added them: any change of contact ends every colleague's access (endCollaborators), and an address
+     outside the contact's own domain opens nothing. A session whose person may no longer act here ends at its next request. */
 import { scalarText } from "@/server/text";
 import { createHash, randomBytes } from "node:crypto";
 import { FULL_QUESTIONS, SHORT_QUESTIONS, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
@@ -55,6 +63,7 @@ import { generateRecoveryCodes } from "@/lib/me";
 import { companyStopped, NOT_AVAILABLE } from "./closing";
 import { FILE_AS, type FileAs } from "@/lib/fileAccess";
 import { serveFile } from "./files/serve";
+import { answerSave, conflictText, nextMark, revOf, type AnswerMark } from "@/lib/answerRevisions";
 
 export type PortalQuestion = VendorQuestion;
 /** The questions of a questionnaire sent before the question set presets: the short set. */
@@ -65,7 +74,7 @@ const ANY_QID = new Set([...FULL_QUESTIONS, ...SHORT_QUESTIONS].map((q) => q.id)
  *  questions this questionnaire really has is checked against its own copy (editable). */
 const knownQid = (id: string) => ANY_QID.has(id) || QUESTION_ID.test(id);
 export type PortalAnswer = "" | "Y" | "P" | "N" | "NA";
-export interface PortalItem { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
+export interface PortalItem extends AnswerMark { answer: PortalAnswer; comment: string; file?: { name: string; path: string; at: number; /** WS5 */ size?: number; sha256?: string; scan?: ScanRecord } }
 export interface Portal {
   email: string; tokenHash: string; expiresAt: number; due: string; fails: number; dead: boolean; /** the link cannot start a new sign-in after a submission */ linkUsed?: boolean;
   items: Record<string, PortalItem>; version: number; clarify: string[]; clarifyNote?: string; /** BP-025: the day it was last reopened for a clarification (missing before 2026-12-25) */ clarifyAt?: string; base?: Record<string, PortalItem>; history: { version: number; at: number }[];
@@ -74,19 +83,26 @@ export interface Portal {
 }
 /** Phase 3c (review section 13.7): a colleague of the invited contact, at the same email domain, who helps answer. They get their own link
  *  and sign in the same way (emailed code, then an authenticator app); they may save answers and attach evidence but never submit, never
- *  add others and never see who else was added. Their access ends when the answers are submitted (`endedAt`), or when the contact removes
- *  them; a clarification needs them added again. */
-export interface PortalCollaborator { email: string; tokenHash: string; addedAt: number; fails: number; dead?: boolean; endedAt?: number; endedWhy?: "submitted" | "removed" }
+ *  add others and never see who else was added. Their access ends when the answers are submitted (`endedAt`), when the contact removes
+ *  them, or when the company gives the questionnaire to another contact; a clarification or a new contact adds them again. */
+export interface PortalCollaborator { email: string; tokenHash: string; addedAt: number; fails: number; dead?: boolean; endedAt?: number; endedWhy?: "submitted" | "removed" | "contact" }
 export const COLLABORATORS_MAX = 5;
-const activeCollab = (p: Portal, email: string) => (p.collaborators ?? []).find((c) => c.email === email && !c.endedAt && !c.dead);
+const domainOf = (email: string) => email.split("@").pop() ?? "";
+/** The colleagues who may act now: not ended, their link not dead, and at the contact's own domain (never one an earlier contact left behind). */
+export const activeCollabs = (p: Portal) => (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead && domainOf(c.email) === domainOf(p.email));
+const activeCollab = (p: Portal, email: string) => activeCollabs(p).find((c) => c.email === email);
+/** Ends every colleague's access: their links and open sessions stop. Returns who still had it (masked), for the audit entry. */
+export function endCollaborators(p: Portal, now: number, why: "submitted" | "contact"): string[] {
+  const ended = (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead); for (const c of ended) { c.endedAt = now; c.endedWhy = why; }
+  return ended.map((c) => maskEmail(c.email));
+}
 /** Who may act on this questionnaire now: the invited contact, or a collaborator whose access has not ended. */
 export const isContact = (p: Portal, email: string) => !!email && (email === p.email || !!activeCollab(p, email));
 /** The address a link was sent to: the invited contact's, or a live collaborator's (an ended or dead one opens nothing). */
 function linkFor(p: Portal, token: string): { email: string; collab?: PortalCollaborator } | null {
   const th = h(token); if (p.tokenHash === th) return { email: p.email };
-  const c = (p.collaborators ?? []).find((x) => x.tokenHash === th && !x.endedAt && !x.dead); return c ? { email: c.email, collab: c } : null;
+  const c = activeCollabs(p).find((x) => x.tokenHash === th); return c ? { email: c.email, collab: c } : null;
 }
-const domainOf = (email: string) => email.split("@").pop() ?? "";
 /** The questions a portal questionnaire answers: its own copy, else (sent before the presets) the short set. */
 export const questionsOf = (p: Pick<Portal, "questions">): readonly PortalQuestion[] => (Array.isArray(p.questions) && p.questions.length ? p.questions : PORTAL_QUESTIONS);
 export type PortalQuestionnaire = VendorQuestionnaire & { portal?: Portal };
@@ -228,8 +244,12 @@ const pending = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d,
   const shut = await stoppedRes(d, v.tenantId); if (shut) return shut;
   if (v.mfa) return err(409, "You are already signed in.");
   if (!(await sameAuthenticator(d, r, v))) return err(401, ENDED);
+  if (!(await stillTheirs(d, r, v))) return gone(d, r);
   return fn(d, r, v);
 });
+/** The questionnaire is no longer this person's (another contact, a colleague whose access ended, a dead link): their session ends here. */
+async function gone(d: Deps, r: Req): Promise<Res> { await dropVisitor(d, r); return err(404, DEAD); }
+const stillTheirs = async (d: Deps, r: Req, v: V) => !!(await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, _rec, p) => live(p, t.now) && isContact(p, v.email)));
 const contactTx = <T,>(d: Deps, r: Req, v: V, work: (t: WsTx) => Promise<T>) => d.ws.tx(visitorActor(v.tenantId, v.email, r.ip), d.now(), work);
 /** The session still belongs to the contact's authenticator as it is now; otherwise (a reset, or a new app since) it ends here. A session from
  *  before generations were kept has none and ends too (deny by default). */
@@ -321,9 +341,9 @@ const signedIn = (fn: (d: Deps, r: Req, v: V) => Promise<Res>) => guard(async (d
 });
 const view = (rec: Rec<PortalQuestionnaire>, p: Portal, me = p.email) => ({
   /** phase 3c: the invited contact submits and manages collaborators; a collaborator only answers */ lead: me === p.email,
-  collaborators: me === p.email ? (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
+  collaborators: me === p.email ? activeCollabs(p).map((c) => ({ email: c.email, addedAt: c.addedAt })) : [],
   id: rec.id, customer: rec.data.customer, vendor: rec.data.vendor, due: p.due, status: rec.data.status, version: p.version, clarify: p.clarify, clarifyNote: rec.data.status === "Reopened" ? p.clarifyNote ?? rec.data.note ?? "" : "",
-  questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, file: i.file ? { name: i.file.name } : null }])), readiness: portalReadiness(p),
+  questions: questionsOf(p), preset: p.preset ?? "short", items: Object.fromEntries(Object.entries(p.items).map(([k, i]) => [k, { answer: i.answer, comment: i.comment, rev: revOf(i), file: i.file ? { name: i.file.name, id: fileTag(i.file) } : null }])), readiness: portalReadiness(p),
 });
 /** GAP-056: a list of question ids for an audit entry (never the answers or comments), at most 20 named. */
 export const idList = (ids: string[]) => (ids.length > 20 ? `${ids.slice(0, 20).join(", ")} and ${ids.length - 20} more` : ids.join(", "));
@@ -333,28 +353,40 @@ const get = signedIn(async (d, r, v) => {
     await t.audit("vendor.portal.viewed", `${rec.data.vendor} (${rec.id}) version ${p.version}, ${rec.data.status}`, "Vendor"); // GAP-056
     return { ...view(rec, p, v.email), uploadMax: uploadLimitBytes(await uploadLimitMb(t)) };
   });
-  return out ? ok(out) : err(404, DEAD);
+  return out ? ok(out) : gone(d, r);
 });
+/** Names the file on a question for the page (the storage path itself never leaves the server); "" when there is none. */
+const fileTag = (f: PortalItem["file"]) => (f ? h(`vendor-file|${f.path}`).slice(0, 16) : "");
 /** What the vendor may change now: everything before the first submission, only the questions reopened for clarification afterwards. */
 const editable = (rec: Rec<PortalQuestionnaire>, p: Portal) => (rec.data.status === "Sent" ? questionsOf(p).map((q) => q.id) : rec.data.status === "Reopened" ? p.clarify : []);
+/** Saves the answers a page sends. Each is decided on its own (answerSave): one changed since the page saw it stays as it is saved and is
+ *  named in `conflicts`; the others are stored. A page from before revisions sends every answer without one and never replaces a newer one. */
 const draft = signedIn(async (d, r, v) => {
-  const items = (r.body.items ?? {}) as Record<string, { answer?: unknown; comment?: unknown }>;
+  const items = (r.body.items && typeof r.body.items === "object" ? r.body.items : {}) as Record<string, { answer?: unknown; comment?: unknown; rev?: unknown }>;
+  const me = h(`answered|${v.email}`).slice(0, 16);
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || !isContact(p, v.email)) return null;
     const can = editable(rec, p); if (!can.length) throw new WsRefused("These answers were submitted. Your contact can ask for a clarification if they need more.", 409);
-    const changed: string[] = [];
+    const changed: string[] = []; const conflicts: string[] = []; let paged = false;
     for (const id of can) {
-      const x = items[id]; if (!x) continue; const a = String(x.answer ?? "") as PortalAnswer; const was = p.items[id];
-      const next = { ...was, answer: ANSWERS.includes(a) ? a : "", comment: s(x.comment, 2000) } as PortalItem;
-      if (next.answer !== was?.answer || next.comment !== was?.comment) changed.push(id);
-      p.items[id] = next;
+      const x = Object.prototype.hasOwnProperty.call(items, id) ? items[id] : null; if (!x || typeof x !== "object") continue;
+      const a = String(x.answer ?? "") as PortalAnswer; const was = p.items[id];
+      const answer = ANSWERS.includes(a) ? a : ""; const comment = s(x.comment, 2000); if (x.rev !== undefined) paged = true;
+      const verdict = answerSave({ mark: was, blank: !was?.answer && !was?.comment }, { same: answer === (was?.answer ?? "") && comment === (was?.comment ?? ""), blank: !answer && !comment, rev: x.rev }, me);
+      if (verdict === "same") continue;
+      if (verdict === "conflict") { conflicts.push(id); continue; }
+      p.items[id] = { answer, comment, ...(was?.file ? { file: was.file } : {}), ...nextMark(was, x.rev, me) }; changed.push(id);
     }
-    await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
-    // GAP-056 (owner's decision): each save that changed something is recorded with the question ids only, never the answers or comments
-    if (changed.length) await t.audit("vendor.portal.draft_saved", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(changed)}`, "Vendor");
-    return view(rec, p, v.email);
+    if (changed.length) {
+      await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
+      // GAP-056 (owner's decision): each save that changed something is recorded with the question ids only, never the answers or comments
+      await t.audit("vendor.portal.draft_saved", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(changed)}`, "Vendor");
+    }
+    if (conflicts.length) await t.audit("vendor.portal.draft_conflict", `${rec.data.vendor} (${rec.id}) version ${p.version}: ${idList(conflicts)} changed since the page was opened; the saved answers were kept`, "Vendor");
+    return { view: view(rec, p, v.email), conflicts, paged };
   });
-  return out ? ok(out) : err(404, DEAD);
+  if (!out) return gone(d, r);
+  return out.conflicts.length ? { status: 409, body: { ...out.view, error: conflictText(out.conflicts, out.paged), conflicts: out.conflicts } } : ok(out.view);
 });
 const upload = signedIn(async (d, r, v) => {
   if (!d.files.configured) return err(409, "File uploads are not set up yet. Describe the evidence in the comment instead.");
@@ -364,18 +396,27 @@ const upload = signedIn(async (d, r, v) => {
   // refusal is recorded in the customer's audit log, attributed to the vendor contact, and answered 422 (also a security event, core.ts).
   const f = await acceptUpload(d, visitorActor(v.tenantId, v.email, r.ip), r, "vendor-portal", qid); const bytes = f.bytes;
   const path = `${v.tenantId}/vendor-q/${v.subject}/${qid}-${randomBytes(6).toString("hex")}.${f.ext}`; let replaced = ""; let stored = false;
+  const had = r.query?.had?.[0]; // the file the page showed ("" for none; missing: a page from before this check, which counts as none)
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
     if (!live(p, t.now) || !isContact(p, v.email)) return null;
     if (!editable(rec, p).includes(qid)) throw new WsRefused("This answer cannot change now.", 409);
+    const there = p.items[qid]?.file;
+    if (there && s(had, 40) !== fileTag(there)) {
+      await t.audit("vendor.portal.file_conflict", `${rec.data.vendor} (${rec.id}) ${qid}: ${there.name} was attached since the page was opened and stays; ${f.name} was not added`, "Vendor");
+      return { conflict: { ...view(rec, p, v.email), error: had === undefined ? `This page is out of date, so your file was not added. ${qid} already has a file (${there.name}). Reload the page, then replace it if needed.`
+        : `${there.name} was attached to ${qid} after you opened this page, so your file was not added. To use yours instead, choose Replace file.` } };
+    }
     await d.files.put(path, bytes, f.type); stored = true;
-    const old = p.items[qid]?.file?.path; replaced = old && old !== p.base?.[qid]?.file?.path ? old : ""; // a submitted version's file stays
+    const old = there?.path; replaced = old && old !== p.base?.[qid]?.file?.path ? old : ""; // a submitted version's file stays
     p.items[qid] = { ...p.items[qid], file: { name: f.name, path, at: t.now, size: f.size, sha256: f.sha256, scan: f.scan } };
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
-    await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}`, "Vendor");
-    return view(rec, p, v.email);
+    await t.audit("vendor.portal.file_added", `${rec.data.vendor} (${rec.id}) ${qid}: ${f.name}${there ? `, in place of ${there.name}` : ""}`, "Vendor");
+    return { view: view(rec, p, v.email) };
   }).catch(async (e) => { if (stored) await d.files.remove([path]).catch(() => undefined); throw e; }); // nothing is left behind when the change fails
-  if (out && replaced) await d.files.remove([replaced]).catch(() => undefined); // a file replaced before submission is not kept
-  return out ? ok(out) : err(404, DEAD);
+  if (!out) return gone(d, r);
+  if ("conflict" in out) return { status: 409, body: out.conflict };
+  if (replaced) await d.files.remove([replaced]).catch(() => undefined); // a file replaced before submission is not kept
+  return ok(out.view);
 });
 /** WS2: the vendor contact views or downloads a file they attached (as: view, download or preview). Only in their own signed-in session with
  *  the second step (signedIn), only on their own questionnaire while its link is live, only the file now on that question (a file replaced
@@ -389,7 +430,7 @@ const ownFile = signedIn(async (d, r, v) => {
     const f = p.items[qid]?.file; if (!f) return err(404, "File not found.");
     return serveFile(d, r, t, { surface: "vendor-portal", recordId: rec.id, recordLabel: `version ${p.version}`, recordVersion: rec.version, fileId: qid, name: f.name, path: f.path, sha256: f.sha256, cat: "Vendor" }, as);
   });
-  return out ?? err(404, DEAD);
+  return out ?? gone(d, r);
 });
 const submit = signedIn(async (d, r, v) => {
   const out = await withQ(d, v.tenantId, v.subject, visitorActor(v.tenantId, v.email, r.ip), async (t, rec, p) => {
@@ -402,15 +443,15 @@ const submit = signedIn(async (d, r, v) => {
     if (rd.clar) throw new WsRefused('Add a new clarification for each reopened answer, and new evidence for any "Yes".', 400);
     const clarified = rec.data.status === "Reopened";
     p.version++; p.history.push({ version: p.version, at: t.now }); p.clarify = []; delete p.base; delete p.clarifyNote; p.linkUsed = true; // a clarification sends a new link
-    const ended = (p.collaborators ?? []).filter((c) => !c.endedAt && !c.dead); for (const c of ended) { c.endedAt = t.now; c.endedWhy = "submitted"; } // phase 3c
+    const ended = endCollaborators(p, t.now, "submitted"); // phase 3c
     rec.data.status = "Submitted"; rec.data.submittedAt = new Date(t.now).toISOString().slice(0, 10); rec.data.answers = portalAnswers(p);
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit(clarified ? "vendor.questionnaire.clarified" : "vendor.questionnaire.submitted", `${rec.data.vendor} (${rec.id}) version ${p.version}, through the vendor portal`, "Vendor");
-    if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.map((c) => maskEmail(c.email)).join(", ")}, at submission`, "Vendor");
+    if (ended.length) await t.audit("vendor.portal.collaborators_ended", `${rec.data.vendor} (${rec.id}): ${ended.join(", ")}, at submission`, "Vendor");
     await t.notify(rec.data.sentById, `${rec.data.vendor} ${clarified ? "sent a clarification on" : "submitted"} the security questionnaire (version ${p.version}).`);
     return view(rec, p, v.email);
   });
-  return out ? ok(out) : err(404, DEAD);
+  return out ? ok(out) : gone(d, r);
 });
 
 /** Phase 3c: the invited contact adds a colleague at the same email domain to help answer, while answers can still change. The colleague
@@ -428,14 +469,14 @@ const addCollaborator = signedIn(async (d, r, v) => {
     if (domainOf(email) !== domainOf(p.email)) throw new WsRefused(`Add a colleague with an address at ${domainOf(p.email)}.`, 400);
     if (email === p.email || activeCollab(p, email)) throw new WsRefused("This person can already answer.", 409);
     const list = (p.collaborators ?? []).filter((c) => c.email !== email); // someone added again replaces their ended entry
-    if (list.filter((c) => !c.endedAt && !c.dead).length >= COLLABORATORS_MAX) throw new WsRefused(`At most ${COLLABORATORS_MAX} colleagues can help at a time.`, 409);
+    if (activeCollabs(p).length >= COLLABORATORS_MAX) throw new WsRefused(`At most ${COLLABORATORS_MAX} colleagues can help at a time.`, 409);
     p.collaborators = [...list, { email, tokenHash: h(token), addedAt: t.now, fails: 0 }];
     await t.update("vendor-questionnaire", rec.id, rec.data, rec.version);
     await t.audit("vendor.portal.collaborator_added", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} added by ${maskEmail(v.email)}`, "Vendor");
     await t.notify(rec.data.sentById, `${rec.data.vendor}: the contact added a colleague (${maskEmail(email)}) to help answer the security questionnaire.`);
     return { q: rec.data, view: view(rec, p, v.email) };
   });
-  if (!out) return err(404, DEAD);
+  if (!out) return gone(d, r);
   await indexToken(d, token, v.tenantId, v.subject);
   const sent = await sendMail(d, email, { t: "vendor-collaborator", company: out.q.customer, vendor: out.q.vendor, link: portalLink(d, token), due: out.q.portal!.due }, { tenantId: v.tenantId, actor: `Vendor contact ${maskEmail(v.email)}`, ip: r.ip });
   return ok({ ...out.view, sent: sent.sent });
@@ -451,7 +492,7 @@ const removeCollaborator = signedIn(async (d, r, v) => {
     await t.audit("vendor.portal.collaborator_removed", `${rec.data.vendor} (${rec.id}): ${maskEmail(email)} removed by ${maskEmail(v.email)}`, "Vendor");
     return view(rec, p, v.email);
   });
-  return out ? ok(out) : err(404, DEAD);
+  return out ? ok(out) : gone(d, r);
 });
 
 /* ---------------- the company side: sending by email, the link again, clarification, evidence downloads ---------------- */

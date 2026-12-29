@@ -17,6 +17,7 @@ import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/features/vendors/services/vendors";
 import { ApprovalsPanel, WhyNot, attempt } from "@/components/kit/sodKit";
 import { useGo, useRoute } from "@/lib/route";
+import { AwaitingGate } from "./AwaitingGate";
 import { ScoreChip, VendorDetail, scoreColor } from "./VendorDetail";
 import { ReassessFormPage, VendorFormPage, WaiverFormPage } from "./VendorForms";
 import { PortalContacts } from "./PortalContacts";
@@ -67,7 +68,7 @@ function VendorsList() {
     { key: "tier", header: "Tier", value: (v) => v.tier, sortBy: (v) => { const i = VENDOR_TIERS.indexOf(v.tier); return i < 0 ? 99 : i; }, render: (v) => { const [cl, ic] = TIER_CHIP[v.tier] || ["neutral", "dot"]; return <Chip cls={cl} icon={ic}>{v.tier}</Chip>; } },
     { key: "score", header: "Risk score", value: (v) => v.score, render: (v) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", whiteSpace: "nowrap" }}><span><span style={{ fontWeight: 600, color: scoreColor(v.score) }}>{v.score}</span><span style={{ color: "var(--muted)" }}>/100</span></span><ScoreChip s={v.score} /></span> },
     { key: "due", header: "Review due", value: (v) => v.due, sortBy: (v) => { const m = /Overdue (\d+)d/.exec(v.due); if (m) return -Number(m[1]); const t = Date.parse(v.due); return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t; }, render: (v) => (/Overdue/.test(v.due) ? <span style={{ color: "var(--bad-ink)", fontWeight: 500 }}>{v.due}</span> : <>{v.due}</>) },
-    { key: "status", header: "Status", value: (v) => v.status, render: (v) => <StatusChip s={v.status} /> },
+    { key: "status", header: "Status", value: (v) => v.status, render: (v) => <span style={{ display: "inline-flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><StatusChip s={v.status} /><AwaitingGate v={v} /></span> },
   ];
   return (
     <Page mod="vendors" acts={<button className="btn btn-primary" data-tour="vendors-add" disabled={!canManage} title={canManage ? undefined : "Only admin or owner can add vendors"} onClick={() => go("/ws/vendors/new")}><Icon name="plus" />Add vendor</button>}>

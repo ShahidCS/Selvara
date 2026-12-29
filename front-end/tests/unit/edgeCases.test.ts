@@ -142,13 +142,8 @@ describe("EDGE-18: the same record edited on two devices", () => {
     expect(await loaded()).toMatchObject({ name: "Ticket triage", purpose: "Newer purpose", basis: "Newer basis" });
     expect((await from(`ws/ai/systems/${x.id}`, { name: "Ticket triage v2", purpose: "Newer purpose", basis: "Newer basis" }, cookie, (await loaded())._v)).status).toBe(200);
   });
-  it("an assigned questionnaire and a connection carry their version, and a change from an older copy is refused", async () => {
-    const jordan = await signedIn("jordan@acme.example", "Jordan Avery", "admin"); const vee = await signedIn("vee@vendorco.example", "Vee Park", "vendor");
-    await call("POST", "ws/vendors", { name: "VendorCo", data: false }, undefined, jordan.cookie); expect((await call("POST", "ws/vendors/V-001/questionnaire", { contactId: vee.id }, undefined, jordan.cookie)).status).toBe(200);
-    const mine = async () => ((await call("GET", "ws/data/questionnaires", {}, undefined, vee.cookie)).body as { assigned: { id: string; _v: number; answers: string[] }[] }).assigned[0];
-    const q = await mine(); expect(q._v).toBeGreaterThan(0);
-    expect((await from(`ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Newer answer"] }, vee.cookie, q._v)).status).toBe(200);
-    expect((await from(`ws/vendor-questionnaires/${q.id}/answers`, { answers: ["Older answer"] }, vee.cookie, q._v)).status).toBe(409); expect((await mine()).answers[0]).toBe("Newer answer");
+  it("a connection carries its version, and a change from an older copy is refused", async () => { // assigned questionnaires: answer revisions (vendorAnswers.test.ts)
+    const jordan = await signedIn("jordan@acme.example", "Jordan Avery", "admin");
     expect((await call("POST", "ws/integrations/okta/start", {}, undefined, jordan.cookie)).status).toBe(200);
     const conn = async () => ((await call("GET", "ws/data/integrations", {}, undefined, jordan.cookie)).body as { connections: { id: string; _v: number; status: string }[] }).connections[0];
     const c = await conn(); expect(c._v).toBeGreaterThan(0);

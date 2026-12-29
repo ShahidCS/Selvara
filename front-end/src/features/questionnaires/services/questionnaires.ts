@@ -345,5 +345,9 @@ export function submitVendorQuestionnaire(answers: string[]) {
 
 /* ---- production only: knowledge-base files and the Vendor-role member's own questionnaires (server/ws/questionnaires.ts, vendors.ts) ---- */
 export const uploadKbDoc = (file: File) => wsUpload<{ id: string; name: string }>("/ws/kb-docs", file);
-export const saveAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/answers`, { answers });
-export const submitAssigned = (id: string, answers: string[]) => wsPost<number>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/submit`, { answers });
+/** The answers this page changed, each with the revision it saw (lib/answerRevisions.ts); a newer one on the server is kept (409). */
+export interface AnswerChange { i: number; a: string; rev: number }
+/** How many required questions still need an answer, and each answer's revision after the save. */
+export interface AnswersSaved { missing: number; revs: number[] }
+export const saveAssigned = (id: string, changes: AnswerChange[]) => wsPost<AnswersSaved>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/answers`, { changes });
+export const submitAssigned = (id: string, changes: AnswerChange[]) => wsPost<AnswersSaved>(`/ws/vendor-questionnaires/${encodeURIComponent(id)}/submit`, { changes });

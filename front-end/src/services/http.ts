@@ -11,8 +11,9 @@ export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "").replace(/\/
 export const apiLive = (): boolean => API_MODE === "http" && !!API_BASE;
 
 /** `code`: a machine-readable reason some refusals carry (WS3: STEP_UP_REQUIRED, STEP_UP_NO_FACTOR), so a screen can react to it. `purpose`
- *  (BP-029): with STEP_UP_REQUIRED, the one change the confirmation is for: apiFetch asks for it and sends the change again. */
-export class ApiError extends Error { constructor(public status: number, message: string, public code?: string, public purpose?: string) { super(message); } }
+ *  (BP-029): with STEP_UP_REQUIRED, the one change the confirmation is for: apiFetch asks for it and sends the change again.
+ *  `body`: the refusal's whole answer, for a screen that shows more than its message (a conflict: the answers as they are saved now). */
+export class ApiError extends Error { constructor(public status: number, message: string, public code?: string, public purpose?: string, public body?: unknown) { super(message); } }
 
 /* EDGE-10, EDGE-11: a dropped connection (airplane mode) or a server that does not answer in time is said plainly, never as a generic failure
    and never as an endless spinner. The message says to check before retrying, since a change may have been saved before the answer was lost. */
@@ -85,7 +86,7 @@ async function fetchJson<T>(path: string, init: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", Accept: "application/json", ...(init.headers || {}) },
   });
   if (res.status === 401 && MEMBER_401(path)) sessionEnded?.();
-  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; let purpose: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; if (j && typeof j.purpose === "string") purpose = j.purpose; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code, purpose); }
+  if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; let purpose: string | undefined; let body: unknown; try { const j = await res.json(); body = j; if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; if (j && typeof j.purpose === "string") purpose = j.purpose; } catch { /* no JSON body */ } throw new ApiError(res.status, m, code, purpose, body); }
   // 202 Accepted comes with a body (a pending approval) or with none (a request to join, a reset or sign-in link: the same answer whatever
   // happened): an empty one is not an error
   if (res.status === 202) return (await res.json().catch(() => undefined)) as T;

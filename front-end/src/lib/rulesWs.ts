@@ -835,9 +835,23 @@ export const VENDOR_ASSESSOR_GATE = "you recorded an assessment of this vendor, 
 export const VENDOR_APPROVER_ASSESS = "you are approving this vendor's onboarding gate, so a different person must record the assessment";
 /** BP-023: a blocked gate is reopened with a reason before anyone approves it, whatever the tier. */
 export const VENDOR_GATE_BLOCKED = "The onboarding gate is blocked. Reopen the gate with a reason before it can be approved.";
-/** BP-026: a vendor is Active after an assessment only when its onboarding gate is Approved and the outcome does not escalate. */
-export const vendorStatusAfterAssessment = (gate: string | undefined, outcome: string): "Active" | "In review" =>
-  (gate === "Approved" && !outcome.startsWith("Escalate") ? "Active" : "In review");
+/** Owner decision: a vendor whose gate was approved and that is raised to Critical needs its gate approved again, by the Critical number of
+ *  people. It stays in use meanwhile, marked as awaiting approval; blocking the gate, or rejecting that approval, ends its use as for any
+ *  vendor. `gateRenewal` holds that state until the gate is decided. */
+export interface VendorGateRenewal { at: string; from: string; requestedBy: string; approvedBy: string }
+/** Whether an approved tier change needs the gate approved again. */
+export const vendorGateRenewalNeeded = (gate: string | undefined, from: string, to: string) => to === "Critical" && from !== "Critical" && gate === "Approved";
+/** Whether the vendor may be used: its gate is Approved, or was and is being approved again. */
+export const vendorGateStands = (v: { gate?: string; gateRenewal?: unknown }) => v.gate === "Approved" || (v.gate === "Pending" && !!v.gateRenewal);
+/** What happens to the vendor meanwhile: only one that is Active is in use (one in review, after an escalated assessment, stays in review). */
+export const vendorRenewalStatus = (status: string) => (status === "Active" ? "it stays in use meanwhile" : `its status stays ${status}`);
+export const vendorRenewalNotice = (name: string, people: number, status: string) =>
+  `${name} was raised to the Critical tier. ${status === "Active" ? "It stays in use" : `Its status stays ${status}`}, and its onboarding gate must be approved again by ${people} people. Request approval on the vendor's page.`;
+/** The title of that approval, so whoever decides it knows what a rejection does. */
+export const vendorRenewalTitle = (name: string, status: string) => `Approve the onboarding gate again for ${name}, raised to Critical (${status === "Active" ? "in use" : status.toLowerCase()}; a rejection blocks the gate)`;
+/** BP-026: a vendor is Active after an assessment only when its onboarding gate stands (vendorGateStands) and the outcome does not escalate. */
+export const vendorStatusAfterAssessment = (gate: string | undefined, outcome: string, gateRenewal?: unknown): "Active" | "In review" =>
+  (vendorGateStands({ gate, gateRenewal }) && !outcome.startsWith("Escalate") ? "Active" : "In review");
 /** BP-026: whether approving the gate makes the vendor Active: a new vendor, or one in review that waits for no answers and whose latest
  *  assessment does not escalate (one never assessed only when its gate was blocked and reopened). */
 export function vendorActiveOnApproval(v: { status: string; reassessments?: VendorAssessment[]; gateReopened?: unknown }, waiting: boolean): boolean {
