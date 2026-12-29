@@ -37,7 +37,7 @@ import type { AccessRequest } from "./access";
 import { vendorDueText, type Vendor } from "./vendors";
 import type { Audit } from "./audits";
 import type { AiSystem } from "./ai";
-import type { Actor, WsTx } from "./store";
+import type { Actor, Rec, WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
@@ -100,7 +100,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   }, { batch: 500 });
   // a Pass that waits for sign-off, for everyone who may sign it off (testSignoffBlock, the decision's own rule)
   if (can("controls")) {
-    const held: Test[] = []; await t.scan<Test>("test", {}, (b) => { for (const { data: x } of b) if (x.pending) held.push(x); }, { batch: 500 });
+    const held: Test[] = []; await t.scan<Test>("test", { pending: true }, (b) => { held.push(...b.map((x) => x.data)); }, { batch: 500 });
     const covered = new Map((await t.getMany<Control>("control", [...new Set(held.flatMap((x) => x.controls))])).map((c) => [c.id, c.data]));
     for (const x of held) {
       const cs = x.controls.flatMap((id) => covered.get(id) ?? []); if (cs.length && cs.every((c) => c.archived)) continue;
@@ -140,7 +140,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   // listed above as that request
   if (decidesVendorRequest(role, false)) {
     const started = new Set(waiting.filter((a) => a.kind === "vendor.request.critical" && a.expiresAt > t.now).map((a) => a.payload.reqId));
-    for (const { data: q } of await t.find<VendorRequest>("vendor-request", { status: "Pending" })) if (decidesVendorRequest(role, q.requesterId === me.id) && !started.has(q.id)) tasks.push(vendorRequestTask(q));
+    for (const { data: q } of await all<VendorRequest>(t, "vendor-request", { status: "Pending" })) if (decidesVendorRequest(role, q.requesterId === me.id) && !started.has(q.id)) tasks.push(vendorRequestTask(q));
   }
   // access requests waiting for their first decision, each on its own
   if (can("access")) for (const { data: q } of await t.list<AccessRequest>("access-request")) {
@@ -201,28 +201,31 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   }
   tasks.push(...await moreWork(t, me, can));
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
-  if (!can("ai")) for (const { data: a } of await t.find<AiSystem>("ai-system", { ownerId: me.id, status: { not: "Archived" } })) {
+  if (!can("ai")) for (const { data: a } of await all<AiSystem>(t, "ai-system", { ownerId: me.id, status: { not: "Archived" } })) {
     const open = a.signals.filter((x) => x.status === "Open");
     owned.ai.push({ id: a.id, name: a.name, purpose: a.purpose, basis: a.basis, status: a.status, signals: open.map((x) => ({ id: x.id, at: x.at, sev: x.sev, source: x.source, text: x.text, rec: x.rec })) });
     if (open.length) tasks.push({ id: `ai-signal:${a.id}`, kind: "ai-signal", title: `Triage ${open.length} ${open.length === 1 ? "signal" : "signals"}: ${a.id} ${a.name}`, detail: "AI system you own",
       path: null, due: null, decision: false, sev: open.some((x) => x.sev === "Alert") ? "High" : "Medium", own: `ai:${a.id}` });
   }
-  const vendorRequests = ownVendorRequests((await t.find<VendorRequest>("vendor-request", { requesterId: me.id })).map((x) => x.data));
-  const accessRequests = ownAccessRequests((await t.find<AccessRequest>("access-request", { requesterId: me.id })).map((x) => ({ ...x.data, own: x.data.userId === me.id })));
+  const vendorRequests = ownVendorRequests((await all<VendorRequest>(t, "vendor-request", { requesterId: me.id })).map((x) => x.data));
+  const accessRequests = ownAccessRequests((await all<AccessRequest>(t, "access-request", { requesterId: me.id })).map((x) => ({ ...x.data, own: x.data.userId === me.id })));
   return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests };
 }
 
+/** The records that match, read in batches: a page every person opens does not stop at the limit of one read. */
+async function all<T>(t: WsTx, kind: string, where: Where): Promise<Rec<T>[]> { const out: Rec<T>[] = []; await t.scan<T>(kind, where, (b) => { out.push(...b); }, { batch: 500 }); return out; }
+
 /** What else was given to the person or waits for their decision, each by the rule of its action (lib/workItems.ts). Read in batches, and only
- *  what their role and the record's state could make a task. */
+ *  what their role and the record's state could make a task (the store leaves out the rest: ws/fields.ts). */
 async function moreWork(t: WsTx, me: Actor, can: (mod: string) => boolean): Promise<ActionItem[]> {
   const p = serverPerson(me, can); const out: ActionItem[] = []; const each = async <T>(kind: string, where: Where, f: (x: T) => ActionItem[]) => t.scan<T>(kind, where, (b) => { for (const x of b) out.push(...f(x.data)); }, { batch: 500 });
   const under = async (kind: string, key: string) => new Set((await pendingOf(t, [kind])).map((a) => String(a.payload[key]))); const decider = me.role === "admin" || me.role === "owner";
   if (decider) {
-    await each<AiSystem>("ai-system", { status: { not: "Archived" } }, (a) => aiWork(p, a)); await each<Commitment>("commitment", {}, (c) => commitmentWork(p, c));
-    let n = 0; await each<Answer>("answer", {}, (a) => { if (answerToVerify(p, a)) n++; return []; }); out.push(...answersWork(n));
+    await each<AiSystem>("ai-system", { status: { not: "Archived" } }, (a) => aiWork(p, a)); await each<Commitment>("commitment", { status: "Review" }, (c) => commitmentWork(p, c));
+    let n = 0; await each<Answer>("answer", { verified: false }, (a) => { if (answerToVerify(p, a)) n++; return []; }); out.push(...answersWork(n));
   }
-  if (can("questionnaires") && me.role !== "vendor") { const sending = await under("q.send", "qid"); await each<Questionnaire>("questionnaire", {}, (q) => questionnaireWork(p, q, /^\d{4}-\d{2}-\d{2}$/.test(q.dueDate) ? q.dueDate : null, sending.has(q.qid))); }
-  if (can("evidence")) for (const { data: e } of await t.find<Evidence>("evidence", { reviewStatus: "Rejected" })) if (e.byId === me.id) out.push(...rejectedEvidenceWork(p, e, (await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id && q.status === "Rejected")));
+  if (can("questionnaires") && me.role !== "vendor") { const sending = await under("q.send", "qid"); await each<Questionnaire>("questionnaire", { status: { not: "Complete" }, assignees: { contains: [{ id: me.id }] } }, (q) => questionnaireWork(p, q, /^\d{4}-\d{2}-\d{2}$/.test(q.dueDate) ? q.dueDate : null, sending.has(q.qid))); }
+  if (can("evidence")) for (const { data: e } of await all<Evidence>(t, "evidence", { reviewStatus: "Rejected", byId: me.id })) out.push(...rejectedEvidenceWork(p, e, (await requestsOfEvidence(t, e)).some((q) => q.assigneeId === me.id && q.status === "Rejected")));
   return out;
 }
 

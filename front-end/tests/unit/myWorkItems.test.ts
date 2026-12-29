@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { Where } from "@/server/ws/fields";
 import { body, world, type Who, type World } from "./identityHarness";
 
 /* My Work lists what was given to a person and what waits for their decision, wherever it was made (docs/guides/workflows/work.md): each item
@@ -57,5 +58,28 @@ describe("given to a person, or back with them", () => {
     ok(await post(owen, `policies/${p}/submit`, { approverId: casey.id })); expect(await has(owen, "policy-submit")).toBeUndefined();
     const e = body<{ id: string }>(ok(await post(ana, "evidence", { name: "Q3 minutes", type: "Record" }))).id; ok(await post(casey, `evidence/${e}/review`, { decision: "Rejected", note: "It does not show the period", seen: 1 }));
     expect(await has(ana, `evidence-again:${e}`)).toMatchObject({ path: `/ws/evidence/${e}` }); expect(await has(jordan, "evidence-again")).toBeUndefined();
+  });
+});
+
+describe("a company with many records", () => {
+  const seed = (rows: [string, string, Record<string, unknown>][]) => x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { for (const [kind, id, data] of rows) await t.insert(kind, id, data); });
+  const evidence = (id: string, by: Who, status = "Rejected") => ["evidence", id, { id, name: `Item ${id}`, type: "Record", ver: 1, by: "A colleague", byId: by.id, controls: [], attachments: [], history: [], review: { status, note: "It does not show the period" } }] as [string, string, Record<string, unknown>];
+  it("opens My Work however many evidence items were rejected, and lists only the person's own", async () => {
+    await seed([...Array.from({ length: 2001 }, (_, i) => evidence(`EV-${i + 100}`, ana)), evidence("EV-9999", owen)]);
+    expect((await tasks(owen)).filter((t) => t.kind === "evidence-update").map((t) => t.id)).toEqual(["evidence-again:EV-9999"]);
+  });
+  it("reads only what can still be a task: no finished questionnaire, verified answer, reviewed commitment or test without a pending Pass", async () => {
+    const q = (id: string, status: string, who: Who) => ["questionnaire", id, { qid: id, name: `Customer ${id}`, total: 1, answered: 0, status, dueDate: "", author: "A colleague", authorId: jordan.id, editors: [], assignees: [{ id: who.id, name: "x" }] }] as [string, string, Record<string, unknown>];
+    const a = (id: string, verified?: boolean) => ["answer", id, { id, q: `Question ${id}`, a: "Yes", uses: 0, author: "A colleague", authorId: jordan.id, ...(verified === undefined ? {} : { verified }) }] as [string, string, Record<string, unknown>];
+    const c = (id: string, status: string) => ["commitment", id, { id, name: id, detail: "", status, by: "A colleague", byId: jordan.id, at: "" }] as [string, string, Record<string, unknown>];
+    const test = (id: string, pending?: object) => ["test", id, { id, name: id, source: "Manual", controls: [], logic: "", result: "Pass", cadence: "", last: "", items: [], ...(pending ? { pending } : {}) }] as [string, string, Record<string, unknown>];
+    await seed([q("Q-1", "Complete", owen), q("Q-2", "In progress", owen), q("Q-3", "In progress", ana), a("A-1", true), a("A-2", false), a("A-3"), c("C-1", "OK"), c("C-2", "Review"), test("T-1"), test("T-2", { note: "", by: "Ana Silva", byId: ana.id, at: "2026-12-01T00:00:00Z" }), evidence("EV-1", ana), evidence("EV-2", owen), evidence("EV-3", owen, "Accepted")]);
+    const read: string[] = []; const tx = x.d.ws.tx.bind(x.d.ws);
+    x.d.ws.tx = ((actor, now, work, ...rest) => tx(actor, now, (t) => work(new Proxy(t, { get: (o, k) => {
+      const f = Reflect.get(o, k) as unknown; if (typeof f !== "function") return f;
+      if (k === "scan") return (kind: string, where: Where, fn: (b: { id: string }[]) => unknown, opts?: object) => o.scan(kind, where, (b) => { read.push(...b.map((r) => r.id)); return fn(b) as undefined; }, opts);
+      return f.bind(o); } })), ...rest)) as typeof x.d.ws.tx;
+    const mine = await tasks(owen); expect(read.filter((id) => /^(Q|A|C|T|EV)-/.test(id)).sort()).toEqual(["A-2", "A-3", "C-2", "EV-2", "Q-2", "T-2"]);
+    for (const id of ["questionnaire:Q-2", "commitment:C-2", "test-signoff:T-2", "evidence-again:EV-2"]) expect(mine.some((t) => t.id === id), id).toBe(true); expect(mine.find((t) => t.kind === "answer")?.title).toBe("Verify 2 library answers");
   });
 });

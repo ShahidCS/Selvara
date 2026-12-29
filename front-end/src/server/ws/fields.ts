@@ -138,10 +138,13 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     controls: json("controls", "(w.data -> 'controls')"),
     result: text("result", "(w.data ->> 'result')"),
     syncedAt: num("syncedAt", "(case when jsonb_typeof(w.data -> 'syncedAt') = 'number' then (w.data ->> 'syncedAt')::numeric end)"),
+    /** a Pass that waits for a second person's sign-off */
+    pending: bool("coalesce(jsonb_typeof(w.data -> 'pending') = 'object', false)", (d) => isObj(d.pending)),
   },
   evidence: {
     controls: json("controls", "(w.data -> 'controls')"), reviewStatus: textAt("review", "status", "(w.data -> 'review' ->> 'status')"),
     /** BP-019: evidence waiting for one person's review */ reviewerId: textAt("reviewer", "userId", "(w.data -> 'reviewer' ->> 'userId')"),
+    /** who collected it (My Work: their own rejected items) */ byId: text("byId", "(w.data ->> 'byId')"),
     /* paging phase 2: the evidence register's query (ws/query.ts "evidence"); `rowId` is an external auditor's shared ids */
     rowId: rowId("w.id"), id: text("id", "(w.data ->> 'id')"), name: text("name", "(w.data ->> 'name')"), type: text("type", "(w.data ->> 'type')"), by: text("by", "(w.data ->> 'by')"),
     /** BP-016: no file attached (the filter that finds items accepted without one) */
@@ -233,6 +236,10 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     status: text("status", "(w.data ->> 'status')"),
     portalEmail: textAt("portal", "email", "(w.data -> 'portal' ->> 'email')"),
   },
+  /* My Work (ws/insight.ts) reads only what can still be a task */
+  questionnaire: { status: text("status", "(w.data ->> 'status')"), assignees: json("assignees", "(w.data -> 'assignees')") },
+  answer: { verified: bool("coalesce((w.data ->> 'verified') = 'true', false)", (d) => isTrueText(d.verified)) },
+  commitment: { status: text("status", "(w.data ->> 'status')") },
 };
 
 /** A condition on one field: equal to a text, a boolean (bool fields) or null (missing or JSON null), one of some texts, anything but one
