@@ -157,6 +157,20 @@ export async function signOut(): Promise<void> {
   });
   confirmedHere = false; local.signOut();
 }
+/** The server's answer about this session (GET auth/session). */
+interface SessionInfo { roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
+function applySession(r: SessionInfo) {
+  setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
+  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
+  setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+}
+/** Production: the server refused a module this page's role opens. When the person's role in this company has changed, the page takes the new
+ *  role (services/ws.ts then loads the records it opens). No answer, or another company's: the role stays, and the server still refuses. */
+export async function refreshRole(): Promise<void> {
+  if (!confirmedHere || switching) return; const at = signIns;
+  const r = await apiFetch<SessionInfo>("/auth/session").catch(() => null);
+  if (r && r.roleId !== store.get().role && at === signIns && confirmedHere && !switching && companyTag(r.company?.ref) === pageCompany()) applySession(r);
+}
 /** Production: confirms the server session on load (the cookie is HttpOnly, so only the server knows). False means signed out.
  *  `ended` runs, before this tab signs out, only when the server answers 401 to a tab that was signed in: the server ended the session (idle,
  *  its limit, or ended elsewhere), so the sign-in page can say why. A network error, a time-out or any other answer is no such evidence and
@@ -166,13 +180,11 @@ export async function confirmSession(ended?: () => void): Promise<boolean> {
   return mode(() => true, async () => {
     const at = signIns; asked = true;
     try {
-      const r = await apiFetch<{ roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }>("/auth/session");
+      const r = await apiFetch<SessionInfo>("/auth/session");
       if (at !== signIns) return store.get().signedIn;
       // the frame mounted again (back from a page outside it) and the session has moved meanwhile: this page's records are another company's
       if (confirmedHere && pageCompany() !== null && pageCompany() !== companyTag(r.company?.ref)) { sessionCompanyIs(r.company?.ref ?? null, r.company?.name ?? null, r.roleId); return true; }
-      setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
-      local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
-      setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
+      applySession(r);
       confirmedHere = true;
       return true;
     }

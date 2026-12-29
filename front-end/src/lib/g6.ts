@@ -15,7 +15,3 @@ export const G6 = {
 export const g6Settings = createStore<{ s: G6Settings | null }>({ s: null });
 /** The company's AI setting as the server last sent it (null until loaded). */
 export function useG6Settings(): G6Settings | null { return useSyncExternalStore(g6Settings.subscribe, () => g6Settings.get().s, () => g6Settings.get().s); }
-export function clearG6() {
-  for (const k of ["shadow", "agents", "runs", "mcp", "keys", "hooks", "tests", "events", "webhookEvents"] as const) G6[k].length = 0;
-  g6Settings.set({ s: null });
-}

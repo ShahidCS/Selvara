@@ -16,7 +16,7 @@ import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/
 import { riskNormRows, setAppetite } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
-import { API_ON, TITLE, allowedSpaces, modAllowed } from "@/lib/rbac";
+import { API_ON, TITLE, allowedSpaces, modAllowed, setDutyMods } from "@/lib/rbac";
 import { roleOpens } from "@/lib/exportPolicy";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import type { VendorPreset, VendorQuestion } from "@/lib/vendorPolicy";
@@ -24,9 +24,10 @@ import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { heldVersion } from "@/lib/recordHold";
 import { recordIdIn } from "@/lib/recordPath";
-import { clearG6, G6, g6Settings } from "@/lib/g6";
+import { G6, g6Settings } from "@/lib/g6";
 import { clearG7, g7 } from "@/lib/g7";
 import { ApiError, apiFetch, API_BASE, isCompanyMoved, netFetch, UPLOAD_TIMEOUT_MS } from "./http";
+import { refreshRole } from "./authApi";
 import { clearNotices, refreshNotices } from "./notices";
 import { erMeta } from "./evidenceRequests";
 import { resetVendorRules, setVendorRulesFromServer } from "./vendorSettings";
@@ -85,36 +86,36 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   controls(b) {
     DATA.controls = b.controls; DATA.tests = b.tests; DATA.archivedControls = b.archivedControls ?? []; DATA.archivedTests = b.archivedTests ?? [];
     wsMeta.set({ library: b.library || [] });
-    setApprovals(["control.exception", "control.restore"], b.approvals);
+    setApprovals("controls", b.approvals);
   },
   policies(b) {
     DATA.policies = b.policies; setAcks(appStore.get().who || "", b.acks || {});
-    setApprovals(["policy.emergency", "policy.approve"], b.approvals); setDelegations(b.delegations || []); // owner decision 2026-12-06: a review's request too
+    setApprovals("policies", b.approvals); setDelegations(b.delegations || []); // owner decision 2026-12-06: a review's request too
   },
   /** My Work's Policies tab and (WS1) Your account's delegation section and banners: published policies (also for roles without the Policies module), acknowledgements, delegations. */
   me(b) {
     if (!modAllowed(appStore.get().role, "ws", "policies")) DATA.policies = b.published;
     setAcks(appStore.get().who || "", b.acks || {}); setDelegations(b.delegations || []); setFeedback(b.feedback || []); // WS6: the person's own remarks and concerns
   },
-  people(b) { DATA.people = b.people; setApprovals(["mfa-reset-member", "offboard"], b.approvals); wsMeta.set({ offboarding: Array.isArray(b.offboarding) ? b.offboarding : [] }); },
-  access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals(["access-request"], b.approvals); },
+  people(b) { DATA.people = b.people; setApprovals("people", b.approvals); wsMeta.set({ offboarding: Array.isArray(b.offboarding) ? b.offboarding : [] }); },
+  access(b) { DATA.access = b.grants; fill(ACCESS_REQUESTS, b.requests); fill(ACCESS_REVIEWS, b.reviews); setApprovals("access", b.approvals); },
   evidence(b) {
     DATA.evidence = b.evidence;
     wsMeta.set({ filesConfigured: !!b.filesConfigured, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
-    setApprovals(["evidence.delete"], b.approvals);
+    setApprovals("evidence", b.approvals);
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
   risk(b) {
     setAppetite(b.appetite); DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
-    setApprovals(["risk.board-evidence", "risk.import"], b.approvals);
+    setApprovals("risk", b.approvals);
   },
-  issues(b) { DATA.issues = b.issues; setApprovals(["issue.close"], b.approvals); },
-  reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); fill(COMPANY_DOMAINS, b.domains ?? []); setApprovals(["report.distribution", "report.domain"], b.approvals); },
+  issues(b) { DATA.issues = b.issues; setApprovals("issues", b.approvals); },
+  reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); fill(COMPANY_DOMAINS, b.domains ?? []); setApprovals("reports", b.approvals); },
   /** WS9: GET ws/data/actionable (see PATHS). */
   work(b) { wsMeta.set({ actionable: b }); },
-  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals(["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
+  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals("vendors", b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
   questionnaires(b) {
-    DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals(["q.send", "q.publish"], b.approvals);
+    DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals("questionnaires", b.approvals);
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   trust(b) {
@@ -124,7 +125,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
     TRUST.sections = b.sections ?? sectionsOf({ faq: !!p.faq, subprocessors: !!p.subprocessors, updates: !!p.updates, documents: !!p.documents, controls: !!p.controls });
     TRUST.accounts = b.accounts ?? []; TRUST.requests = b.requests ?? []; TRUST.decisions = b.decisions ?? []; TRUST.blocked = b.blocked ?? []; TRUST.chats = b.chats ?? [];
     TRUST.chatbot = b.chatbot ?? p.chatbot; TRUST.activity = b.activity ?? []; TRUST.modeHist = b.modeHist ?? [];
-    if (b.approvals) setApprovals(["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], b.approvals);
+    if (b.approvals) setApprovals("trust", b.approvals);
     if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
   },
   commitments(b) {
@@ -138,22 +139,22 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
     fill(WS_AUDIT, (b.entries as any[]).slice().reverse());
     const v = b.verification; // the last verification (verifying recomputes the whole chain, so it runs only when asked)
     g4Meta.set({ auditlog: { firstBad: v?.firstBad ?? null, verifiedAt: v?.at ?? null, verifiedBy: v?.by, packages: b.packages ?? [], ropa: b.ropa ?? [] } });
-    setApprovals(ROPA_KINDS, b.ropaApprovals ?? []); // GAP-072: the RoPA register's requests (Audit Logs › RoPA approvals)
+    setApprovals("auditlog", b.ropaApprovals ?? []); // GAP-072: the RoPA register's requests (Audit Logs › RoPA approvals)
   },
   /** AI governance: the register (systems carry their derived lifecycle, obligations and pending markers) and discovered AI. */
-  ai(b) { DATA.ai = b.systems; fill(G6.shadow, b.shadow); setApprovals(["ai.guardrail", "ai.archive"], b.approvals); },
+  ai(b) { DATA.ai = b.systems; fill(G6.shadow, b.shadow); setApprovals("ai", b.approvals); },
   /** The AI Assistant: the company's AI setting, agents, their runs and MCP grants. Questions and answers are never loaded (not stored). */
   assistant(b) {
     g6Settings.set({ s: b.settings }); fill(G6.agents, b.agents); fill(G6.runs, b.runs); fill(G6.mcp, b.mcp);
-    setApprovals(["ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"], b.approvals);
+    setApprovals("assistant", b.approvals);
   },
   /** API keys (prefixes only), webhooks, custom tests and the event stream. */
   api(b) {
     fill(G6.keys, b.keys); fill(G6.hooks, b.hooks); fill(G6.tests, b.tests); fill(G6.events, b.events); fill(G6.webhookEvents, b.webhookEvents); G6.revealMinutes = b.revealMinutes ?? 60;
-    setApprovals(["api.key", "api.webhook"], b.approvals);
+    setApprovals("api", b.approvals);
   },
   /** Integrations: the connectors the platform offers, the company's connections (checks, matched accounts) and the sync history. */
-  integrations(b) { g7.set({ providers: b.providers, connections: b.connections, runs: b.runs }); setApprovals(["integration.connect"], b.approvals); },
+  integrations(b) { g7.set({ providers: b.providers, connections: b.connections, runs: b.runs }); setApprovals("integrations", b.approvals); },
   /** Posture figures of the modules the person cannot open (scores and statuses only, no titles or owners). Loaded last: a module whose full
    *  records loaded (`loaded`: by role, or by the Internal Auditor duty) keeps them. */
   overview(b, loaded = {}) {
@@ -168,23 +169,56 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
 };
 /** A loader whose route is not named after its module: My Work reads what is waiting for the person (WS9). */
 const PATHS: Record<string, string> = { work: "actionable" };
-function setApprovals(kinds: string[], list: Approval[]) {
+/** The requests each module's answer lists, by their kind. */
+const APPROVAL_KINDS: Record<string, readonly string[]> = {
+  controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
+  risk: ["risk.board-evidence", "risk.import"], issues: ["issue.close"], reports: ["report.distribution", "report.domain"],
+  vendors: ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], questionnaires: ["q.send", "q.publish"],
+  trust: ["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], auditlog: ROPA_KINDS, ai: ["ai.guardrail", "ai.archive"],
+  assistant: ["ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"], api: ["api.key", "api.webhook"], integrations: ["integration.connect"],
+};
+function setApprovals(mod: string, list: Approval[]) {
+  const kinds = APPROVAL_KINDS[mod] ?? [];
   approvals.set((s) => ({ list: [...list, ...s.list.filter((a) => !kinds.includes(a.kind))] }));
 }
 
-/** Shown when the server refuses a module this page still lists by a duty: the page knows the person's duties from when it loaded. */
-export const DUTIES_CHANGED = "Your duties have changed. Reload the page to see what you can open now.";
+/** Shown once a duty has ended: the modules it opened are closed and empty from this load on. */
+export const DUTIES_CHANGED = "Your duties have changed. The menu shows what you can open now.";
 let inflight: Promise<void> | null = null;
 let loadedFor = "";
+/** Empties what one module's answer filled. */
+const EMPTY: Record<string, () => void> = {
+  frameworks() { DATA.frameworks = []; },
+  controls() { DATA.controls = []; DATA.tests = []; DATA.archivedControls = []; DATA.archivedTests = []; wsMeta.set({ library: [] }); },
+  policies() { DATA.policies = []; },
+  people() { DATA.people = []; wsMeta.set({ offboarding: [] }); },
+  access() { DATA.access = []; fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); },
+  evidence() { DATA.evidence = []; },
+  risk() { DATA.risks = []; fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); },
+  issues() { DATA.issues = []; },
+  reports() { DATA.reports = []; fill(SCHED_PACKS, []); fill(COMPANY_DOMAINS, []); },
+  work() { wsMeta.set({ actionable: null }); },
+  vendors() { DATA.vendors = []; fill(VENDOR_REQS, []); g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [] }); resetVendorRules(); },
+  questionnaires() { DATA.questionnaires = []; fill(ANSWER_LIB, []); fill(KB_DOCS, []); g4Meta.set({ assigned: [] }); },
+  trust() {
+    DATA.trust = []; fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []);
+    TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
+    g4Meta.set({ trustPublic: null, subscribers: 0, trustPage: null, trustNda: null, trustPrivacyUrl: "", trustSectionsPending: null });
+  },
+  commitments() { DATA.commitments = []; fill(STANDARD_TERMS, []); for (const k of Object.keys(INCIDENT)) delete (INCIDENT as any)[k]; g4Meta.set({ incidents: [] }); },
+  audits() { DATA.audits = []; g4Meta.set({ auditors: [], riskSnapshots: [] }); },
+  auditlog() { fill(WS_AUDIT, []); g4Meta.set({ auditlog: { firstBad: null, verifiedAt: null, packages: [] } }); },
+  ai() { DATA.ai = []; fill(G6.shadow, []); },
+  assistant() { g6Settings.set({ s: null }); fill(G6.agents, []); fill(G6.runs, []); fill(G6.mcp, []); },
+  api() { fill(G6.keys, []); fill(G6.hooks, []); fill(G6.tests, []); fill(G6.events, []); fill(G6.webhookEvents, []); },
+  integrations: clearG7,
+};
+/** A module the server does not open for this person (any more): nothing of it stays in the page. */
+const emptyModule = (mod: string) => { EMPTY[mod]?.(); setApprovals(mod, []); };
 /** Empties every server-backed collection (another company or role: nothing of the previous one may remain on screen). */
 function clearAll() {
-  DATA.frameworks = []; DATA.controls = []; DATA.tests = []; DATA.archivedControls = []; DATA.archivedTests = []; DATA.evidence = []; DATA.policies = []; DATA.people = []; DATA.access = [];
-  DATA.evidenceRequests = []; DATA.risks = []; DATA.issues = []; DATA.reports = []; DATA.audits = []; fill(WS_AUDIT, []); DATA.vendors = []; DATA.questionnaires = []; DATA.trust = []; DATA.commitments = []; DATA.ai = []; clearG6(); clearG7();
-  fill(ANSWER_LIB, []); fill(KB_DOCS, []); fill(TRUST_FAQ, []); fill(TRUST_SUBPROC, []); fill(TRUST_UPDATES, []); fill(STANDARD_TERMS, []);
-  TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
-  g4Meta.set({ contacts: [], vendorQs: [], portalContacts: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] } });
-  fill(ACCESS_REQUESTS, []); fill(ACCESS_REVIEWS, []); setAcks("", {}); setFeedback([]); delegations.set({ list: [] });
-  fill(RISK_PARTIES, []); fill(RISK_SNAPSHOTS, []); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, []); fill(SCHED_PACKS, []); fill(COMPANY_DOMAINS, []); fill(VENDOR_REQS, []); resetVendorRules();
+  for (const mod of Object.keys(EMPTY)) emptyModule(mod);
+  DATA.evidenceRequests = []; setAcks("", {}); setFeedback([]); delegations.set({ list: [] });
   approvals.set((s) => ({ list: s.list.filter((a) => !SERVER_KINDS.includes(a.kind)) }));
   wsMeta.set({ members: [], library: [], loaded: {}, actionable: null, ready: false });
   clearNotices();
@@ -206,17 +240,26 @@ export function loadWorkspace(): Promise<void> {
     const stop = (e: unknown) => { if (isCompanyMoved(e)) { moved = true; throw e; } };
     try {
       const members = await apiFetch<WsMember[]>("/ws/members").catch((e: unknown) => { stop(e); return [] as WsMember[]; });
-      const loaded: Record<string, boolean> = {}; const failed: string[] = []; let why = ""; let duties = false;
+      let loaded: Record<string, boolean> = {}; let failed: string[] = []; let why = ""; let duties = false; let refused = false;
       // each module on its own: one that fails (a server error, a missing setting) must not leave every other module empty
-      for (const mod of Object.keys(LOADERS)) {
-        if (!modAllowed(role, "ws", mod)) continue;
+      const mods = Object.keys(LOADERS);
+      for (let k = 0; k < mods.length; k++) {
+        const mod = mods[k]; if (!modAllowed(role, "ws", mod)) continue;
         try { LOADERS[mod](await apiFetch<any>(`/ws/data/${PATHS[mod] ?? mod}`), loaded); loaded[mod] = true; }
         catch (e) {
           stop(e);
-          if (e instanceof ApiError && e.status === 403 && !roleOpens(role, mod)) { duties = true; continue; } // opened by a duty that has since ended: nothing failed
+          if (e instanceof ApiError && e.status === 403) {
+            if (!roleOpens(role, mod)) { // opened by a duty that has since ended: what the duty opened is emptied and closed, and the load starts again with what the role opens
+              setDutyMods([]); for (const m of mods) if (!modAllowed(role, "ws", m)) emptyModule(m);
+              loaded = {}; failed = []; why = ""; duties = true; k = -1; continue;
+            }
+            emptyModule(mod); refused = true;
+          }
           failed.push(TITLE[mod]?.[0] ?? mod); if (!why && e instanceof ApiError && e.status > 0 && e.status < 500) why = e.message;
         }
       }
+      // the role this page knows no longer opens a module: the server says what the role is now, and the load below starts again for it
+      if (refused) { await refreshRole(); if (appStore.get().role !== role) failed = []; }
       // WS4: evidence requests (not a module of their own: the request pages are under My Work, an external auditor's under Evidence; the
       // server sends only what the person may see, an auditor the people they may ask by name and reference, and a company admin the
       // external auditors who may be added to a request: follow-up 3)

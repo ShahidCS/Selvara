@@ -83,3 +83,32 @@ test("the Internal Auditor reads the audit log by its menu entry and by its addr
   await page.reload(); await expect(page.locator("main#content h1").first()).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText(/Could not load/)).toHaveCount(0); await expect(page.getByText("member.suspended")).toHaveCount(0);
 });
+
+for (const [role, email, name] of [["employee", "priya@northwind.example", "Priya Nair"], ["analyst", "ana@northwind.example", "Ana Silva"]] as const) {
+  test(`${name} (${role}): when the duty ends, the next load closes the modules it opened and empties them, without a new visit`, async ({ page, baseURL }) => {
+    test.setTimeout(240_000);
+    const api = new ApiServer(baseURL!); const c = await company(api); const me = await api.member(email, role, name); hold(api, me.id, ["internal_auditor"]);
+    const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
+    const policy = async (n: string) => { const r = await api.call("POST", "ws/policies", { name: n, body: "Every account has an owner" }, c.owner.cookie); return String((r.body as { id: string }).id); };
+    const published = await policy("Access policy"); const step = async (what: string, cookie: string, b = {}) => { const r = await api.call("POST", `ws/policies/${published}/${what}`, b, cookie); expect(r.status, `${what}: ${JSON.stringify(r.body)}`).toBeLessThan(300); return r.body as { hash?: string }; };
+    await step("submit", c.owner.cookie, { approverId: casey.id }); const { hash } = await step("review", casey.cookie); await step("approve", casey.cookie, { reason: "Reviewed against ISO A.5.10", hash }); await step("publish", casey.cookie, { hash });
+    await api.serve(page, me.cookie); await page.goto("/ws/overview"); await settle(page);
+    const main = page.locator("main#content"), menu = page.locator("aside#sidebar"); const once = () => page.evaluate(() => (window as unknown as { once?: boolean }).once);
+    await page.evaluate(() => { (window as unknown as { once: boolean }).once = true; }); // gone if the page were loaded anew
+    await open(page, "/ws/auditlog"); await expect(main.getByRole("heading", { level: 1, name: "Audit Logs" })).toBeVisible();
+    await open(page, "/ws/policies"); await expect(main.getByText("Backup policy").first()).toBeVisible();
+    await open(page, "/ws/work"); await expect(menu.getByRole("link", { name: "Policies" })).toBeVisible();
+    hold(api, me.id, []);
+    // a change on the page reads the records again
+    await main.getByRole("button", { name: "Request access" }).click(); await page.locator("#arq-sys").fill("Ticketing"); await page.locator("#arq-reason").fill("Needed for the support rota"); await page.getByRole("button", { name: "Submit request" }).click();
+    await expect(page.getByText("Your duties have changed. The menu shows what you can open now.")).toBeVisible({ timeout: 30_000 }); await expect(page.getByText(/Could not load/)).toHaveCount(0);
+    const closed = role === "analyst" ? ["auditlog", "commitments", "ai", "people", "audits", "policies"] : ["auditlog", "commitments", "ai", "people", "evidence", "issues", "risk", "vendors"];
+    for (const m of closed) {
+      await expect(menu.locator(`a[href="/ws/${m}"]`), m).toHaveCount(0);
+      await push(page, `/ws/${m}`); await expect(page, m).not.toHaveURL(new RegExp(`/ws/${m}$`), { timeout: 30_000 });
+      await expect(page.getByText(/Board minutes Q3|Uptime commitment|Example Vendor Ltd|Backup policy/), m).toHaveCount(0);
+    }
+    if (role === "employee") { await open(page, "/ws/policies"); await expect(main.getByText("Access policy").first()).toBeVisible(); } // a module of the role itself stays open
+    expect(await once()).toBe(true);
+  });
+}

@@ -174,11 +174,13 @@ function Frame({ children }: { children: ReactNode }) {
     appStore.set({ mobOpen: false });
     const m = document.getElementById("content"); if (m) { m.scrollTop = 0; m.focus({ preventScroll: true }); }
   }, [router.asPath]);
+  // whether the person may open this page now: by their role, or by a duty while it lasts
+  const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
   // RBAC guard: redirect disallowed space/module to the role's landing page
   useEffect(() => {
     if (!confirmed || !s.hydrated || !s.signedIn || route.space === "auth") return;
     if (!TITLE[route.mod] && route.mod !== "billing") return; // renders Not Found
-    if (!allowedSpaces(s.role).includes(route.space) || !modAllowed(s.role, route.space, route.mod)) {
+    if (!allowed) {
       const land = landingPath(s.role, route.space);
       if (router.asPath.replace(/\/$/, "") !== land) {
         // say why instead of moving silently (the route guard is display only: every service refuses on its own)
@@ -187,7 +189,7 @@ function Frame({ children }: { children: ReactNode }) {
         router.replace(land);
       }
     }
-  }, [confirmed, s.hydrated, s.signedIn, s.role, route.space, route.mod, router, L]);
+  }, [confirmed, s.hydrated, s.signedIn, s.role, allowed, route.space, route.mod, router, L]);
   // global shortcuts: Cmd/Ctrl+K palette, +J AI Assistant, +B collapse, +/ shortcut list, Escape closes mobile sidebar
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -206,7 +208,6 @@ function Frame({ children }: { children: ReactNode }) {
   // "Page not found" goes back to the role's own landing page (an Admin Console role cannot open the workspace overview)
   const home = landingPath(s.role, route.space);
   const homeLabel = (TITLE[home.split("/")[2] ?? ""] || ["your start page"])[0];
-  const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
   // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
   const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
   const paramName = route.mod === "auth" ? accountLabel(route.param) : route.param; // WS1: Your account's section by its name
