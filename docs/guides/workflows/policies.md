@@ -265,7 +265,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Remark added or concern raised, or the writer replied (WS6) | the policy owner | in-app |
 | The policy owner responded to a remark or concern (WS6) | its writer | in-app |
 | Remind outstanding (at most once per 24 hours per policy) | every active member who has not acknowledged the live version (all roles) | in-app |
-| Emergency change rejected, or not approved by the deadline | the policy owner | in-app |
+| Emergency change approved, rejected, or not decided by the deadline | the person who published it and the policy owner, with who decided and why; never the person who decided | in-app |
 | An emergency change is in force without an approval | every company admin, until one of them decides (again when the normal approval they started goes back to draft or no longer has the text in force); then the policy owner (unless they decided), who has the draft of a normal approval to submit | a warning on the policy and a My Work task; in-app |
 | Published or emergency published | the company's webhook subscribers (policy.published); members are not notified | webhook (company-configured) |
 | Another approver named for an approved version | the new approver; the earlier approver while still a member (unless they made the change) | in-app |

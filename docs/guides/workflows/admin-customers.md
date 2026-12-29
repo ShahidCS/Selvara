@@ -176,7 +176,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Create / suspend / reactivate requested | every other active Platform Super Admin (kind, requester and company; reminded at half and 90 percent of its 24 hours, job 29); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
+| Create / suspend / reactivate requested | every other active Platform Super Admin (kind, requester and company; reminded at half and 90 percent of its 24 hours, job 33); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 | A company with one admin asks Selvara for a people decision | every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; one company costs each at most three emails and ten notices an hour, and every request stays in the list; the requester reads the outcome | in-app and email (the outcome in-app only) |
 | Email first admin pressed | the invited first admin (one-time link) | email |
 | Company suspended or reactivated | nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated | none |
