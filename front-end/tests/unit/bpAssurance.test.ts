@@ -250,6 +250,13 @@ describe("BP-015: archive, restore and delete a control", () => {
     const c = await get<Ctl>(jordan, "data/controls"); expect(c.archivedControls).toEqual([]); expect(c.controls.map((x) => x.id)).toContain("GOV-1");
     expect(log("control.restored").at(-1)!.target).toMatch(/^GOV-1 approved by Casey Morgan; requested by Jordan Avery; archived /); expect(told(owen).at(-1)).toMatch(/was restored\.$/);
   });
+  it("a restored Pass that nothing supports any more falls to Needs evidence, and its owner is told with the restore", async () => {
+    const { jordan, casey, owen } = await team(); await ok(post(jordan, "controls/GOV-1/archive", { reason: REASON }));
+    for (const r of ws.rows.values()) if (r.kind === "control" && r.id === "GOV-1") (r.data as { status: string }).status = "Pass";
+    const a = body<{ approvalId: string }>(await ok(post(jordan, "controls/GOV-1/restore", { reason: "It is needed again" }))).approvalId; await ok(post(casey, `four-eyes/${a}/approve`, { reason: "Checked with the board" }));
+    expect((await get<{ controls: { id: string; status: string }[] }>(jordan, "data/controls")).controls.find((x) => x.id === "GOV-1")!.status).toBe("Needs evidence");
+    expect(told(owen).at(-1)).toMatch(/^Control GOV-1 .*, which you own, was restored\. No check or accepted evidence supports its Pass now, so it moved to Needs evidence\.$/);
+  });
   it("a test that covers only archived controls takes no result, sign-off, run or frequency", async () => {
     const { jordan, casey } = await team(); const test = body<{ id: string }>(await ok(post(jordan, "tests", { name: "Minutes check", control: "GOV-1" }))).id; await ok(post(jordan, "controls/GOV-1/archive", { reason: REASON }));
     for (const [what, b] of [["result", { result: "Fail", note: "The minutes are missing" }], ["signoff", { decision: "confirm", note: "Checked the sample" }], ["run", {}], ["frequency", { frequency: "Monthly" }]] as const)

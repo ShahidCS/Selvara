@@ -10,7 +10,7 @@ import {
   endOfLocalDay, CONTROL_STATUSES, EXCEPTION_TTL_H, FW_KINDS, FW_MAX_LINES, TEST_RESULTS, attestBlock, decideExceptionBlock, exceptionInputBlock, exceptionStateOf, fwAddBlock,
   fwAdminBlock, fwIdFor, fwNaBlock, independentEvidence, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, isoDayOf, isTestFrequency, manageControlsBlock, nextDueOf, passEvidenceBlock, sampleBlock, TEST_ARCHIVED_BLOCK, TEST_EVIDENCE_BLOCK, TEST_SIGNOFF_SELF, evidenceExpired, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, textBlock,
   controlTitleBlock,
-  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, LAST_CHECK,
+  CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, archiveControlBlock, archivedControlBlock, controlOwnerGainedText, controlOwnerLostText, controlUseText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK,
   deleteControlBlock, frozenBlock, withFile, type ControlArchived, type ControlUse,
   recordTitleBlock,
 } from "@/lib/rulesWs";
@@ -356,8 +356,8 @@ registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by,
   const held = await frozenIn(t, "control", id); if (held) throw new WsRefused(frozenBlock("control", id, held), 409); // frozen since it was asked
   const was = rec.data.archived; delete rec.data.archived; await t.update("control", id, rec.data, rec.version);
   await t.audit("control.restored", `${id} approved by ${by}; requested by ${a.requestedByName}; archived ${was!.at.slice(0, 10)} by ${was!.by}: ${was!.reason}`);
-  if ((await testsOf(t, id)).length) await followTests(t, [id], ms); else await backingLost(t, id, "the control was archived");
-  if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, `Control ${id} ${rec.data.title.slice(0, 80)}, which you own, was restored.`, controlPath(id));
+  let fell = false; if ((await testsOf(t, id)).length) await followTests(t, [id], ms); else fell = !!(await backingLost(t, id, "the control was archived"));
+  if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, controlRestoredText(rec.data, fell), controlPath(id));
 } });
 const sampleText = (x: { population?: number; sample?: number; evidenceId?: string }) =>
   `${x.population ? `; sample ${x.sample} of ${x.population}` : ""}${x.evidenceId ? `; evidence ${x.evidenceId}` : ""}`;

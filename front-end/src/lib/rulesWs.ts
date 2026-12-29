@@ -181,7 +181,8 @@ export const DRAW_FIRST = "Draw the sample first, then record the result for the
 export const TEST_RESULT_RECORDED = "The result of this test is recorded, so its sample stays as it is. Draw a sample for a new test instead.";
 export const SAMPLE_CHANGED = "The sample was drawn again since you opened it. Open the test again and record the result for the items it lists now.";
 export const testWorkBlock = (by: string) => `Only ${by || "the auditor who drew the sample"} or the engagement's lead auditor can do this.`;
-export const sampleDrawnBlock = (id: string) => `${id} already has a sample for this control and procedure. Record its result, or draw it again with a reason.`;
+/** `by`: the auditor whose test it is, when the next step is not the reader's own ("" when it is). */
+export const sampleDrawnBlock = (id: string, by = "") => `${id} already has a sample for this control and procedure. ${by ? `${by} or the engagement's lead auditor records its result or draws it again.` : "Record its result, or draw it again with a reason."}`;
 /** Whether two procedures are the same but for case and spacing. */
 export const sameProcedure = (a: string, b: string): boolean => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 /** Why removing someone who is not assigned (any more) is refused. */
@@ -300,6 +301,9 @@ export const controlsFailedAdminText = (list: readonly { id: string; title: stri
 export const LAST_CHECK = { unlinked: "its last check was unlinked", disconnected: "its last check was removed when its integration was disconnected", deactivated: "its last test was deactivated" } as const;
 /** What the dialogs that take a check off a control say beforehand. */
 export const LAST_CHECK_RULE = "A control that passes and is left with no other test falls to Needs evidence, unless accepted evidence that is still valid and that someone other than its owner accepted supports it. Its owner is told.";
+/** What the owner of a control is told when it is restored (`fell`: nothing supports its Pass any more). */
+export const controlRestoredText = (c: { id: string; title: string }, fell: boolean): string =>
+  `Control ${c.id} ${c.title.slice(0, 80)}, which you own, was restored.${fell ? " No check or accepted evidence supports its Pass now, so it moved to Needs evidence." : ""}`;
 /** What an owner is told when a Pass of theirs falls to Needs evidence for that reason (one notice for all that fell together). */
 export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string): string =>
   `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}. Link another check, or add evidence and have someone other than you accept it.`;

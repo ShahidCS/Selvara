@@ -18,7 +18,7 @@ import { backingLost } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
 import { demoSuspended } from "@/lib/teamRoles";
 import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -287,8 +287,8 @@ export function decideRestore(id: string, decision: "approve" | "reject" | "with
     DATA.archivedControls = DATA.archivedControls.filter((x) => x.id !== id); DATA.controls = [...DATA.controls, c];
     DATA.tests = [...DATA.tests, ...DATA.archivedTests.filter((t) => !isIdle(t))]; DATA.archivedTests = DATA.archivedTests.filter(isIdle); refreshFrameworkCounts();
     wsLog("control.restored", `${id} approved by ${getActor().name}; requested by ${a.requestedBy}; archived ${was.at.slice(0, 10)} by ${was.by}: ${was.reason}`, "Control");
-    if (testsForControl(id).length) followAll([c]); else backingLost(id, "the control was archived"); // the status its tests and evidence give it now
-    if (!iAm(c.owner)) notifyDemo(c.owner, `Control ${id} ${String(c.title).slice(0, 80)}, which you own, was restored.`, `/ws/controls/${encodeURIComponent(id)}`);
+    let fell = false; if (testsForControl(id).length) followAll([c]); else fell = backingLost(id, "the control was archived"); // the status its tests and evidence give it now
+    if (!iAm(c.owner)) notifyDemo(c.owner, controlRestoredText({ id, title: String(c.title) }, fell), `/ws/controls/${encodeURIComponent(id)}`);
     return true;
   }, () => (a ? post<unknown>(`/four-eyes/${encodeURIComponent(a.id)}/${decision}`, { reason }).then(() => true) : Promise.reject(new SodError("No restore waits for a decision."))));
 }
