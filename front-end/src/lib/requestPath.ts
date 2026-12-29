@@ -1,6 +1,7 @@
 /* Where a workspace four-eyes request opens (WS9): its record's page when it has one, else its module's screen. One table for My Work, for the
    notices about a request (server/ws/common.ts tellRequester) and for the demonstration. */
 import { FOUR_EYES_DECIDED_IN, POLICY_WINDOW_KIND, fourEyesPath } from "./rulesWs";
+import { CRITICAL_APPROVERS_KIND } from "./vendorPolicy";
 
 /** The module of the kinds FOUR_EYES_DECIDED_IN does not list, by how they start; the first that fits. */
 const HOME: readonly (readonly [string, string])[] = [
@@ -13,6 +14,7 @@ export const requestHome = (kind: string): string | undefined => (Object.hasOwn(
 export const TEAM_REQUESTS = "/ws/team/requests", TEAM_SCIM = "/ws/team/scim";
 export function requestPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   if (kind === POLICY_WINDOW_KIND) return "/ws/team/policies"; // a longer policy approval window: Team & Rules › Policy approvals
+  if (kind === CRITICAL_APPROVERS_KIND) return "/ws/team/vendors"; // the number of people a Critical vendor takes: Team & Rules › Vendor rules
   if (kind.startsWith("team-")) return TEAM_REQUESTS;
   if (kind.startsWith("scim.")) return TEAM_SCIM; // decided on Team & Rules › Provisioning
   if (kind.startsWith("export.")) return "/ws/team/exports"; // decided on Team & Rules › Export permissions (phase 3c-1c)

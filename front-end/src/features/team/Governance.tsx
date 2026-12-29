@@ -16,7 +16,6 @@ export function Governance({ members }: { members: svc.MemberRow[] | null }) {
   useEffect(() => { let on = true; svc.governance().then((x) => { if (on) { setG(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the governance settings")); }); return () => { on = false; }; }, [v]);
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!g) return <Skeleton rows={4} />;
-  const alone = !!members && !members.some((m) => m.role === "admin" && m.status === "Active" && !m.me);
   const areas = Array.from(new Set(g.settings.map((s) => s.area)));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -26,7 +25,7 @@ export function Governance({ members }: { members: svc.MemberRow[] | null }) {
         <section key={a} aria-labelledby={`gov-${a}`}>
           <h3 id={`gov-${a}`} style={{ margin: "0 0 6px" }}>{a}</h3>
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-            {g.settings.filter((s) => s.area === a).map((s) => <SettingRow key={s.key} s={s} canEdit={g.canEdit} onEdit={() => L.openModal(s.label, (close) => <SettingForm s={s} alone={alone} close={close} />)} />)}
+            {g.settings.filter((s) => s.area === a).map((s) => <SettingRow key={s.key} s={s} canEdit={g.canEdit} onEdit={() => L.openModal(s.label, (close) => <SettingForm s={s} alone={g.alone} close={close} />)} />)}
           </ul>
         </section>
       ))}

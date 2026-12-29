@@ -1345,8 +1345,8 @@ const inviteAction = admin(async (d, r, c) => {
 
 /* ---------- Company Owner and deputy (migration 0034; DECISIONS.md "Role journeys review" 3 to 5; SOD_MATRIX section 23) ---------- */
 const OWNER_KIND = "team-owner";
-/** Tells every active company admin, so a change to who holds the Company Owner role never goes unnoticed. */
-const tellAdmins = async (d: Deps, tenantId: string, me: string, text: string, link = "/ws/team") => { for (const id of await d.dir.admins(tenantId, me)) await notify(d, id, text, link, tenantId); };
+/** Tells every other active company admin, so a change to who holds the Company Owner role never goes unnoticed; never the person who acted. */
+const tellAdmins = async (d: Deps, tenantId: string, me: string, text: string, link = "/ws/team") => { for (const id of await d.dir.admins(tenantId, me)) if (id !== me) await notify(d, id, text, link, tenantId); };
 /** Who is Company Owner and deputy, and the transfer waiting for approval, if any (Team & Rules). */
 const ownerGet = admin(async (d, _r, { p: me, company }) => {
   const des = await d.dir.designations(company.id, me.id); const now = d.now();
@@ -1355,7 +1355,7 @@ const ownerGet = admin(async (d, _r, { p: me, company }) => {
     pending: pend ? { id: pend.id, to: String(pend.payload.to), toName: String(pend.payload.toName), assisted: isAssisted(pend.approverRoles), expiresAt: pend.expiresAt } : null });
 });
 /** The Company Owner appoints a deputy (another active admin) or clears it (`userId` null). Applies at once: it grants no right of its own,
- *  only the first claim to succeed the owner. Audited, and every admin is told. */
+ *  only the first claim to succeed the owner. Audited, and every other admin is told. */
 const deputySet = admin(async (d, r, c) => {
   const { p: me, company } = c; const raw = r.body.userId; const id = raw === null || raw === undefined || raw === "" ? null : s(raw, 100);
   if (id !== null && !UUID_RE.test(id)) return err(404, "Member not found.");
@@ -1399,7 +1399,7 @@ const governanceGet = admin(async (d, r, { p: me, company }) => {
   const pend = (await d.dir.approvals(company.id, me.id)).filter((x) => x.kind === SETTING_KIND && x.status === "Pending" && x.expiresAt > now);
   const paused = (await requirementNotice(d, company.id, r.ip))?.text; // "Single sign-on required" is kept while the plan does not include it
   return ok({
-    tier: pl.tier, canEdit: settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: c.delegates.includes(me.id) }), isOwner: owner === me.id, delegates: c.delegates,
+    tier: pl.tier, canEdit: settingsEditor({ isAdmin: true, isOwner: owner === me.id, delegated: c.delegates.includes(me.id) }), isOwner: owner === me.id, delegates: c.delegates, alone: !(await secondAdmin(d, company.id, me.id)),
     settings: GOVERNANCE.map((def) => {
       const st = c.values[def.key]; const p = pend.find((x) => x.subject === def.key);
       return { ...def, value: effective(def, pl, c), default: tierDefault(def, pl.tier), limit: tierLimit(def, pl.tier), locked: pl.locks[def.key] ?? null,

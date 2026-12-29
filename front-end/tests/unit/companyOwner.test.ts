@@ -116,7 +116,7 @@ describe("Company Owner and deputy on the server", () => {
     expect(body(await call("POST", "team/deputy", { userId: casey.id }, jordan.cookie))).toEqual({ deputy: casey.id });
     expect(designation(casey.id)).toBe("deputy");
     expect(log("company.deputy.set").at(-1)).toEqual(expect.objectContaining({ tenantId: ACME, actorId: jordan.id, target: "Casey Morgan" }));
-    expect(noticesOf(casey.id).at(-1)).toBe("Jordan Avery appointed Casey Morgan Deputy Company Owner of Acme Test Co.");
+    expect(noticesOf(casey.id).at(-1)).toBe("Jordan Avery appointed Casey Morgan Deputy Company Owner of Acme Test Co."); expect(noticesOf(jordan.id).filter((x) => /appointed/.test(x))).toEqual([]); // never the person who acted
     expect(body(await call("POST", "team/deputy", { userId: null }, jordan.cookie))).toEqual({ deputy: null });
     expect(designation(casey.id)).toBeNull();
     expect(log("company.deputy.removed").at(-1)!.target).toBe("Casey Morgan");

@@ -395,7 +395,7 @@ export interface GovernanceSetting {
   setBy: string | null; setAt: number | null; reason: string | null; /** Kept but not in force now, and why ("Single sign-on required" only). */ paused?: string;
   pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
-export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
+export interface GovernanceInfo { tier: "standard" | "regulated"; /** No other active Company Admin could approve a change. */ alone: boolean; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
 export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
 export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
   post<{ pending: boolean; id?: string; value?: string | number; assisted?: boolean }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });

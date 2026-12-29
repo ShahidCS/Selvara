@@ -18,12 +18,17 @@ describe("a request that needs a decision opens where it is decided", () => {
     expect(JSON.stringify(await tasks(alex))).toContain(`"path":"/ws/team/requests"`); expect(id).toBeTruthy();
     for (const kind of ["scim.token", "scim.mapping"]) expect(requestPath(kind, "team", "T1", {})).toBe("/ws/team/scim");
   });
+  it("My Work opens Team & Rules, Vendor rules, for the number of people a Critical vendor takes", async () => {
+    expect((await post(casey, "ws/vendor-settings/critical-approvers", { people: 2, reason: "Fewer people decide in the summer" })).status).toBe(202);
+    expect(JSON.stringify(await tasks(alex))).toContain(`"path":"/ws/team/vendors"`);
+  });
   it("the notices about a duty, a setting and the Company Owner role carry that link, for this company", async () => {
     const riley = await x.member("riley@northwind.example", "Riley Quinn", [x.NORTH, "owner"]); const sam = await x.member("sam@northwind.example", "Sam Reed", [x.NORTH, "admin"]);
     expect((await post(casey, `team/members/${riley.id}/duties`, { duty: "compliance_lead", on: true, ...REASON })).status).toBe(202);
     expect((await post(casey, "team/owner-transfer", { userId: alex.id, ...REASON })).status).toBe(202);
     expect((await post(casey, "team/governance/risk.maxAcceptanceMonths", { value: 24, reason: "Long programmes need more time" })).status).toBe(202);
     const got = x.store.notices.filter((n) => n.userId === sam.id && /asked to/.test(n.text)); expect(got).toHaveLength(3);
+    expect(x.told(casey.id, /asked to make/)).toEqual([]); // the person who asked
     for (const n of got) expect(n).toMatchObject({ link: "/ws/team/requests", tenantId: x.NORTH });
   });
 });

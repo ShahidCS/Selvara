@@ -58,6 +58,9 @@ describe("a company with one admin", () => {
       await call("POST", "team/retention/issues", { months: 24, reason: "The policy was shortened by the board" }, jordan.cookie),
       await call("POST", "team/trusted-networks", { net: "203.0.113.0/24", label: "Head office" }, jordan.cookie)];
     for (const r of asks) expect([r.status, error(r)]).toEqual([409, NEED_SECOND_ADMIN_SETTING]);
+    const alone = async () => body<{ alone: boolean }>(await call("GET", "team/governance", {}, jordan.cookie)).alone;
+    expect(await alone()).toBe(true); const casey = await member("casey@acme.example", "admin", "Casey Morgan"); expect(await alone()).toBe(false);
+    dir.memberships.find((m) => m.userId === casey.id)!.status = "Suspended"; expect(await alone()).toBe(true); // nobody active could approve
     for (const t of [NEED_SECOND_ADMIN, NEED_SECOND_ADMIN_SETTING]) { expect(t).toContain("(Team & Rules › Invitations)"); expect(t).not.toMatch(/; [A-Z]/); }
   });
 });
