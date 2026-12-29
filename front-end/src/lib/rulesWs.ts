@@ -299,20 +299,26 @@ export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
 
+/** Who manages an engagement: its request list, what it shares and its stages. */
+export const manageAuditBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
+/** The refusal of an item of a request list asked from an auditor: the company provides what the audit asks for. */
+export const AUDIT_ITEM_AUDITOR = "Choose someone in the company: an External Auditor does not provide what the audit asks for.";
 /* ---------- an audit's request list (owner decision of 2026-12-29: a clear notice and a task, no linked evidence request) ---------- */
 /** What the person an item is asked from is told: what to send and to whom. */
 export const auditItemText = (by: string, audit: string, item: string): string => `${by} asked you for audit evidence (${audit.slice(0, 80)}): ${item.slice(0, 120)}. Send it to ${by}, who records it as received.`;
-/** Their task in My Work until the item is received. `by`: who asked (absent on older items); `mine`: they asked it of themselves. */
+/** Their task in My Work until the item is received. `by`: who asked, while they can record it as received (absent on older items); `mine`: they asked it of themselves. */
 export const auditItemTask = (p: { id: string; item: string; by?: string }, audit: { name: string }, mine: boolean): { title: string; detail: string } => ({
   title: mine ? `Collect for the audit: ${p.item}` : `Send to ${p.by ?? "a Company Admin or Process Owner"}: ${p.item}`,
   detail: `${p.id}, ${audit.name}. ${mine ? "Record it as received on the engagement." : "They record it as received."}`,
 });
 /* ---------- BP-014: control owners are told ---------- */
 const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") : `${ids.slice(0, 5).join(", ")} and ${ids.length - 5} more`);
-/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). */
-export const controlsFailedText = (list: readonly { id: string; title: string }[]): string =>
-  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails. Open it to see which test failed.`
-    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** The last sentence for an owner whose role does not open Controls: no page to open, so whom to ask. */
+const askControls = (n: number, what?: string) => ` Your role does not open Controls: ask a Company Admin or Process Owner ${what ?? `to look into ${n === 1 ? "it" : "them"}`}.`;
+/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). `opens`: whether their role opens Controls. */
+export const controlsFailedText = (list: readonly { id: string; title: string }[], opens = true): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails.${opens ? " Open it to see which test failed." : askControls(1)}`
+    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}.${opens ? " Open each one to see which test failed." : askControls(list.length)}`;
 /** What the company admins are told instead when that owner is not an active member (suspended, or gone): the owner cannot read a notice. */
 export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
@@ -326,15 +332,15 @@ export const LAST_CHECK_RULE = "A control that passes and is left with no other 
 export const controlRestoredText = (c: { id: string; title: string }, fell: boolean): string =>
   `Control ${c.id} ${c.title.slice(0, 80)}, which you own, was restored.${fell ? " No check or accepted evidence supports its Pass now, so it moved to Needs evidence." : ""}`;
 /** What an owner is told when a Pass of theirs falls to Needs evidence for that reason (one notice for all that fell together). */
-export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string): string =>
-  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}. Link another check, or add evidence and have someone other than you accept it.`;
+export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string, opens = true): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}.${opens ? " Link another check, or add evidence and have someone other than you accept it." : askControls(list.length)}`;
 /** What the company admins are told instead when that owner is not an active member. */
 export const controlsUnbackedAdminText = (list: readonly { id: string; title: string }[], owner: string, why: string): string =>
   `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${why}. Its` : `${list.length} controls moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}. Their`} owner, ${owner}, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`;
 /** What an owner is told when accepted evidence stopped counting and controls of theirs left Pass (one notice for all that fell together). */
-export const controlsLostText = (list: readonly { id: string; title: string; why: string }[]): string =>
-  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${list[0].why}. Open it to see what it needs.`
-    : `${list.length} controls you own moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}. Open each one to see what it needs.`;
+export const controlsLostText = (list: readonly { id: string; title: string; why: string }[], opens = true): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${list[0].why}.${opens ? " Open it to see what it needs." : askControls(1, "what it needs")}`
+    : `${list.length} controls you own moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}.${opens ? " Open each one to see what it needs." : askControls(list.length, "what each needs")}`;
 export const controlsLostAdminText = (list: readonly { id: string; title: string; why: string }[], owner: string): string =>
   `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${list[0].why}. Its` : `${list.length} controls moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}. Their`} owner, ${owner}, is not an active member now. Open ${list.length === 1 ? "it" : "each one"} to see what it needs.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */

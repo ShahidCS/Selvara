@@ -15,7 +15,8 @@
 import { isIntegrationTest, isoDayOf, TEST_PASS_GRACE_DAYS, testPassLapsed, testPassUntil, testSignoffNobodyText, testSignoffWaitsText } from "@/lib/rulesWs";
 import { stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { managerOf } from "@/lib/managers";
-import { admins, stageOf, tell } from "./reviewJobs";
+import { admins, stageOf, tell as tellAll } from "./reviewJobs";
+import { readsModule } from "./ws/common";
 import type { JobCtx } from "./scheduler";
 import type { WsTx } from "./ws/store";
 import { archivedControls, evidenceStopped, followTests, signersOf, tellLost, type Control, type Lost, type Test } from "./ws/assurance";
@@ -31,6 +32,13 @@ export const LAPSES_PER_RUN = 300;
 export const EVIDENCE_NOTICE = [30, 7] as const;
 const daysTo = (iso: string, now: number) => Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${isoDayOf(now)}T00:00:00Z`)) / DAY);
 const testLink = (id: string) => `/ws/controls/test/${encodeURIComponent(id)}`;
+
+/** `text` and its link for the people who may open `mod` (Controls or Evidence), by their role or a duty; the others get no link, and `noPage`
+ *  in place of the text when it would ask them for a step only that page has. */
+async function tell(t: WsTx, c: JobCtx, mod: "controls" | "evidence", ids: readonly (string | undefined)[], text: string, link: string, noPage = text) {
+  const opens = (id: string | undefined) => { const m = c.members.find((x) => x.id === id); return !!m && readsModule({ role: m.role, duties: [...(c.duties.get(m.id) ?? [])] }, mod); };
+  await tellAll(t, c, ids.filter(opens), text, link); await tellAll(t, c, ids.filter((id) => !opens(id)), noPage);
+}
 
 async function ownersOf(t: WsTx, ids: readonly string[]): Promise<string[]> {
   const out: string[] = [];
@@ -77,18 +85,18 @@ export async function controlTestDue(t: WsTx, c: JobCtx): Promise<number> {
       await t.audit("test.overdue", `${x.id} ${x.name} (${x.cadence}): due ${day}, ${x.pending ? `not signed off since${waitsText(x)}` : "not recorded since"}`, "Control", true);
       if (x.pending) continue;
       const owners = await ownersOf(t, x.controls);
-      await tell(t, c, [...owners, ...escalateTo(c, owners)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Record its result.${x.result === "Pass" && !lapsed ? ` Its Pass stops counting after ${testPassUntil(x)}.` : ""}`, testLink(x.id));
+      await tell(t, c, "controls", [...owners, ...escalateTo(c, owners)], `Test ${x.id} ${x.name.slice(0, 80)} is overdue: it was due ${day} (${x.cadence}). Have someone who does not own the control record its result.${x.result === "Pass" && !lapsed ? ` Its Pass stops counting after ${testPassUntil(x)}.` : ""}`, testLink(x.id));
       continue;
     }
     const stage = stageOf(day, t.now, TEST_DUE.before);
     const when = stage === 0 ? `is due (${day})` : `is due in ${stage} days (${day})`;
     await t.audit("test.due", `${x.id} ${x.name} (${x.cadence}) ${when}${waitsText(x)}`, "Control", true);
     if (x.pending) continue;
-    await tell(t, c, await ownersOf(t, x.controls), `Test ${x.id} ${x.name.slice(0, 80)} ${when}. Have someone other than you record its result.`, testLink(x.id));
+    await tell(t, c, "controls", await ownersOf(t, x.controls), `Test ${x.id} ${x.name.slice(0, 80)} ${when}. Have someone other than you record its result.`, testLink(x.id));
   }
   await signoffReminders(t, c, held, ask);
   for (const [owner, xs] of lapsedOf) {
-    await tell(t, c, [owner], xs.length === 1 && xs[0].pending ? `The Pass on test ${xs[0].id} ${xs[0].name.slice(0, 80)} no longer counts: it was due ${xs[0].nextDue}. A new Pass, recorded on ${passDay(xs[0])}, waits for sign-off by someone other than you.`
+    await tell(t, c, "controls", [owner], xs.length === 1 && xs[0].pending ? `The Pass on test ${xs[0].id} ${xs[0].name.slice(0, 80)} no longer counts: it was due ${xs[0].nextDue}. A new Pass, recorded on ${passDay(xs[0])}, waits for sign-off by someone other than you.`
       : xs.length === 1 ? `The Pass on test ${xs[0].id} ${xs[0].name.slice(0, 80)} no longer counts: it was due ${xs[0].nextDue} and was not recorded within ${TEST_PASS_GRACE_DAYS} days. Have someone other than you record its result.`
       : `The Pass on ${xs.length} of your tests no longer counts: ${xs.slice(0, 5).map((x) => x.id).join(", ")}${xs.length > 5 ? ` and ${xs.length - 5} more` : ""}. They were due more than ${TEST_PASS_GRACE_DAYS} days ago. Have someone other than you record their results.`, xs.length === 1 ? testLink(xs[0].id) : "/ws/controls");
   }
@@ -106,8 +114,8 @@ async function signoffReminders(t: WsTx, c: JobCtx, held: Test[], ask: Set<Test>
   for (const x of (await unstamped(t, held, keyOf)).slice(0, UNIT_MAX)) { await stamp(t, keyOf(x)!); ask.add(x); await t.audit("test.signoff.reminded", `${x.id} ${x.name}${waitsText(x)}`, "Control", true); }
   const byPerson = new Map<string, Test[]>(); const nobody: Test[] = [];
   for (const x of ask) { const who = await signersOf(t, x, c.members); if (!who.length) nobody.push(x); for (const m of who) byPerson.set(m.id, [...(byPerson.get(m.id) ?? []), x]); }
-  for (const [id, xs] of byPerson) await tell(t, c, [id], testSignoffWaitsText(xs.map((x) => ({ id: x.id, name: x.name, by: x.pending!.by, on: passDay(x), ...(x.nextDue && x.nextDue <= isoDayOf(t.now) ? { due: x.nextDue } : {}) }))), xs.length === 1 ? testLink(xs[0].id) : "/ws/work");
-  if (nobody.length) await tell(t, c, admins(c).map((m) => m.id), testSignoffNobodyText(nobody), nobody.length === 1 ? testLink(nobody[0].id) : "/ws/controls");
+  for (const [id, xs] of byPerson) await tellAll(t, c, [id], testSignoffWaitsText(xs.map((x) => ({ id: x.id, name: x.name, by: x.pending!.by, on: passDay(x), ...(x.nextDue && x.nextDue <= isoDayOf(t.now) ? { due: x.nextDue } : {}) }))), xs.length === 1 ? testLink(xs[0].id) : "/ws/work");
+  if (nobody.length) await tellAll(t, c, admins(c).map((m) => m.id), testSignoffNobodyText(nobody), nobody.length === 1 ? testLink(nobody[0].id) : "/ws/controls");
 }
 
 /** The day an item was accepted (`today` when it is not known). */
@@ -132,13 +140,13 @@ export async function evidenceValidity(t: WsTx, c: JobCtx): Promise<number> {
     await stamp(t, key); n++;
     if (left < 0) {
       await t.audit("evidence.expired", `${e.id} v${e.ver} ${e.name}: valid until ${day}; it no longer supports a Pass`, "Control", true);
-      await tell(t, c, who, `Evidence ${e.id} ${e.name.slice(0, 80)} expired (valid until ${day}). Add a new version and have it reviewed.`, "/ws/evidence");
+      await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} expired (valid until ${day}). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you provided, expired (valid until ${day}). Ask a Company Admin or Process Owner whether they need a new version.`);
       await evidenceStopped(t, e, c.members, { why: `expired on ${day}`, action: "test.result.expired", into: fell });
       continue;
     }
     const stage = stageOf(day, t.now, EVIDENCE_NOTICE);
     await t.audit("evidence.validity.due", `${e.id} v${e.ver} ${e.name}: valid until ${day} (${stage} days)`, "Control", true);
-    await tell(t, c, who, `Evidence ${e.id} ${e.name.slice(0, 80)} stops counting after ${day} (in ${stage} days or fewer). Add a new version and have it reviewed.`, "/ws/evidence");
+    await tell(t, c, "evidence", who, `Evidence ${e.id} ${e.name.slice(0, 80)} stops counting after ${day} (in ${stage} days or fewer). Add a new version and have it reviewed.`, "/ws/evidence", `Evidence ${e.id} ${e.name.slice(0, 80)}, which you provided, stops counting after ${day} (in ${stage} days or fewer). Ask a Company Admin or Process Owner whether they need a new version.`);
   }
   await tellLost(t, c.members, fell);
   return n;

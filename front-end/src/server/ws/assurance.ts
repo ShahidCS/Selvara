@@ -24,7 +24,7 @@ import { LIB_CONTROLS, LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { assertNotFrozen, auditorScope, frozenIn, scopeGuard, withoutMemberIds, withoutUnsharedEvidence, type Audit, type AuditorScope } from "./audits";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import type { Where } from "./fields";
-import { approvalsView, approversFor, noApproverText, governanceIn, invalid, memberIn, memberRef, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole, tellAbout, assertApprovers } from "./common";
+import { approvalsView, approversFor, noApproverText, governanceIn, invalid, memberIn, memberRef, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole, tellAbout, assertApprovers } from "./common";
 import { WsConflict, WsRefused, isoUtc, type Actor, type Rec, type RecordAuditEntry, type WsTx } from "./store";
 import type { Evidence } from "./evidence";
 import { createRequest, type EvidenceRequest } from "./evidenceRequests";
@@ -101,14 +101,16 @@ export async function followTests(t: WsTx, ids: string[], ms: readonly Member[],
     }
   }
   // one notice an owner for everything that failed in this sync or result; a control that already failed is not told again
-  for (const [owner, list] of failed) await tellOwner(t, ms, owner, list, controlsFailedText(list), controlsFailedAdminText(list, list[0].owner), synced);
+  for (const [owner, list] of failed) await tellOwner(t, ms, owner, list, (opens) => controlsFailedText(list, opens), controlsFailedAdminText(list, list[0].owner), synced);
   return left;
 }
+/** The page of a control or a test, for somebody whose role opens Controls; nobody gets a link that is refused. */
+export const linkFor = (ms: readonly Member[], id: string | undefined, link: string) => (modAllowed(ms.find((m) => m.id === id)?.role ?? "", "controls") ? link : undefined);
 /** One notice to the owner of these controls. BP-028: a suspended owner reads nothing here, so the admins are told; the one acting too when
  *  there is no other. */
-async function tellOwner(t: WsTx, ms: readonly Member[], owner: string, list: readonly Control[], text: string, adminText: string, synced = false) {
+async function tellOwner(t: WsTx, ms: readonly Member[], owner: string, list: readonly Control[], text: (opens: boolean) => string, adminText: string, synced = false) {
   const link = list.length === 1 ? controlPath(list[0].id) : "/ws/controls";
-  if (ms.some((m) => m.id === owner)) return t.notify(owner, text, link);
+  const o = ms.find((m) => m.id === owner); if (o) return t.notify(owner, text(modAllowed(o.role, "controls")), linkFor(ms, owner, link));
   const admins = ms.filter((m) => m.role === "admin"); const others = admins.filter((m) => synced || m.id !== t.actor.id);
   for (const m of others.length ? others : admins) await t.notify(m.id, adminText, link);
 }
@@ -123,7 +125,7 @@ export async function checksRemoved(t: WsTx, ids: readonly string[], ms: readonl
 async function tellUnbacked(t: WsTx, ms: readonly Member[], fell: readonly Control[], why: string) {
   for (const owner of new Set(fell.map((c) => c.ownerId))) {
     const list = fell.filter((c) => c.ownerId === owner);
-    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, controlsUnbackedText(list, why), controlsUnbackedAdminText(list, list[0].owner, why));
+    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, (opens) => controlsUnbackedText(list, why, opens), controlsUnbackedAdminText(list, list[0].owner, why));
   }
 }
 /** What a webhook says of a failed test: the test, then the controls it covers. */
@@ -162,7 +164,7 @@ export type Lost = Control & { why: string };
 export async function tellLost(t: WsTx, ms: readonly Member[], fell: readonly Lost[]) {
   for (const owner of new Set(fell.map((c) => c.ownerId))) {
     const list = fell.filter((c) => c.ownerId === owner);
-    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, controlsLostText(list), controlsLostAdminText(list, list[0].owner));
+    if (owner && owner !== t.actor.id) await tellOwner(t, ms, owner, list, (opens) => controlsLostText(list, opens), controlsLostAdminText(list, list[0].owner));
   }
 }
 /** The active members who may sign off the Pass waiting on this test (testSignoffBlock), read against the controls' owners as they are now. */
@@ -378,7 +380,7 @@ registerFourEyes(CONTROL_RESTORE, { mod: "controls", apply: async (_d, t, a, by,
   const was = rec.data.archived; delete rec.data.archived; await t.update("control", id, rec.data, rec.version);
   await t.audit("control.restored", `${id} approved by ${by}; requested by ${a.requestedByName}; archived ${was!.at.slice(0, 10)} by ${was!.by}: ${was!.reason}`);
   let fell = false; if ((await testsOf(t, id)).length) await followTests(t, [id], ms); else fell = !!(await backingLost(t, id, "the control was archived"));
-  if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, controlRestoredText(rec.data, fell), controlPath(id));
+  if (rec.data.ownerId !== t.actor.id) await t.notify(rec.data.ownerId, controlRestoredText(rec.data, fell), linkFor(ms, rec.data.ownerId, controlPath(id)));
 } });
 const sampleText = (x: { population?: number; sample?: number; evidenceId?: string }) =>
   `${x.population ? `; sample ${x.sample} of ${x.population}` : ""}${x.evidenceId ? `; evidence ${x.evidenceId}` : ""}`;
@@ -559,8 +561,8 @@ export function assuranceRoutes(h: WsHelpers) {
         if (o.id === me.id) refuse("Segregation of duties: you cannot make yourself the owner of a control. Ask another admin or owner to assign it to you.");
         const from = x.owner; const was = x.ownerId; x.owner = o.name; x.ownerId = o.id;
         await t.update("control", id, x, rec.version); await t.audit("control.owner.changed", `${id}: ${from} → ${o.name}`);
-        await t.notify(o.id, controlOwnerGainedText(me.name, x), controlPath(id)); // BP-014 (the new owner is never the person asking)
-        if (was && was !== me.id && members.some((m) => m.id === was)) await t.notify(was, controlOwnerLostText(me.name, x, o.name), controlPath(id));
+        await t.notify(o.id, controlOwnerGainedText(me.name, x), linkFor(members, o.id, controlPath(id))); // BP-014 (the new owner is never the person asking)
+        if (was && was !== me.id && members.some((m) => m.id === was)) await t.notify(was, controlOwnerLostText(me.name, x, o.name), linkFor(members, was, controlPath(id)));
         return ok();
       }
       return missing("Action");
@@ -579,7 +581,7 @@ export function assuranceRoutes(h: WsHelpers) {
    *  nothing ever named). Not while an engagement holds the control frozen (the caller checks it). */
   const lifecycle = async (d: Deps, c: { actor: Actor }, id: string, action: "archive" | "restore" | "delete", b: Record<string, unknown>) => {
     refuse(manageControlsBlock(c.actor.role)); const me = c.actor; const reason = txt(b.reason, 500);
-    const others = action === "restore" ? await approversFor(d, me, "controls", { kind: CONTROL_RESTORE, approverRoles: ["admin", "owner"] }) : []; // read before the unit of work (connGuard.ts)
+    const others = action === "restore" ? await approversFor(d, me, "controls", { kind: CONTROL_RESTORE, approverRoles: ["admin", "owner"] }) : []; const members = action === "archive" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       const rec = await control(t, id); const x = rec.data;
       const bad = textBlock(reason, 10, action === "archive" ? CONTROL_ARCHIVE_REASON : action === "restore" ? CONTROL_RESTORE_REASON : CONTROL_DELETE_REASON); if (bad) invalid(bad);
@@ -596,7 +598,7 @@ export function assuranceRoutes(h: WsHelpers) {
         const why = archiveControlBlock({ id, archived: !!x.archived, open: await openAbout(t, x) }); if (why) throw new WsRefused(why, 409);
         x.archived = { at: isoUtc(t.now), by: me.name, byId: me.id, reason };
         await t.update("control", id, x, rec.version); await t.audit("control.archived", `${id} ${x.title} (${x.status}, owner ${x.owner}) by ${me.name}: ${reason}; linked when archived: ${controlUseText(use)}`);
-        if (x.ownerId !== me.id) await t.notify(x.ownerId, `${me.name} archived control ${id} ${x.title.slice(0, 80)}, which you own.`, controlPath(id));
+        if (x.ownerId !== me.id) await t.notify(x.ownerId, `${me.name} archived control ${id} ${x.title.slice(0, 80)}, which you own.`, linkFor(members, x.ownerId, controlPath(id)));
         return ok({ use });
       }
       const why = await deleteBlockOf(t, x, use); if (why) throw new WsRefused(why, 409);
@@ -710,14 +712,14 @@ export function assuranceRoutes(h: WsHelpers) {
         if (decision === "return") {
           delete rec.data.pending; await t.update("test", id, rec.data, rec.version);
           await t.audit("test.result.returned", `${id} ${rec.data.name}: Pass by ${p.by} returned by ${c.actor.name}: ${note}`);
-          await t.notify(p.byId, `${c.actor.name} returned your Pass on test ${id}: ${note.slice(0, 200)}`, `/ws/controls/test/${encodeURIComponent(id)}`);
+          await t.notify(p.byId, `${c.actor.name} returned your Pass on test ${id}: ${note.slice(0, 200)}`, linkFor(members, p.byId, `/ws/controls/test/${encodeURIComponent(id)}`));
           return ok(true);
         }
         if (p.evidenceId) await passEvidenceOf(t, rec.data, p.evidenceId, p.byId); // still accepted, linked and unexpired
         if (settingOf<string>(g, "controls.testEvidence") === "required" && !p.evidenceId) refuse(TEST_EVIDENCE_BLOCK);
         await applyResult(t, rec, { result: "Pass", note: p.note, evidenceId: p.evidenceId, population: p.population, sample: p.sample, by: { name: p.by, id: p.byId }, signedOff: { name: c.actor.name, id: c.actor.id, at: isoUtc(t.now) } });
         await t.audit("test.result.signed_off", `${id} ${rec.data.name}: Pass by ${p.by} signed off by ${c.actor.name}: ${note}${sampleText(p)}`);
-        await t.notify(p.byId, testSignedOffText(c.actor.name, id, rec.data.name), `/ws/controls/test/${encodeURIComponent(id)}`);
+        await t.notify(p.byId, testSignedOffText(c.actor.name, id, rec.data.name), linkFor(members, p.byId, `/ws/controls/test/${encodeURIComponent(id)}`));
         await followTests(t, rec.data.controls, members); return ok(true);
       }
       if (action === "frequency") { // phase 4c (review item 2): how often the test is due; the scheduler (job 1) announces it

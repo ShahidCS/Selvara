@@ -264,7 +264,7 @@ describe("an overdue Pass stops counting after 14 days (BP-004)", () => {
   it("the overdue notice says when; the Pass falls on day 15, the control follows, and a new result restores it", async () => {
     const { jordan, casey, ana, test, ev, all } = await monthly("Pass");
     await later(38, all); await runTick(d, ["control-test-due"]); // 7 days late
-    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Record its result. Its Pass stops counting after 2027-03-01.`);
+    expect(told(casey.id).at(-1)).toBe(`Test ${test} Board minutes check is overdue: it was due 2027-02-15 (Monthly). Have someone who does not own the control record its result. Its Pass stops counting after 2027-03-01.`);
     await later(7, all); await runTick(d, ["control-test-due"]); // the 14th day: it still counts
     expect((await testOf(jordan, test)).result).toBe("Pass"); expect((await controlOf(jordan, "GOV-1")).status).toBe("Pass");
     await later(1, all); await runTick(d, ["control-test-due"]);

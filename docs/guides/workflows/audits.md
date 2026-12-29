@@ -283,7 +283,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Engagement completed while access was live | the lead and every assigned auditor | in-app |
 | Auditor access revoked | the lead and every assigned auditor (that it ended, not why) | in-app |
 | Record shared or unshared while access is live | the lead and every assigned auditor | in-app |
-| PBC request added with a member as owner (not the actor) | that member: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received | in-app |
+| PBC request added with a member as owner (not the actor) | that member, never an External Auditor: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received, naming the person who asked while they still manage audits, otherwise a Company Admin or Process Owner | in-app |
 | Information request raised; finding drafted | the engagement's creator only (createdById) | in-app |
 | Information request answered | the auditor who raised it, while their access to the engagement is live | in-app |
 | Finding accepted into an issue, or declined | the drafting auditor, while their access to the engagement is live | in-app |

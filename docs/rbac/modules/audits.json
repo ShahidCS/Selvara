@@ -341,7 +341,7 @@
     },
     {
       "trigger": "PBC request added with a member as owner (not the actor)",
-      "recipients": "that member: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received",
+      "recipients": "that member, never an External Auditor: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received, naming the person who asked while they still manage audits, otherwise a Company Admin or Process Owner",
       "channel": "in-app"
     },
     {
@@ -662,8 +662,8 @@
           "what": "create route"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageAuditBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
           "what": "management = admin or owner"
         }
       ]
@@ -694,8 +694,8 @@
           "what": "every management change refused on a completed engagement"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageAuditBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
           "what": "role check"
         }
       ]

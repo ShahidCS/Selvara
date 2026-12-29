@@ -50,7 +50,7 @@
      review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
      is not in their scope until it is. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, auditItemText, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, AUDIT_ITEM_AUDITOR, auditItemText, manageAuditBlock, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
@@ -141,7 +141,7 @@ export async function flagGovernanceChange(d: Deps, tenantId: string, text: stri
     return n;
   });
 }
-const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
+const manageBlock = manageAuditBlock;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
 /** Tells one external auditor about the engagement, only while their own access to it is live. */
 const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text); };
@@ -530,7 +530,7 @@ export function auditRoutes(h: WsHelpers) {
   });
   const addPbc = manage(async (_d, t, rec, b, _p, members) => {
     const a = rec.data; const item = txt(b.item, 300); if (!item) invalid("Request description is required.");
-    const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null;
+    const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null; if (m?.role === "auditor") invalid(AUDIT_ITEM_AUDITOR);
     const id = `PBC-${await t.next("audit-pbc", 0)}`;
     a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, by: t.actor.name, byId: t.actor.id, status: "Requested" }); await save(t, rec);
     await t.audit("audit.pbc.added", `${a.id}: ${item}`, "Audit");
