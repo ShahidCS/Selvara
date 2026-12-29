@@ -22,9 +22,8 @@ import { COMPANY_DOMAIN_MAX, companyDomainBlock, externalRecipientsOf, heldRecip
 import { API_ON, ROLES } from "@/lib/rbac";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
-import { eligibleApprovers } from "@/services/mfa";
+import { assertDeciders } from "@/services/deciders";
 import { NO_OTHER_ADMIN } from "@/lib/requestPath";
-import { demoSuspended } from "@/lib/teamRoles";
 import { demoPackBlock, demoPackCheck, demoPackDone, demoScheduleHold } from "@/services/exports";
 
 export interface GeneratedReport { fileName: string; type: string; content: string }
@@ -55,9 +54,9 @@ export function externalRecipients(recip: string): string[] { return externalRec
 /** The demonstration re-checks a schedule sent inside the company against the verified domains as they are now (as the server does). */
 const markHeld = () => { const v = verifiedDomains(); for (const p of SCHED_PACKS) { const h = heldRecipientsOf(p, v); if (h.length) p.held = h; else delete p.held; } };
 const upsert = (rec: SchedPack) => { const ex = SCHED_PACKS.find((p) => p.name === rec.name); if (ex) Object.assign(ex, rec); else SCHED_PACKS.unshift(rec); };
+/** Refuses a request no other company admin could decide. */
+const needsAdmin = () => assertDeciders(["admin"], [], NO_OTHER_ADMIN);
 /** Approval id of the pending external-distribution request per pack name. */
-/** Refuses a request no other company admin could decide (the server's rule). */
-const needsAdmin = () => { if (!eligibleApprovers(["admin"]).some((x) => !demoSuspended(x))) throw new SodError(NO_OTHER_ADMIN); };
 const requestIds = new Map<string, string>();
 const pendingFor = (name: string) => { const id = requestIds.get(name); return !!id && getApproval(id)?.status === "Pending"; };
 

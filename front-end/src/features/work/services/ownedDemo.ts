@@ -21,7 +21,9 @@ import { ISSUE_CLOSE_TTL_H, STALE_COPY, ownerPathBlock, riskClosedBlock } from "
 import { riskLog, riskNorm, todayIso } from "@/lib/risk";
 import { aiSignalsOf, demoSignalId } from "@/lib/aiSignals";
 import { recordReviewDemo } from "@/lib/riskReviewDemo";
+import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import { nextId } from "@/services/audits";
+import { assertDeciders } from "@/services/deciders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The audit entries' ending, as on the server (server/ws/owned.ts OWNER_VIA). */
@@ -74,6 +76,7 @@ export function proposeIssueClosureDemo(id: string, noteIn: unknown): { approval
   if (i.status === "Closed") refuse("Already closed.");
   if (pendingOf(i)) refuse("A closure is already awaiting verification.");
   const note = txt(noteIn, 500); if (note.length < 10) refuse("A description of the fix of at least 10 characters is required.");
+  assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
   const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`.slice(0, 200), subject: i.id, payload: { issueId: i.id, note }, needs: 1,
     approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: ISSUE_CLOSE_TTL_H });
   i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note };

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PW, body, error, world, type Who, type World } from "./identityHarness";
 import { REPORT_CATALOGUE } from "@/lib/rulesWs";
 import { NO_COMPLIANCE_LEAD } from "@/lib/duties";
+import { NO_CLOSURE_VERIFIER, NO_PUBLISH_APPROVER, NO_SEND_REVIEWER } from "@/lib/requestPath";
 
 /* Whoever asked is told the decision: the outcome, the reason of a rejection and the page (SOD_MATRIX section 1; docs/guides/workflows); and a
    request that nobody could decide is refused when it is made. Through `handle`, as /api runs it. Synthetic people and companies only. */
@@ -37,6 +38,10 @@ describe("the outcome reaches whoever asked", () => {
     await ask(); ok(await post(taylor, `controls/GOV-1/exceptions/${(await list())[0].id}`, { decision: "reject", reason: WHY }));
     expect(said(casey, /"Exception for/)).toEqual([[expect.stringMatching(/^Taylor Reed rejected "Exception for GOV-1 .*": It does not show/), "/ws/controls/GOV-1"]]);
     expect((await list())[0]).toMatchObject({ decidedBy: "Taylor Reed", decidedReason: WHY });
+    const mo = await x.member("morgan@auditfirm.example", "Morgan Blake", [x.NORTH, "auditor"]); const { id: aud } = body<{ id: string }>(ok(await post(jordan, "audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" })));
+    ok(await post(jordan, `audits/${aud}/shared`, { kind: "controls", id: "GOV-1", on: true })); ok(await post(jordan, `audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }));
+    const sent = body<{ controls: { exceptions: { status: string }[] }[]; approvals: { kind: string }[] }>(ok(await x.call("GET", "ws/data/controls", {}, mo.cookie)));
+    expect(sent.controls).toHaveLength(1); expect(sent.controls[0].exceptions).toHaveLength(1); expect(JSON.stringify(sent)).not.toContain(WHY); expect(JSON.stringify(sent.controls)).not.toContain("Taylor Reed"); // an external auditor
     await ask(); ok(await post(taylor, `controls/GOV-1/exceptions/${(await list())[1].id}`, { decision: "approve", reason: "Compensating control checked" })); expect(said(casey, /approved "Exception for/)).toHaveLength(1);
   });
   it("a policy approved, then published: whoever submitted it and its owner, each once", async () => {
@@ -85,5 +90,17 @@ describe("a request that nobody could decide is refused when it is made", () => 
     const id = await evidence(jordan); for (const w of [casey]) ok(await post(jordan, `members/${w.id}/suspend`, { reason: "Unusual sign-ins are being checked" })); await reauth(jordan);
     for (const r of [await post(jordan, `evidence/${id}/delete-requests`, { reason: "Uploaded to the wrong record by mistake", category: "error" }), await post(jordan, "reports/schedules", { name: REPORT_CATALOGUE[0].name, freq: "Monthly", recip: "board@partner.example", reason: "Board reporting" }),
       await post(jordan, "reports/domains", { domain: "northwind-group.example" })]) { expect(r.status).toBe(400); expect(error(r)).toMatch(/No other company admin can approve this/); }
+  });
+  it("the closure of an issue, a questionnaire to send and what the Trust Center shows without an access request", async () => {
+    const alone = async (on: boolean) => { for (const w of [casey, owen, taylor, ana]) x.dir.memberships.find((m) => m.userId === w.id)!.status = on ? "Active" : "Suspended"; };
+    const issue = body<{ id: string }>(ok(await post(jordan, "issues", { title: "Backups are not tested", sev: "High", owner: "Priya Nair", ownerId: priya.id, due: day(20) }))).id;
+    const q = body<{ qid: string }>(ok(await post(jordan, "questionnaires", { name: "Example customer, CAIQ", total: 1, questions: ["Do you test your backups?"] }))).qid;
+    ok(await post(jordan, `questionnaires/${q}/advance`)); ok(await post(jordan, `questionnaires/${q}/answers/1`, { a: "Every quarter." }));
+    const asks: [Who, string, Record<string, unknown>, string][] = [[jordan, `issues/${issue}/closure`, { note: "The restore test ran and passed" }, NO_CLOSURE_VERIFIER],
+      [jordan, `questionnaires/${q}/send-for-review`, {}, NO_SEND_REVIEWER], [jordan, "trust/public-page", { enabled: true }, NO_PUBLISH_APPROVER], [jordan, "trust/sections", { section: "controls", on: true }, NO_PUBLISH_APPROVER],
+      [jordan, "trust/resources", { name: "Security overview", type: "Policy", access: "Public" }, NO_PUBLISH_APPROVER]];
+    await alone(false); for (const [w, path, b, why] of asks) { const r = await post(w, path, b); expect(error(r), `${path} ${r.status}`).toBe(why); }
+    x.dir.memberships.find((m) => m.userId === jordan.id)!.status = "Suspended"; const own = () => post(priya, `work/owned/issues/${issue}/closure`, { note: "The restore test ran and passed" });
+    expect(error(await own())).toBe(NO_CLOSURE_VERIFIER); await alone(true); ok(await own());
   });
 });

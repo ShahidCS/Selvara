@@ -247,6 +247,9 @@ describe("while an acceptance waits, what it rests on does not change", () => {
       const r = await riskOf(by, id); expect(r.pendingAcceptance).toBeUndefined(); expect(r.status).toBe("Open"); expect(JSON.stringify(r.history)).toContain("Acceptance withdrawn by recorder");
       expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, by.cookie)).status, kind).toBe(400);
     }
+    regulated(); duties(p.priya, "risk_committee"); const id = await approvedRisk(p, 4, 5); expect(body(await accept(p.jordan, id, { board: board() }))).toMatchObject({ pending: true }); // Board evidence: its own words, the same rule
+    for (const other of [p.casey, p.taylor, p.ana]) expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, other.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, p.jordan.cookie)).status).toBe(200); expect((await riskOf(p.jordan, id)).pendingAcceptance).toBeUndefined(); expect(log("risk.board-evidence.withdrawn")).toHaveLength(1);
     expect(log("risk.acceptance.withdrawn")).toHaveLength(3); for (const k of ["risk.acceptance.second", "risk.owner-acceptance", "risk.acceptance.committee"]) expect(log(`approval.${k}.withdrawn`), k).toHaveLength(1);
   });
   it("ticking an action done does not make the person the last editor: the only person who may decide still may", async () => {

@@ -22,7 +22,7 @@ import {
   archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
 } from "@/lib/rulesWs";
 import { RISK_REVIEW_NOTE_MAX, RISK_REVIEW_OWNER_ONLY, riskReviewBlock, riskReviewNoteBlock, riskReviewedLine, acceptanceEndedText, acceptancesEndedText } from "@/lib/riskReview";
-import { requestDecidedText } from "@/lib/requestPath";
+import { RISK_NO_REGISTER_ADMIN, requestDecidedText } from "@/lib/requestPath";
 import type { Deps } from "../types";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { liveEngagements, sharedSnapshotsOf, type Audit } from "./audits";
@@ -488,7 +488,7 @@ function cleanRow(x: Record<string, unknown>, scale: ImportScale | undefined): I
 }
 
 /** An import that changes risks, with nobody but the person importing who could decide it. */
-export const RISK_NO_REGISTER_ADMIN = "This file changes risks, and nobody else in your company can approve that. Ask an admin to invite a second admin in Team & Rules.";
+export { RISK_NO_REGISTER_ADMIN };
 
 export function riskRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);

@@ -20,7 +20,7 @@ import { archivedControlBlock, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVI
 import { demoSuspended } from "@/lib/teamRoles";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
-import { eligibleApprovers } from "@/services/mfa";
+import { assertDeciders } from "@/services/deciders";
 import { tellDemo } from "@/lib/demoTell";
 import { NO_OTHER_ADMIN, evidenceRejectedText } from "@/lib/requestPath";
 import { evidenceStoppedDemo } from "@/services/evidenceBacking";
@@ -161,7 +161,7 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
 export function requestDelete(id: string, reason: string, category = "retention") {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRequestDelete(e)); assertNotFrozen("evidence", id, "deletion request");
-    if (!eligibleApprovers(["admin"]).some((x) => !demoSuspended(x))) throw new SodError(NO_OTHER_ADMIN);
+    assertDeciders(["admin"], [], NO_OTHER_ADMIN);
     const r = reasonText(reason, 15, "A deletion reason");
     const cat = evidenceDeleteReason(category); const rule = deleteRetention(e, cat); guard(rule.block);
     const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r, category: cat }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });

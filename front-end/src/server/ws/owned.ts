@@ -13,7 +13,7 @@ import { ownerPathBlock } from "@/lib/rulesWs";
 import type { Deps } from "../types";
 import { aiDescribeIn, aiTriageIn, type AiSystem } from "./ai";
 import { membersOf, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type Member, type WsHelpers } from "./common";
-import { ISSUE_KINDS, issueNoteIn, proposeClosureIn, withdrawClosureIn, type Issue } from "./issues";
+import { ISSUE_KINDS, closureDeciders, issueNoteIn, proposeClosureIn, withdrawClosureIn, type Issue } from "./issues";
 import { actionDoneIn, actionNoteIn, reviewedIn, sweepRisk, type Risk } from "./risk";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Req } from "../core";
@@ -23,9 +23,9 @@ export const OWNER_VIA = "by the owner from My Work";
 export function ownedRoutes(h: WsHelpers) {
   /** A change from My Work by the record's owner, whose role cannot open `mod` (`where` names it in the refusal). `members`: read before
    *  the unit of work (connGuard.ts). */
-  const owned = (mod: string, where: string, fn: (t: WsTx, r: Req, me: Actor, members: Member[]) => Promise<unknown>, opts: { members?: boolean } = {}) => wsRoute(h, "work", async (d: Deps, r, c) => {
+  const owned = (mod: string, where: string, fn: (t: WsTx, r: Req, me: Actor, members: Member[]) => Promise<unknown>, opts: { members?: boolean; /** who could verify a closure instead */ deciders?: boolean } = {}) => wsRoute(h, "work", async (d: Deps, r, c) => {
     refuse(ownerPathBlock(modAllowed(c.actor.role, mod), where));
-    const members = opts.members ? await membersOf(d, c.actor) : [];
+    const members = opts.members ? await membersOf(d, c.actor) : opts.deciders ? await closureDeciders(d, c.actor) : [];
     return ok((await d.ws.tx(c.actor, d.now(), (t) => fn(t, r, c.actor, members))) ?? true);
   });
   const myIssue = async (t: WsTx, id: unknown, me: Actor): Promise<Rec<Issue>> => {
@@ -47,7 +47,7 @@ export function ownedRoutes(h: WsHelpers) {
   };
 
   const issueNote = owned("issues", "Issues", async (t, r, me) => { await issueNoteIn(t, await myIssue(t, r.path[4], me), r.body.text, OWNER_VIA); });
-  const issueClose = owned("issues", "Issues", async (t, r, me) => ({ approvalId: await proposeClosureIn(t, await myIssue(t, r.path[4], me), r.body.note, { anySeverity: true, via: OWNER_VIA }) }));
+  const issueClose = owned("issues", "Issues", async (t, r, me, deciders) => ({ approvalId: await proposeClosureIn(t, await myIssue(t, r.path[4], me), r.body.note, deciders, { anySeverity: true, via: OWNER_VIA }) }), { deciders: true });
   const issueWithdraw = owned("issues", "Issues", async (t, r, me) => { await withdrawClosureIn(t, await myIssue(t, r.path[4], me), OWNER_VIA); });
   const actionNote = owned("risk", "Risk", async (t, r, me) => { await actionNoteIn(t, await myRisk(t, r.path[4], r.path[5], me), r.path[5], r.body.text, OWNER_VIA); });
   const actionDone = owned("risk", "Risk", async (t, r, me) => { await actionDoneIn(t, await myRisk(t, r.path[4], r.path[5], me), r.path[5], OWNER_VIA); });

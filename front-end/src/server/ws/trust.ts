@@ -43,6 +43,7 @@ import { isNdaDoc, isTrustSection, NDA_DOCS, ndaStart, NOT_GIVEN, privacyHref, p
 import type { Deps } from "../types";
 import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, governanceIn, type Member, type WsHelpers } from "./common";
 import { settingOf, type Tier } from "@/lib/governance";
+import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
 import type { StampFor } from "../watermark";
 const DAY_MS = 86_400_000;
 import type { Company } from "../directory";
@@ -643,7 +644,7 @@ export function trustRoutes(h: WsHelpers) {
     return dom;
   });
   /** The anonymous public page: turning it on is a request a second admin or owner approves; turning it off is immediate. */
-  const publicPage = admin(async (_d, t, b, _p, me, co) => {
+  const publicPage = admin(async (_d, t, b, _p, me, co, approvers) => {
     const rec = await settings(t); const s = rec.data;
     if (b.enabled !== true) {
       if (!s.publicPage?.on) invalid("The public page is already off.");
@@ -654,18 +655,20 @@ export function trustRoutes(h: WsHelpers) {
     if (s.publicPage?.on) invalid("The public page is already on.");
     if ((await pendingOf(t, ["trust.public-page"])).length) invalid("Turning the public page on is already awaiting approval.");
     if (!co) invalid("Company not found.");
+    assertApprovers(me, approvers, { kind: "trust.public-page", forbid: [], needs: 1, none: NO_PUBLISH_APPROVER });
     await t.request({ kind: "trust.public-page", title: `Turn on the public Trust Center page (/trust/${co!.ref})`, subject: "public-page", payload: { name: co!.name, ref: co!.ref }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
     await t.audit("trust.public_page.requested", `/trust/${co!.ref}`, "Policy");
     return { on: false, pending: true };
-  }, { company: true });
+  }, { company: true, asks: "trust.public-page" });
   /** What visitors can see: hiding any section, or showing one, is immediate, except showing the live control status, which a second admin
    *  or owner approves (four-eyes `trust.section-controls`, the requester can never approve it). Every change is audited and in the history. */
-  const sections = admin(async (_d, t, b, _p, me) => {
+  const sections = admin(async (_d, t, b, _p, me, _co, approvers) => {
     const k: TrustSection = isTrustSection(b.section) ? b.section : invalid("Choose a section of the page.");
     const on = b.on === true; const rec = await settings(t); const cur = sectionsOf(rec.data.sections); const label = sectionLabel(k);
     if (k === "controls" && on && (await pendingOf(t, ["trust.section-controls"])).length) invalid("Showing the live control status is already awaiting approval.");
     if (cur[k] === on) invalid(`${label} is already ${on ? "shown" : "hidden"}.`);
     if (k === "controls" && on) {
+      assertApprovers(me, approvers, { kind: "trust.section-controls", forbid: [], needs: 1, none: NO_PUBLISH_APPROVER });
       await t.request({ kind: "trust.section-controls", title: "Show the live control status on the Trust Center", subject: "section-controls", payload: { section: "controls" }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
       await t.audit("trust.section.requested", `${label} → shown`, "Policy");
       await history(t, `Asked to show ${label.toLowerCase()} to visitors (needs a second admin or owner)`);
@@ -675,24 +678,25 @@ export function trustRoutes(h: WsHelpers) {
     await t.audit("trust.section.changed", `${label} → ${on ? "shown" : "hidden"}`, "Policy");
     await history(t, `${label} ${on ? "shown to" : "hidden from"} visitors`);
     return { section: k, on, pending: false };
-  });
+  }, { asks: "trust.section-controls" });
   const chatbot = admin(async (_d, t, b) => {
     const on = b.enabled === true; const rec = await settings(t); rec.data.chatbot = on; await t.update("trust-settings", rec.id, rec.data, rec.version);
     await t.audit(on ? "trust.chatbot.enabled" : "trust.chatbot.disabled", "Trust Center chatbot", "Policy");
     return on;
   });
-  const publish = admin(async (_d, t, b, _p, me) => {
+  const publish = admin(async (_d, t, b, _p, me, _co, approvers) => {
     const name = txt(b.name, 160); if (!name) invalid("Resource name is required."); { const bad = recordTitleBlock("Document name", name); if (bad) invalid(bad); }
     if ((await t.list<Resource>("trust-resource")).some((x) => x.data.name.toLowerCase() === name.toLowerCase())) invalid("A document with this name is already listed.");
     const id = `TRS-${await t.next("trust-resource", 0)}`; const wantsPublic = b.access === "Public";
+    if (wantsPublic) assertApprovers(me, approvers, { kind: "trust.publish", forbid: [], needs: 1, none: NO_PUBLISH_APPROVER });
     await t.insert("trust-resource", id, { id, name, access: "On request, NDA", status: "Active", editedBy: me.name, editedById: me.id, at: isoDayOf(t.now) } satisfies Resource);
     if (wantsPublic) {
       await t.request({ kind: "trust.publish", title: `Publish "${name.slice(0, 100)}" publicly`, subject: id, payload: { resourceId: id, mode: "new" }, needs: 1, approverRoles: ["admin", "owner"], forbid: [me.id], ttlMs: 24 * 3600_000 });
       await t.audit("trust.resource.publish_requested", `${name} (public)`, "Policy", false, { record: { kind: "trust-resource", id } });
     } else { await t.audit("trust.resource.published", name, "Policy"); await history(t, `${name} published on request, NDA`); }
     return { name, pending: wantsPublic, id };
-  });
-  const visibility = admin(async (_d, t, _b, p, me) => {
+  }, { asks: "trust.publish" });
+  const visibility = admin(async (_d, t, _b, p, me, _co, approvers) => {
     const rec = (await t.get<Resource>("trust-resource", str(p[3], 20))) ?? missing("Resource"); const x = rec.data;
     if (x.access === "Public") {
       x.access = "On request, NDA"; x.editedBy = me.name; x.editedById = me.id; await t.update("trust-resource", rec.id, x, rec.version);
@@ -700,11 +704,12 @@ export function trustRoutes(h: WsHelpers) {
       return { name: x.name, access: x.access, pending: false };
     }
     if ((await pendingOf(t, TRUST_KINDS)).some((a) => a.payload.resourceId === x.id)) invalid("Publishing is already awaiting approval.");
+    assertApprovers(me, approvers, { kind: "trust.publish", forbid: [x.editedById], needs: 1, none: NO_PUBLISH_APPROVER });
     await t.request({ kind: "trust.publish", title: `Make "${x.name.slice(0, 100)}" public`, subject: x.id, payload: { resourceId: x.id, mode: "toggle" }, needs: 1, approverRoles: ["admin", "owner"],
       forbid: [x.editedById], ttlMs: 24 * 3600_000 });
     await t.audit("trust.visibility.publish_requested", x.name, "Policy", false, { record: { kind: "trust-resource", id: x.id } });
     return { name: x.name, access: x.access, pending: true };
-  });
+  }, { asks: "trust.publish" });
   /** Phase 3b: marks a document highly sensitive (a pen-test report) or not. On the Regulated tier a highly sensitive document under NDA is
    *  view-only for people outside the company (stamped, never downloaded). One admin or owner, audited. */
   const sensitivity = admin(async (_d, t, b, p, me) => {

@@ -8,7 +8,9 @@ import { approve as engineApprove, reject as engineReject } from "@/lib/approver
 import { decisionWhy } from "@/lib/decisionWhy";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
 import { closureSignedOff, issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
+import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import { viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { wsPost } from "@/services/ws";
 import { followFindingDemo, nextId } from "@/services/audits";
 
@@ -134,7 +136,7 @@ export function proposeClosure(id: string, note: string) {
   return viaApi(() => {
     const i = need(id); guard(whyCannotProposeClose(i));
     if (!isHighSev(i.sev)) throw new SodError("Only High/Critical issues need verification; move the status directly.");
-    const n = reasonText(note, 10, "A description of the fix");
+    const n = reasonText(note, 10, "A description of the fix"); assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
     const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`, subject: i.id, payload: { issueId: i.id, note: n }, needs: 1, approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: 24 * 14 });
     i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note: n };
     wsLog("issue.closure.proposed", `${i.id} (${i.sev}) ${a.id} by ${a.requestedBy}`, "Control");

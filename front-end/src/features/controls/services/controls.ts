@@ -9,7 +9,9 @@ import { getApproval, pendingFor, requestApproval, sweepExpired, withdraw as eng
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
 import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
+import { NO_EXCEPTION_DECIDER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { exportDocument } from "@/services/exports";
 import { controlListFile, matrixFile, workpaperFile } from "@/lib/reportDocs";
 import { wsPost } from "@/services/ws";
@@ -124,7 +126,7 @@ export function requestException(id: string, input: { reason: string; expires: s
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expires) || Number.isNaN(parseIso(input.expires).getTime())) throw new SodError("Enter a valid expiry date.");
     if (input.expires <= today()) throw new SodError("The expiry must be in the future.");
     if (parseIso(input.expires).getTime() > Date.now() + 366 * 86400_000) throw new SodError("An exception can last at most 12 months.");
-    const me = getActor();
+    const me = getActor(); assertDeciders(["admin", "owner"], [c.owner], NO_EXCEPTION_DECIDER);
     const a = requestApproval({ kind: "control.exception", title: `Exception for ${c.id} ${c.title}`, subject: c.id, payload: { controlId: c.id, expires: input.expires }, needs: 1, approverRoles: ["admin", "owner"], forbid: [c.owner], ttlHours: 24 * 14 });
     (c.exceptions ||= []).push({ id: a.id, requestedBy: me.name, at: today(), reason, compensating: comp, expires: input.expires, approvalId: a.id } as ControlException);
     wsLog("control.exception.requested", `${c.id} ${a.id} until ${input.expires} by ${me.name}`, "Control");

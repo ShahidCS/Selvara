@@ -13,7 +13,9 @@ import { nowStamp } from "@/lib/format";
 import { clampText, isEmail } from "@/lib/security";
 import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
 import { isNdaDoc, NDA_DOCS, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
+import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { isPublicAnswer } from "@/lib/answerLibrary";
 import { notifyDemo } from "@/lib/demoNotices";
 import { API_ON } from "@/lib/rbac";
@@ -77,6 +79,7 @@ export function setSection(section: TrustSection, on: boolean) {
     if (section === "controls" && on && sectionsPendingDemo()) throw new SodError("Showing the live control status is already awaiting approval.");
     if (TRUST.sections[section] === on) throw new SodError(`${label} is already ${on ? "shown" : "hidden"}.`);
     if (section === "controls" && on) {
+      assertDeciders(APPROVERS, [], NO_PUBLISH_APPROVER);
       requestApproval({ kind: "trust.section-controls", title: "Show the live control status on the Trust Center", subject: "section-controls", payload: { section: "controls" }, needs: 1, approverRoles: APPROVERS, forbid: [getActor().name] });
       TRUST.modeHist.unshift({ at: today(), who: getActor().name, change: `Asked to show ${label.toLowerCase()} to visitors (needs a second admin or owner)` });
       return { section, on: false, pending: true };
@@ -186,6 +189,7 @@ export function toggleVisibility(i: number) {
     const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
     if (t.access === "Public") { t.access = "On request, NDA"; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
     if (stillPending(t.publishPending)) throw new SodError("Publishing is already awaiting approval.");
+    assertDeciders(APPROVERS, [t.editedBy], NO_PUBLISH_APPROVER);
     const ap = requestApproval({ kind: "trust.publish", title: `Make "${clampText(t.name, 100)}" public`, subject: t.name, payload: { name: t.name, mode: "toggle" }, needs: 1, approverRoles: APPROVERS, forbid: [t.editedBy].filter(Boolean) });
     t.publishPending = ap.id; return { name: t.name, access: t.access, pending: true };
   }, () => wsPost<{ name: string; access: string; pending: boolean }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/visibility`, {}));
@@ -198,6 +202,7 @@ export function publishResource(name: string, access: string) {
     gate("publishing a Trust Center resource");
     if (access === "Public") {
       if (approvalsPendingFor(name)) throw new SodError("Publishing is already awaiting approval.");
+      assertDeciders(APPROVERS, [], NO_PUBLISH_APPROVER);
       requestApproval({ kind: "trust.publish", title: `Publish "${clampText(name, 100)}" publicly`, subject: name, payload: { name, mode: "new" }, needs: 1, approverRoles: APPROVERS });
       return { name, pending: true };
     }

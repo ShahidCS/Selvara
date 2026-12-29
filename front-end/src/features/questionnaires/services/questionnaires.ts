@@ -21,7 +21,9 @@ import { tellDemo } from "@/lib/demoTell";
 import { questionnaireGivenText } from "@/lib/workItems";
 import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVisibilityBlock, assigneesStale } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
+import { NO_SEND_REVIEWER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { readAgain } from "@/services/readAgain";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON, ROLES } from "@/lib/rbac";
@@ -337,6 +339,7 @@ export function requestSend(i: number) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is already awaiting review.");
     const why = sendBlock(q); if (why) throw new SodError(why); // item 10: no override for any role
+    assertDeciders(["admin", "owner"], qContributors(q), NO_SEND_REVIEWER);
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me]));
     // GAP-051: the request carries the content the reviewer reads; the approval sends that content or nothing
     const ap = requestApproval({ kind: "q.send", title: `Send questionnaire "${clampText(q.name, 100)}" externally (${q.prog})`, subject: q.name, payload: { qid: qid(q), content: answersContent(answersOf(q) ?? []) }, needs: 1, approverRoles: ["admin", "owner"], forbid: qContributors(q) });
