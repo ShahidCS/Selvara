@@ -69,7 +69,8 @@ jurisdiction and per contract.
    - the profile is anonymised: the name becomes "Former member" plus a stable pseudonym, the email is removed;
    - workspace records keep their history but show the pseudonym in place of the name;
    - audit entries keep the pseudonymous id; the person's name, email address and client address in them are removed without breaking the chain (section 5);
-   - the action is itself audited (`privacy.erasure.completed`) without the erased values.
+   - the action is itself audited (`privacy.erasure.completed`) without the erased values; the reasons for asking for, deciding or
+     cancelling it are refused when they hold the person's name or address, because the log keeps them.
 5. **Re-joining.** After erasure the email address may join again as a new person; nothing of the erased account returns.
 
 ## 4. End of contract

@@ -178,7 +178,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | billing.account.created / billing.account.updated | account set up or changed | company code, plan, cycle, currency, tax country, method, reason, ticket; platform and company log |
 | invoice.issued / invoices.issued | invoices issued | invoice id, company, total, period, rate, tax; summary with skipped accounts |
 | invoice.&lt;kind&gt;.applied (credit, refund, markpaid, writeoff, void) | a finance action is applied | invoice, amount, reason, ticket, approval id, by (single super admin or requester and approver) |
-| approval.billing.&lt;kind&gt;.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.* | four-eyes steps | actor, title, reason |
+| approval.billing.&lt;kind&gt;.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.* | four-eyes steps | actor, title (the amount asked for), the ticket and the reason it was asked with, and the reason of each decision |
 | pricing.updated | a price-list request is approved | version, plans and prices, add-on prices, reason, ticket, requester and approver |
 | billing.addon.enabled / billing.addon.disabled | an elevated super admin turns a paid add-on (custom vendor questions) on or off for a company | the company's reference, the add-on, its monthly price (on), reason, ticket; in the platform's log and the company's own |
 | invoice.payment_link.created; invoice.payment.received / invoice.payment.review; billing.plan_change.accepted / declined; email.sent | payment link, provider payment, plan decision, emails | invoice, amount, mode, reason; masked address for email |

@@ -109,7 +109,7 @@
     {
       "event": "approval.rates.release.* / approval.rates.override.*",
       "when": "four-eyes steps",
-      "fields": "actor, title, reason"
+      "fields": "actor, title, the ticket and the reason it was asked with, and the reason of each decision"
     }
   ],
   "edgeCases": [

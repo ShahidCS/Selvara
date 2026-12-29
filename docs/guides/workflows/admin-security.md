@@ -177,7 +177,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | auth.ip.blocked / auth.ip.unblocked | block by Sign-in protection; lift by a super admin | address &lt;IP&gt;, level, reason, the live elevation's ticket (unblock) |
-| approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
+| approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, the reasons (which never name the person or their address), requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
 | approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids) | purge settings and runs | ticket, reason, requester and approver; per-company counts and ids |
 | platform.audit.chain.checked / .broken / .cleared; approval.platform-audit-chain-clear.* | the daily check finishes a full pass or finds a break; its repair is asked for, decided and recorded | chain, entry, reason, ticket, requester and approver |
 | privacy.erasure.reminded | the super admins were reminded of an erasure that can be completed | actor System, pseudonym, masked address, date it was due, ticket |

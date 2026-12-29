@@ -189,7 +189,7 @@
     {
       "event": "approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed",
       "when": "erasure steps",
-      "fields": "pseudonym, masked email, ticket, requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only"
+      "fields": "pseudonym, masked email, ticket, the reasons (which never name the person or their address), requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only"
     },
     {
       "event": "approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids)",

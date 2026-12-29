@@ -47,7 +47,7 @@ export function holdsPhone(text: string): boolean {
 export const NO_PHONE = "Do not write a phone number here. Say only which record has it. A reference made only of digits needs its prefix, such as PO-4500012345.";
 export const NO_CONTACT_NAME = "Leave the contact's name out here: this text is kept in the log, and the request already names them.";
 /** Whether a text has the contact's name in full, also family name first. */
-const namesThem = (text: string, name: string) => { const w = (x: string) => ` ${(x.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? []).join(" ")} `; const n = w(name).trim(); if (!n) return false; const p = n.split(" "); return [n, [p.at(-1), ...p.slice(0, -1)].join(" ")].some((x) => w(text).includes(` ${x} `)); };
+export const namesThem = (text: string, name: string) => { const w = (x: string) => ` ${(x.toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? []).join(" ")} `; const n = w(name).trim(); if (!n) return false; const p = n.split(" "); return [n, [p.at(-1), ...p.slice(0, -1)].join(" ")].some((x) => w(text).includes(` ${x} `)); };
 /** Why the reason for a decision cannot be kept, or null: it goes to the logs and to whoever asked, which name neither the contact nor their number. */
 export function decisionReasonBlock(p: Record<string, unknown>, why: string): string | null {
   const c = keptConfirmation(p); return !c ? null : namesThem(why, c.name) ? NO_CONTACT_NAME : holdsPhone(why) ? NO_PHONE : null;

@@ -16,6 +16,7 @@
 import { scalarText } from "@/server/text";
 import { mailConfigured, sendMail } from "./mail";
 import { reasonBlock } from "@/lib/rules";
+import { requestedText } from "@/lib/requestReason";
 import { applyFinance, contactSince, appliedRate, billingStop, BILLING_STOPPED, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
   type Account, type Entry, type FinanceKind, type Invoice, type PriceList, type Rate } from "./billing";
 import type { Ctx, Req, Res } from "./core";
@@ -25,7 +26,7 @@ import type { PActor, PTx, PlatStore } from "./platstore";
 import type { AuditRow, Deps } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
 import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, runSummary, switchOff, type PurgeReport } from "./purge";
-import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
+import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureReasonBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
 import { requestDecision, tellPlanAnswer } from "./platformNotices";
@@ -243,7 +244,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const request = async (d: Deps, r: Req, c: Ctx, kind: string, subject: string, title: string, payload: Record<string, unknown>, forbid: string[] = []) => {
     const none = await second(d, c); if (none) return err(409, none);
     if (await d.plat.pendingApproval(c.p.id, kind, subject, d.now())) return err(409, "A request for this item is already waiting for approval.");
-    const id = await requestDecision(d, c.p, { kind, title, subject, payload, ttlMs: 24 * HOUR, forbid }, d.now(), h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, title));
+    const id = await requestDecision(d, c.p, { kind, title, subject, payload, ttlMs: 24 * HOUR, forbid }, d.now(), h.entry(d, r, c.p, c.a, `approval.${kind}.requested`, requestedText(title, payload)));
     return { status: 202, body: { pending: true, id } } as Res;
   };
   /** A platform store unit of work that may need a second super admin decides inside and returns `ask`; the request (the platform's own
@@ -377,10 +378,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       const bad = financeBlock(kind, inv, amount); if (bad) return err(409, bad);
       // the threshold counts what one person already applied alone on this invoice, so an amount cannot be split to avoid a second approver
       const alone = (await t.list<Entry>("billing-entry", inv.tenantId)).map((x) => x.data).filter((e) => e.invoiceId === inv.id && !e.approvalId && e.by !== "Payment provider" && ["credit", "refund", "markpaid", "void"].includes(e.type)).reduce((n, e) => n + e.amount, 0);
-      const usd = usdCents((kind === "void" ? inv.total : amount) + alone, inv.rate.perUsd);
+      const sum = kind === "void" ? inv.total : amount; const usd = usdCents(sum + alone, inv.rate.perUsd);
       const dual = kind === "writeoff" || kind === "void" || usd === null || usd > FINANCE_DUAL_USD_CENTS || (inv.currency !== "USD" && !(await appliedRate(t, inv.currency)));
       if (dual) {
-        const title = `${FINANCE_TITLE[kind]} ${money(kind === "void" ? inv.total : amount, inv.currency)} on ${inv.id} (${inv.ref})${usd !== null ? `, about ${money(usd, "USD")}` : ""}`;
+        const asked = inv.currency === "USD" ? null : usdCents(sum, inv.rate.perUsd); // the title names the amount asked for; the threshold counts both
+        const title = `${FINANCE_TITLE[kind]} ${money(sum, inv.currency)} on ${inv.id} (${inv.ref})${asked !== null ? `, about ${money(asked, "USD")}` : ""}${alone > 0 ? `, with ${money(alone, inv.currency)} already applied without a second person` : ""}`;
         return asking(`billing.${kind}`, inv.id, title, { invoiceId: inv.id, amount, reason: m.reason, ticket: m.ticket }); // asked once this commits
       }
       const provider = kind === "refund" ? await providerRefund(d, t, inv, amount, `refund-${inv.id}-${inv.refunded}-${amount}`) : undefined;
@@ -606,6 +608,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const who = await requestErasure(d, s(r.body.email, 254)); if ("error" in who) return err(409, who.error);
     if (who.userId === c.p.id) return err(403, "Segregation of duties: you cannot ask to erase your own account.");
+    const named = await erasureReasonBlock(d, who.userId, m.reason); if (named) return err(400, named);
     const scheduled = (await erasureRecs(d, r, c)).some((x) => x.userId === who.userId && x.status === "Scheduled");
     if (scheduled) return err(409, "An erasure is already scheduled for this account.");
     return request(d, r, c, ERASE_KIND, who.userId, `Erase account ${who.masked}; ticket ${m.ticket}`, { userId: who.userId, email: who.masked, reason: m.reason, ticket: m.ticket }, [who.userId]);
@@ -613,6 +616,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   const erasureCancel = elevated(async (d, r, c) => {
     const id = s(r.path[2], 40);
     if (s(r.body.reason).length < MIN_REASON) return err(400, `Give a reason of at least ${MIN_REASON} characters.`);
+    const named = await erasureReasonBlock(d, id, s(r.body.reason)); if (named) return err(400, named);
     await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => cancelErasure(d, t, id, c.p.person, s(r.body.reason)));
     return ok();
   });

@@ -17,6 +17,7 @@ import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check, TICKET } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
+import { ERASE_KIND, erasureReasonBlock } from "./erasure";
 import { heldLabels } from "@/lib/retention";
 import { decisionReasonBlock } from "@/lib/soleAdmin";
 import { logSecurityEvent } from "./errors";
@@ -248,7 +249,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return ok(rows.map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
-      return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, asked: requestReason(x.payload),
+      return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, ...(x.rejectedBy ? { rejectedBy: x.rejectedBy } : {}), asked: requestReason(x.payload),
         votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === c.p.id, ...(x.kind === CLOSE_KIND && status === "Pending" ? { holds: heldLabels(held?.get(String(x.payload.companyId)) ?? []) } : {}), named: x.payload.namedName ?? null, payload: summary(x.payload),
         ...(gov.has(x.id) ? { governance: gov.get(x.id) } : {}), ...(RESET_REVIEW_KINDS.includes(x.kind) ? { review: resetReview(x.payload) } : {}), // what the approver reads first; platform staff only
         block: rule ?? (status === "Pending" && x.payload.named && x.payload.named !== c.p.id ? `Only the named approver (${String(x.payload.namedName)}) can decide this request.` : null) ?? (status === "Pending" && !live ? ELEVATE_FIRST : null) };
@@ -263,7 +264,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
     const row = await d.plat.approval(c.p.id, id); // paging phase 1c: by its id, never searched in the newest 200
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
-    const kept = row ? decisionReasonBlock(row.payload, why) : null; if (kept) return err(400, kept); // the contact who confirmed a reset is in no log and no notice
+    const kept = row ? decisionReasonBlock(row.payload, why) ?? (row.kind === ERASE_KIND ? await erasureReasonBlock(d, String(row.payload.userId), why) : null) : null; if (kept) return err(400, kept); // the contact who confirmed a reset is in no log and no notice
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
     let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed

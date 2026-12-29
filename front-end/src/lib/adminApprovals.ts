@@ -1,9 +1,11 @@
 /* Glue between the generic approvals engine (approvals.ts) and the platform-admin modules (Billing, Rates).
  * Dual control for admin finance / rate overrides: initiator and approver are different, BOTH are elevated super admins
  * (docs/security/SOD_MATRIX.md sections 2 and 3). Added file: the engine itself is not modified. UI-side demo; the real API enforces the same rules. */
+import { adminLog } from "./adminAudit";
 import { getApproval, requestApproval, sweepExpired, whyCannotApprove, withdraw, approvals, type Approval } from "./approvals";
 import { approve, reject } from "./approverReason";
 import { ELEVATE_TEXT, assertElevated, elevationLive } from "./elevation";
+import { requestedText } from "./requestReason";
 import { clampText } from "./security";
 import { SodError, assertRole, getActor, isSamePerson } from "./sod";
 
@@ -19,7 +21,10 @@ export function createAdminApproval(o: { kind: string; title: string; subject: s
   assertRole("starting a change that needs a second approver", "super"); assertElevated();
   sweepExpired();
   if (approvals.get().list.some((a) => a.domain === "admin" && a.status === "Pending" && a.kind === o.kind && a.subject === o.subject)) throw new SodError("A request for this item is already waiting for approval.");
-  return requestApproval({ kind: o.kind, title: o.title, subject: o.subject, payload: o.payload, approverRoles: ["super"], forbid: [getActor().name], needs: 1, ticket: o.ticket, domain: "admin" });
+  const a = requestApproval({ kind: o.kind, title: o.title, subject: o.subject, payload: o.payload, approverRoles: ["super"], forbid: [getActor().name], needs: 1, ticket: o.ticket, domain: "admin" });
+  // the engine's entry has the title only: why it was asked goes after it, as a decision's reason does (approverReason.ts)
+  adminLog(`approval.${o.kind}.requested.reason`, requestedText(`${a.title} (${a.id})`, { ...o.payload, ticket: o.ticket }), { categories: ["Approval"], basis: "Legitimate interest" });
+  return a;
 }
 /** Reason a button must be disabled for the current person (null = may act): engine reasons first, then the elevation gate. */
 export function approvalBlockReason(a: Approval): string | null {

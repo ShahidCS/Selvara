@@ -195,7 +195,7 @@
     {
       "event": "approval.billing.<kind>.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.*",
       "when": "four-eyes steps",
-      "fields": "actor, title, reason"
+      "fields": "actor, title (the amount asked for), the ticket and the reason it was asked with, and the reason of each decision"
     },
     {
       "event": "pricing.updated",
