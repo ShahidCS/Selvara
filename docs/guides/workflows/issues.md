@@ -133,7 +133,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Issue created or reassigned to someone other than the actor | the owner | in-app |
 | Closure rejected | the proposer | in-app |
 | Closure verified | the proposer (when not the verifier) | in-app |
-| Closure proposed | eligible verifiers see it in My Work; no notice | none |
+| Closure proposed | eligible verifiers see it in My Work; no notice is sent | none |
+| A proposed closure runs out before it is verified | the proposer, once | in-app |
 
 ## 9. Audit log events
 

@@ -154,6 +154,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Verify or reject Board evidence * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. The risk's scores do not change while it waits. On the Regulated plan only a Risk Committee member. · Control, Policy & Risk Owner: As Company Admin. · Member: Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29). |
 | Withdraw an acceptance that waits (Board evidence, second approval, concurrence) * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the person who recorded it. · Control, Policy & Risk Owner: Only the person who recorded it. · Risk Analyst: As Owner. |
 | Close risk * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Open risk only (an accepted or Expired risk must be reopened first), not while Submitted, no open treatment actions; not the last editor; not the risk owner when the risk has treatment actions. Closed is final. · Control, Policy & Risk Owner: As Company Admin. |
+| Record a review that changes nothing * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Only the risk's owner, with a note of 10 to 500 characters: the review day moves; scores, review status, approval and last editor stay. Not on a closed or expired risk, nor while an acceptance waits. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. · Member: The same rule, from My Work, for a risk they own. · Billing admin: The same rule, from My Work, for a risk they own. |
 | Reopen accepted risk * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Accepted or Expired risks only; optional reason; the acceptance is kept as invalidated (an expired one with "expired on &lt;date&gt;; reopened ..."), a pending Board acceptance on an Expired risk is withdrawn, treatment becomes Mitigate and the person becomes last editor. A Closed risk cannot be reopened. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Approve or reject a staged import * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the importer; reason of 10+ characters; within 72 hours. Approving applies the staged rows once, with the importer as last editor. |
 | See a staged import's changes * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An admin who could decide the request now (not its importer, pending, within 72 hours), or its importer. Row by row: each changed field's current and imported value, the unchanged count, changed since staging; every value of a new risk; people by name. Not audited (like the other approval details); the decision is. · Control, Policy & Risk Owner: Only the importer, while pending. · Risk Analyst: Only the importer, while pending. |
@@ -193,10 +194,15 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Risk created or imported via AI signal with an owner other than the actor | the new owner | in-app |
 | Treatment action given to someone else | the action owner | in-app |
-| Changes requested | the submitter | in-app |
+| Changes requested | the submitter and the risk owner | in-app |
 | Board evidence rejected | the recorder | in-app |
 | Acceptance expired (recorded once) | the risk owner (and a My Work item) | in-app |
-| Risk submitted, Board evidence recorded, import staged | eligible deciders see it in My Work; no notice is sent | none |
+| Risk submitted, import staged | eligible deciders see it in My Work; no notice is sent | none |
+| An acceptance is recorded that waits for a decision | the people who may decide it | in-app |
+| An acceptance, a review or an import is decided | the person who asked, with the reason of a rejection; for a review the risk owner too | in-app |
+| A request runs out before it is decided | the person who asked, once | in-app |
+| An acceptance in force is withdrawn (a score change, a reopening, an import) or a waiting one is cancelled | the risk owner and the person who recorded it, never the person who acted; one notice for all the risks of one import | in-app |
+| A risk's periodic review is due | the risk owner (and a My Work item until the review is recorded) | in-app |
 
 ## 9. Audit log events
 
@@ -215,6 +221,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | risk.register.snapshot / snapshot.downloaded / exported, risk.party.added / linked / unlinked | snapshots, export (full CSV only), parties | actor, time, count, SHA-256, party |
 | risk.action.noted, risk.action.done (owner path) | the action's owner adds a progress note or marks it done from My Work (Low batch 4b) | actor, time, risk id, action text, the note; ending "; by the owner from My Work" |
 | risk.edited | title, description, category or treatment edited on the risk page (BP-024) | actor, time, risk id, the fields that changed with the values before and after, IP &lt;IP&gt; |
+| risk.reviewed | the owner records a review that changes nothing | actor, time, risk id, note; "by the owner from My Work" when recorded there |
 
 ## 10. Edge cases
 
@@ -272,6 +279,10 @@ Company Admin, Owner and Risk Analyst. CSV or XLSX parsed in the browser (5 MB, 
 **What does the approver of a staged import see?**
 
 Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, the score scale of the file and how many scores were converted (each noted on its row), and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged.
+
+**How does a periodic review end when nothing changed?**
+
+The risk's owner records it (Record review, in the register or from My Work) with a note of what they checked. The next review is counted from that day by the company's review period for the risk's rating. The scores, the approval and the last editor stay. A change of the scores saved by anyone who may save them counts as a review too.
 
 ## In the demonstration build
 

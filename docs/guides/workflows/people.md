@@ -152,9 +152,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Password recovery requested | the named approver | in-app |
 | Password recovery approved | the member | in-app and email (the link goes only by email) |
 | Delegation created | the delegate | in-app |
-| Offboarding requested or decided | none (the request appears in the module's approvals list) | none |
+| An offboarding, MFA reset or password recovery is decided, or runs out | the person who asked for it, once (new requests appear in the approvals list and in My Work) | in-app |
 | A contractor's end date is 14 days away, or today (daily job 25) | the sponsor; the company admins, with the reason, while the sponsor is not an active member | in-app |
 | A contractor is still active after the end date (daily job 25) | the sponsor and the company admins | in-app |
+| A named approver of a waiting request can no longer decide it (suspended, offboarded, or moved to a role that does not decide it) | the person who asked, so they can name another approver; the reason is not told; the request is not withdrawn | in-app |
+| A waiting request passes half and nine tenths of its time | the people who may decide it: a named approver and their active delegate only | in-app |
 
 ## 9. Audit log events
 

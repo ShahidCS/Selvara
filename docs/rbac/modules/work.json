@@ -74,7 +74,7 @@
   ],
   "notifications": [
     {
-      "trigger": "Vendor request; acknowledgement",
+      "trigger": "Acknowledgement",
       "recipients": "—",
       "channel": "none"
     },
@@ -92,6 +92,11 @@
       "trigger": "A person asks to join the company",
       "recipients": "the active Company Admins, until one of them decides",
       "channel": "a My Work task (and a notice)"
+    },
+    {
+      "trigger": "A request the person made is decided, or ran out",
+      "recipients": "the person who asked, once, in the module that holds the request",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [

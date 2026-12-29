@@ -290,6 +290,16 @@
       "trigger": "A member has been suspended for 14 days (daily job 24)",
       "recipients": "the company admins, once",
       "channel": "in-app"
+    },
+    {
+      "trigger": "A Team & Rules request is approved, rejected or runs out",
+      "recipients": "the admin who asked for it, once",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "On the Regulated plan, a role or duty change, a suspension, an offboarding or the identity provider leaves nobody active with Compliance Lead or Risk Committee member",
+      "recipients": "the person who made the change (in its answer) and the other active company admins",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [

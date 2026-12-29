@@ -161,14 +161,14 @@
       "channel": "webhook (company-configured)"
     },
     {
-      "trigger": "Deletion requested, review decision, file added or removed",
-      "recipients": "Nobody (a banner shows a pending deletion on the evidence page)",
-      "channel": "none"
+      "trigger": "Evidence rejected at review",
+      "recipients": "the person who collected it, with the reason, and a My Work item until a new version is uploaded (the assignee of a returned evidence request is told by the request)",
+      "channel": "in-app"
     },
     {
       "trigger": "WS4: evidence requested, reassigned to you, reminder before the due date",
       "recipients": "the assignee",
-      "channel": "in-app notice (with a link to the request) and email (title, due date and link only)"
+      "channel": "in-app notice (with a link to the request) and email (title, due date, company and link only)"
     },
     {
       "trigger": "WS4: evidence submitted for your request; the due date passed; phase 4c: evidence for an external auditor's request that nobody may review yet, or evidence for any request whose named reviewer may no longer review it or whose requester is not an active member and nobody else is named (company admins: assign a reviewer)",
@@ -183,16 +183,21 @@
     {
       "trigger": "Phase 4c follow-up: an external auditor joined a request; a co-requester withdrew; submission, return, acceptance, Overdue, reassignment or cancellation of a request someone joined",
       "recipients": "the assignee and the requester (join, withdraw); the co-requesters (the rest)",
-      "channel": "in-app notice; the assignee's email (title, due date and link only) only when the due date moved earlier"
+      "channel": "in-app notice; the assignee's email (title, due date, company and link only) only when the due date moved earlier"
     },
     {
       "trigger": "Phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester, or removed one",
       "recipients": "the auditor, the assignee and the requester",
-      "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date and link only)"
+      "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date, company and link only)"
     },
     {
       "trigger": "Any notice about a request to an External Auditor who made or joined it",
       "recipients": "that auditor, only while the request is in their live engagement scope",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A deletion is approved, rejected or runs out",
+      "recipients": "the person who asked for it; a request that nobody could decide is refused when it is made, naming who is missing",
       "channel": "in-app"
     }
   ],

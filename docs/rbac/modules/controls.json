@@ -184,9 +184,9 @@
       "channel": "webhook (company-configured)"
     },
     {
-      "trigger": "Exception requested, approved, rejected or expired",
-      "recipients": "Nobody (the request shows on the control page)",
-      "channel": "none"
+      "trigger": "Exception approved, rejected or expired undecided",
+      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page); a request that nobody could decide is refused when it is made",
+      "channel": "in-app"
     },
     {
       "trigger": "A control starts to fail (BP-014)",

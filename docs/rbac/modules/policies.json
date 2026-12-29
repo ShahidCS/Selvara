@@ -309,8 +309,8 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Version rejected (WS6)",
-      "recipients": "the policy owner",
+      "trigger": "Version approved, rejected or published (WS6)",
+      "recipients": "the policy owner and the person who submitted it, never the person who decided",
       "channel": "in-app"
     },
     {

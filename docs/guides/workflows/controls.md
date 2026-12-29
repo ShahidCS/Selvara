@@ -175,7 +175,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Evidence requested on a control | the control owner | in-app |
 | Control set to Fail manually, or a manual test result recorded as Fail | the company's webhook subscribers (control.failed) | webhook (company-configured) |
-| Exception requested, approved, rejected or expired | Nobody (the request shows on the control page) | none |
+| Exception approved, rejected or expired undecided | the person who asked for it, with the reason of a rejection (also shown on the control page); a request that nobody could decide is refused when it is made | in-app |
 | A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 | A Pass fell to Needs evidence because its last check went | the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change | in-app |

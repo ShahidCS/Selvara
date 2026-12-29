@@ -145,7 +145,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Impact assessment approved or returned | the submitter | in-app |
 | Guardrail or archive request approved or rejected | the requester | in-app |
 | Signal raised as a risk or issue | the system owner (as risk or issue owner) when not the actor | in-app |
-| Guardrail or archive requested | no notice (listed in the module's approvals and the bell) | none |
+| Classification to confirm, impact assessment submitted, or guardrail or archive requested | the people who may decide it see it in My Work; no notice is sent | none |
+| A guardrail or archive request runs out | the requester, once | in-app |
 
 ## 9. Audit log events
 

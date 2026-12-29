@@ -258,7 +258,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | The review's approval request expired (after the company's policy approval window) and the version returned to draft (owner decision 2026-12-06) | the policy owner | in-app |
 | Changes requested by the approver | the policy owner | in-app |
 | Ownership reassigned | the new owner | in-app |
-| Version rejected (WS6) | the policy owner | in-app |
+| Version approved, rejected or published (WS6) | the policy owner and the person who submitted it, never the person who decided | in-app |
 | Approval invalidated because the text changed after it (WS6) | the named approver | in-app |
 | An approved version without written text returned to draft | the policy owner | in-app |
 | Remark added or concern raised, or the writer replied (WS6) | the policy owner | in-app |

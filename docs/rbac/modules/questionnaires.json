@@ -191,6 +191,16 @@
       "trigger": "A library answer is verified or edited",
       "recipients": "nobody",
       "channel": "none"
+    },
+    {
+      "trigger": "A questionnaire is given to a member",
+      "recipients": "each newly added assignee (also a My Work task until it is answered)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A send review runs out before it is decided",
+      "recipients": "its requester, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [

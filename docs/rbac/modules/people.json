@@ -171,9 +171,9 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Offboarding requested or decided",
-      "recipients": "none (the request appears in the module's approvals list)",
-      "channel": "none"
+      "trigger": "An offboarding, MFA reset or password recovery is decided, or runs out",
+      "recipients": "the person who asked for it, once (new requests appear in the approvals list and in My Work)",
+      "channel": "in-app"
     },
     {
       "trigger": "A contractor's end date is 14 days away, or today (daily job 25)",
@@ -183,6 +183,16 @@
     {
       "trigger": "A contractor is still active after the end date (daily job 25)",
       "recipients": "the sponsor and the company admins",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A named approver of a waiting request can no longer decide it (suspended, offboarded, or moved to a role that does not decide it)",
+      "recipients": "the person who asked, so they can name another approver; the reason is not told; the request is not withdrawn",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A waiting request passes half and nine tenths of its time",
+      "recipients": "the people who may decide it: a named approver and their active delegate only",
       "channel": "in-app"
     }
   ],

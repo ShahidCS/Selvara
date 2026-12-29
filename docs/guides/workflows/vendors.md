@@ -225,6 +225,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |
+| A vendor is blocked while a request about it waits | the requester of each request the block withdrew | in-app |
+| A new vendor is requested | the active admins and owners who may decide it, never the requester | in-app (also a My Work task) |
+| A four-eyes request runs out before it is decided | its requester, once | in-app |
 
 ## 9. Audit log events
 

@@ -270,6 +270,21 @@
       "trigger": "The answer date of an emailed questionnaire has passed without a submission (BP-025)",
       "recipients": "the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor",
       "channel": "email"
+    },
+    {
+      "trigger": "A vendor is blocked while a request about it waits",
+      "recipients": "the requester of each request the block withdrew",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A new vendor is requested",
+      "recipients": "the active admins and owners who may decide it, never the requester",
+      "channel": "in-app (also a My Work task)"
+    },
+    {
+      "trigger": "A four-eyes request runs out before it is decided",
+      "recipients": "its requester, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [

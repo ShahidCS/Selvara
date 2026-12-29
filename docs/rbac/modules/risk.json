@@ -209,7 +209,7 @@
     },
     {
       "trigger": "Changes requested",
-      "recipients": "the submitter",
+      "recipients": "the submitter and the risk owner",
       "channel": "in-app"
     },
     {
@@ -223,9 +223,34 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Risk submitted, Board evidence recorded, import staged",
+      "trigger": "Risk submitted, import staged",
       "recipients": "eligible deciders see it in My Work; no notice is sent",
       "channel": "none"
+    },
+    {
+      "trigger": "An acceptance is recorded that waits for a decision",
+      "recipients": "the people who may decide it",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An acceptance, a review or an import is decided",
+      "recipients": "the person who asked, with the reason of a rejection; for a review the risk owner too",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A request runs out before it is decided",
+      "recipients": "the person who asked, once",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An acceptance in force is withdrawn (a score change, a reopening, an import) or a waiting one is cancelled",
+      "recipients": "the risk owner and the person who recorded it, never the person who acted; one notice for all the risks of one import",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A risk's periodic review is due",
+      "recipients": "the risk owner (and a My Work item until the review is recorded)",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -283,6 +308,11 @@
       "event": "risk.edited",
       "when": "title, description, category or treatment edited on the risk page (BP-024)",
       "fields": "actor, time, risk id, the fields that changed with the values before and after, IP <IP>"
+    },
+    {
+      "event": "risk.reviewed",
+      "when": "the owner records a review that changes nothing",
+      "fields": "actor, time, risk id, note; \"by the owner from My Work\" when recorded there"
     }
   ],
   "edgeCases": [
@@ -355,6 +385,10 @@
     {
       "q": "What does the approver of a staged import see?",
       "a": "Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, the score scale of the file and how many scores were converted (each noted on its row), and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged."
+    },
+    {
+      "q": "How does a periodic review end when nothing changed?",
+      "a": "The risk's owner records it (Record review, in the register or from My Work) with a note of what they checked. The next review is counted from that day by the company's review period for the risk's rating. The scores, the approval and the last editor stay. A change of the scores saved by anyone who may save them counts as a review too."
     }
   ],
   "demoDifferences": [
@@ -1018,7 +1052,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "kind: \"risk.import\", title:",
+          "find": "const asked = { kind: \"risk.import\", approverRoles: [\"admin\"] };",
           "what": "staged import request"
         }
       ]
@@ -1250,6 +1284,41 @@
           "file": "front-end/src/server/ws/risk.ts",
           "find": "if (r.status === \"Expired\") invalid(RISK_EXPIRED_CLOSE); // GAP-033",
           "what": "not an Expired risk"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record a review that changes nothing",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "C"
+      },
+      "notes": {
+        "admin": "Only the risk's owner, with a note of 10 to 500 characters: the review day moves; scores, review status, approval and last editor stay. Not on a closed or expired risk, nor while an acceptance waits.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin.",
+        "employee": "The same rule, from My Work, for a risk they own.",
+        "billing": "The same rule, from My Work, for a risk they own."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/riskReview.ts",
+          "find": "export const RISK_REVIEW_OWNER_ONLY",
+          "what": "the owner alone"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "\"POST ws/risks/:id/reviewed\": reviewed",
+          "what": "the register's route"
         }
       ],
       "extra": true

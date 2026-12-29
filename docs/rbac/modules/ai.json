@@ -149,9 +149,14 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Guardrail or archive requested",
-      "recipients": "no notice (listed in the module's approvals and the bell)",
+      "trigger": "Classification to confirm, impact assessment submitted, or guardrail or archive requested",
+      "recipients": "the people who may decide it see it in My Work; no notice is sent",
       "channel": "none"
+    },
+    {
+      "trigger": "A guardrail or archive request runs out",
+      "recipients": "the requester, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -472,18 +477,18 @@
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (me.id === a.euState.draftById || me.id === a.ownerId) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiConfirmBlock",
           "what": "classification confirmer"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiAssessmentDecideBlock",
           "what": "assessment approver"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (me.id === a.registeredById || me.id === a.ownerId) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiReviewBlock",
           "what": "review completer"
         },
         {
@@ -1039,18 +1044,18 @@
           "what": "an owner change keeps the outgoing owner on each open decision"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (a.euState.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiConfirmBlock",
           "what": "a former owner cannot confirm the classification"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (f.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiAssessmentDecideBlock",
           "what": "nor approve or return the impact assessment"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (a.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiReviewBlock",
           "what": "nor complete the review"
         }
       ],

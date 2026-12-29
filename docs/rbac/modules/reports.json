@@ -145,14 +145,14 @@
   ],
   "notifications": [
     {
-      "trigger": "External distribution approved",
-      "recipients": "the requester",
+      "trigger": "External distribution or a report domain is approved or rejected",
+      "recipients": "the requester, with the reason of a rejection",
       "channel": "in-app"
     },
     {
-      "trigger": "External distribution rejected, withdrawn or expired",
-      "recipients": "—",
-      "channel": "none"
+      "trigger": "A request runs out before it is decided",
+      "recipients": "the requester, once (a request that nobody could decide is refused when it is made)",
+      "channel": "in-app"
     },
     {
       "trigger": "Scheduled pack due",
@@ -471,7 +471,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Same checks as Approve; reason of 10+ characters; the requester is not notified.",
+        "admin": "Same checks as Approve; reason of 10+ characters; the requester is told, with the reason.",
         "owner": "Approver role is admin only."
       },
       "sources": [

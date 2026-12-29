@@ -136,8 +136,13 @@
     },
     {
       "trigger": "Closure proposed",
-      "recipients": "eligible verifiers see it in My Work; no notice",
+      "recipients": "eligible verifiers see it in My Work; no notice is sent",
       "channel": "none"
+    },
+    {
+      "trigger": "A proposed closure runs out before it is verified",
+      "recipients": "the proposer, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
