@@ -18,12 +18,15 @@ import { clampText } from "@/lib/security";
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
+import { notifyDemo } from "@/lib/demoNotices";
+import { ADMIN_ROLE, memberRole } from "@/lib/teamRoles";
+import { AGENTS_PAGE, certDueSoon, certDueText, certEndedText } from "@/lib/agentCerts";
 import { G6, g6Settings } from "@/lib/g6";
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 export interface Agent { id: string; name: string; trigger: string; runsAs: string; autonomy: string; last: string; status: string; createdBy?: string; pendingApproval?: string; pendingAutonomy?: string;
   /** Acting agents only: when the certification to act expires (ms), who approved it, and whether it is the transition period for an agent that was acting before the ladder. */
-  certifiedUntil?: number; certifiedBy?: string; transition?: boolean; pendingRecert?: string }
+  certifiedUntil?: number; certifiedBy?: string; transition?: boolean; pendingRecert?: string; /** The end of the certification the admins were told about. */ dueTold?: number }
 export interface AgentRun { id: string; agentId?: string; when: string; agent: string; change: string; decision: string; requestedBy?: string; decidedBy?: string; decidedReason?: string }
 export interface McpGrant { id?: string; server: string; tools: string; access: string; status: string; pendingApproval?: string }
 export interface Msg { role: "user" | "assistant"; text: string; draft?: boolean }
@@ -38,7 +41,7 @@ function withTransition(list: Agent[]): Agent[] {
   list.forEach((a) => { if (rungOf(a.autonomy) > 0 && !a.certifiedUntil) { a.certifiedUntil = until; a.transition = true; } });
   return list;
 }
-const clearCert = (a: Agent) => { delete a.certifiedUntil; delete a.certifiedBy; delete a.transition; };
+const clearCert = (a: Agent) => { delete a.certifiedUntil; delete a.certifiedBy; delete a.transition; delete a.dueTold; };
 export const AGENT_TRIGGERS = ["On schedule (weekly)", "Evidence overdue", "Control fails", "On new questionnaire", "Risk updated"];
 export const AGENT_AUTONOMY: string[] = [...LADDER];
 export const AGENT_RUNS_AS = ["Read-only", "Service account"];
@@ -303,11 +306,13 @@ export function rejectApplied(id: string, reason: string) {
 /** Drops every acting agent whose certification lapsed to the lowest rung (audited once each). Safe to call often; runs before every agent run. */
 export function sweepCertifications(now = Date.now()): Agent[] {
   const out: Agent[] = []; if (API_ON) return out; // production: the server lowers lapsed agents (every load and before every run)
+  const tell = (text: string) => { for (const p of DATA.people) if (memberRole(p) === ADMIN_ROLE && !p.suspended) notifyDemo(String(p.name), text, AGENTS_PAGE); }; // as the server's daily job 34
   ASST.agents.forEach((a) => {
+    if (rungOf(a.autonomy) > 0 && certDueSoon(a.certifiedUntil, now) && a.dueTold !== a.certifiedUntil) { a.dueTold = a.certifiedUntil; tell(certDueText(a.name, a.certifiedUntil)); }
     if (rungOf(a.autonomy) > 0 && certState(a, now) === "lapsed") {
       const from = a.autonomy; const was = a.transition ? "transition period ended without recertification" : "certification lapsed";
       a.autonomy = LADDER[0]; clearCert(a); out.push(a);
-      wsLog("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, ${was}`, "System");
+      wsLog("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, ${was}`, "System"); tell(certEndedText(a.name));
     }
   });
   return out;

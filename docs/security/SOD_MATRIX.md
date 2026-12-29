@@ -257,7 +257,7 @@ Decision (2026-11, designed from the existing agent behaviour, draft for review)
 | Rejected applied change | Any admin or owner, including whoever ran it (safe direction), can reject a change an acting agent applied, with a reason. The agent drops to `Suggests only` at once and the rejection counts against its record. The change itself is reversed where it was made. |
 | Audit | `assistant.agent.autonomy_requested` (with reason), `assistant.agent.autonomy_raised` (approvers and requester), `assistant.agent.autonomy_lowered` (by whom, or automatically after a rejection), `assistant.run.rejected_after_applying` (with reason), `team.agent_track_record.changed`. |
 | Decided (2026-11) | Track record configurable as 3, 2 or Off; a rejected applied change lowers the agent automatically; service-account agents need two approvers to be raised. |
-| Certification | Every acting agent holds a certification that expires after 90 days (granted by the raise approval). Renewal is a four-eyes recertification (`assistant.agent.recertify`) with an attestation of at least 10 characters, the same people rules as a raise (two approvers for a service account), and no rejection among its recent changes (checked even when the raise threshold is Off). An agent whose certification lapses drops to `Suggests only` automatically, checked before every run, so a lapsed agent never acts. Audited as `assistant.agent.recertify_requested`, `assistant.agent.recertified`, and `assistant.agent.autonomy_lowered` ("certification lapsed"). |
+| Certification | Every acting agent holds a certification that expires after 90 days (granted by the raise approval). Renewal is a four-eyes recertification (`assistant.agent.recertify`) with an attestation of at least 10 characters, the same people rules as a raise (two approvers for a service account), and no rejection among its recent changes (checked even when the raise threshold is Off). An agent whose certification lapses drops to `Suggests only` automatically, checked every day and before every run, so a lapsed agent never acts. Audited as `assistant.agent.recertify_requested`, `assistant.agent.recertified`, and `assistant.agent.autonomy_lowered` ("certification lapsed"). The Company Admins are told 14 days before it ends and when the agent was lowered, with a link to the Assistant. |
 | Agents acting before the ladder | Decided (2026-11, standard practice for regulated customers: no silent grandfathering, no abrupt reset). They keep acting for a 30-day transition, shown as "Recertify by <date>", and must be recertified in that time or they drop to `Suggests only`. |
 | Open for review | The periods (90-day certification, 30-day transition, due-soon 14 days) and whether they should be company settings. |
 
@@ -575,7 +575,7 @@ The stamp is drawn on every page on the server when the file is served (a diagon
 
 Not yet: an email before an NDA acceptance lapses (the person sees "accept again" on their next visit); collaborators are not listed on the company's side (the audit log records them).
 
-## 29. Review cadences the scheduler keeps (phase 3d; review section 13.4 jobs 12 to 15; draft for compliance review)
+## 29. Review cadences the scheduler keeps (phase 3d; review section 13.4 jobs 12 to 15, and job 34; draft for compliance review)
 
 | Job | What the system does | What stays with people |
 |---|---|---|
@@ -583,6 +583,7 @@ Not yet: an email before an NDA acceptance lapses (the person sees "accept again
 | 13 Vendor document expiry | Announces a vendor's certificate or report 60 and 30 days before it expires and on the day, to the same people, and emails the vendor's latest questionnaire contact. A waived document is not announced. | Recording the renewed document. |
 | 14 AI system review | Announces an approved AI system's review (12 months after the last) to its owner 30 days ahead, and to the owner and admins on the day. | Starting and completing the review (its usual rules). |
 | 15 Access recertification | Opens an access review (created by "System") of all accounts every `access.recertMonths` (governance setting: 12, 6 on Regulated and at most 6 there), and of privileged accounts every quarter. Not when a review of that scope was already started in the period; one of all accounts covers privileged accounts. A scope with more than 5,000 accounts is refused, and the admins are told. | Every Keep or Revoke decision, and completing the review: someone other than its creator when it holds privileged accounts. The system is the creator, so any admin may complete it. |
+| 34 AI agent certification | Tells the company admins 14 days before the certification of an agent that acts on its own ends, once for each certification; lowers an agent whose certification ended to `Suggests only` and tells them (section 11). | Asking for the recertification and approving it (a second person). |
 
 Each announcement goes once per date and stage, and each is in the company's audit log. Not yet: a pre-filled reassessment questionnaire waiting for approval (job 12 announces only).
 

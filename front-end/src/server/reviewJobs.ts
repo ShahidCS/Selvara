@@ -1,4 +1,4 @@
-/* Server-only. Review cadences the scheduler keeps (phase 3d; ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15). Run daily, one company
+/* Server-only. Review cadences the scheduler keeps (phase 3d; ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15, and 34). Run daily, one company
    at a time, as "System", each job in its own unit of work (server/scheduler.ts).
    - Job 12, vendor reassessment: a vendor's next review date (set from its tier's cadence, Vendors settings) is announced 30 days ahead and
      on the day, to the company admins and the person who asked for the vendor. Sending the questionnaire stays a person's step (it needs a
@@ -12,6 +12,8 @@
    - Job 15, access recertification: an access review is opened by the system for privileged accounts every quarter, and for all accounts
      every `access.recertMonths` (governance setting); not when the admins already started one for that scope in the period. The admins
      are told. Completing it follows the usual rules (a review with privileged accounts is completed by someone other than its creator).
+   - Job 34, AI agent certification: the company admins are told 14 days before the certification of an agent that acts on its own ends, and
+     when it ended and the agent was lowered.
    Every announcement goes once per date and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance
    review. */
 import { settingOf } from "@/lib/governance";
@@ -22,6 +24,8 @@ import { modAllowed } from "./ws/common";
 import type { WsTx } from "./ws/store";
 import type { Vendor } from "./ws/vendors";
 import type { AiSystem } from "./ws/ai";
+import { LADDER, sweepCerts, type Agent } from "./ws/assistant";
+import { AGENTS_PAGE, certDueSoon, certDueText } from "@/lib/agentCerts";
 import type { Grant } from "./ws/people";
 import { adminSystems, REVIEW_MAX, type AccessReview } from "./ws/access";
 import type { PortalQuestionnaire } from "./vendorportal";
@@ -130,6 +134,20 @@ export async function aiSystemReview(t: WsTx, c: ExpiryCtx): Promise<number> {
       await tell(t, c, [a.ownerId, ...(stage === 0 ? admins(c).map((m) => m.id) : [])], `AI system review ${when(stage, next)}: ${a.name}. Start its review in AI Governance.`, `/ws/ai`);
     }
   }, { batch: 500 });
+  return n;
+}
+
+/** Job 34: an acting AI agent's certification: its end is told to the company admins 14 days ahead, once for each certification, and an agent
+ *  whose certification ended is lowered (and they are told) without waiting for somebody to open the AI Assistant. */
+export async function agentCertification(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const ids = admins(c).map((m) => m.id); const swept = await sweepCerts(t, ids); if (swept.more) c.more = true; let n = swept.changed;
+  const due: { a: Agent; until: number; key: string }[] = [];
+  await t.scan<Agent>("agent", { autonomy: { in: LADDER.slice(1) } }, (b) => { for (const { data: a } of b) if (certDueSoon(a.certifiedUntil, t.now)) due.push({ a, until: a.certifiedUntil, key: `agent-cert.${a.id}.${a.certifiedUntil}` }); }, { batch: 500 });
+  const all = await unstamped(t, due, (x) => x.key); const now = all.slice(0, UNIT_MAX); if (all.length > now.length) c.more = true;
+  for (const { a, until, key } of now) {
+    n++; await stamp(t, key); await t.audit("assistant.agent.recertification_due", `${a.name}: certified until ${isoDayOf(until)}`, "System", true);
+    await tell(t, c, ids, certDueText(a.name, until), AGENTS_PAGE);
+  }
   return n;
 }
 

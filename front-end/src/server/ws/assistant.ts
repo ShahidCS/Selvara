@@ -28,6 +28,7 @@ import { CONTRACTOR_LEFT, currentMembers, OFFBOARD_RUN } from "./people";
 import { NDA_RECORD } from "./trust";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Where } from "./fields";
+import { AGENTS_PAGE, CERT, certEndedText } from "@/lib/agentCerts";
 
 export const SETTINGS_KINDS = ["ai.enable", "ai.mask"];
 export const AGENT_KINDS = ["assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"];
@@ -36,7 +37,6 @@ const TTL = 24 * 3600_000; const DAY = 86_400_000;
 export const AGENT_TRIGGERS = ["On schedule (weekly)", "Evidence overdue", "Control fails", "On new questionnaire", "Risk updated"];
 export const AGENT_RUNS_AS = ["Read-only", "Service account"];
 export const LADDER = ["Suggests only", "Acts (logged)"];
-export const CERT_DAYS = 90;
 export const ASK_MAX = 2000; export const RECORDS_MAX = 25; const HISTORY_MAX = 6;
 export const ASKS_PER_HOUR = 30; export const RUNS_PER_HOUR = 20;
 /** The governed tool servers agents reach (MCP). Each is granted to the company's agents with four-eyes and revoked at once. */
@@ -189,13 +189,17 @@ const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t
 const AGENT_OWNER_SUSPENDED = "This agent belongs to a person whose membership is suspended, so it cannot run. Resume the person, or create the agent again under your own name.";
 const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
 /** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. Paging phase 1b: only the agents that act
- *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. */
-async function sweepCerts(t: WsTx) {
-  await sweepDue<Agent>(t, "agent", { autonomy: { in: LADDER.slice(1) } }, async (rec) => {
+ *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. The company
+ *  admins (`admins`) are told once for each. Also run daily (reviewJobs.ts agentCertification). */
+const lapsed = (a: Agent, now: number) => rungOf(a.autonomy) > 0 && (!a.certifiedUntil || a.certifiedUntil <= now);
+const adminIds = (members: readonly { id: string; role: string }[]) => members.filter((m) => m.role === "admin").map((m) => m.id);
+export async function sweepCerts(t: WsTx, admins: readonly string[]) {
+  return sweepDue<Agent>(t, "agent", { autonomy: { in: LADDER.slice(1) } }, async (rec) => {
     const a = rec.data;
-    if (!(rungOf(a.autonomy) > 0 && (!a.certifiedUntil || a.certifiedUntil <= t.now))) return false;
+    if (!lapsed(a, t.now)) return false;
     const from = a.autonomy; a.autonomy = LADDER[0]; delete a.certifiedUntil; delete a.certifiedBy;
     await t.update("agent", rec.id, a, rec.version); await t.audit("assistant.agent.autonomy_lowered", `${a.name}: ${from} → ${a.autonomy} automatically, certification lapsed`, "System", true);
+    for (const id of admins) await t.notify(id, certEndedText(a.name), AGENTS_PAGE);
     return true;
   });
 }
@@ -257,16 +261,15 @@ registerFourEyes("assistant.agent.autonomy", { mod: "assistant", apply: async (_
   const rec = await agentOf(t, ap); const a = rec!.data; const from = String(ap.payload.from); const to = String(ap.payload.to);
   if (a.autonomy !== from || LADDER[rungOf(from) + 1] !== to) invalid("The agent's autonomy changed since this was requested.");
   const s = await aiSettings(t); refuse(await recordBlock(t, a, s.trackRecord));
-  a.autonomy = to; a.certifiedUntil = t.now + CERT_DAYS * DAY; a.certifiedBy = by;
+  a.autonomy = to; a.certifiedUntil = t.now + CERT.VALID_DAYS * DAY; a.certifiedBy = by;
   await t.update("agent", rec!.id, a, rec!.version);
   await t.audit("assistant.agent.autonomy_raised", `${a.name}: ${from} → ${to}, certified until ${isoDayOf(a.certifiedUntil)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
 } });
 registerFourEyes("assistant.agent.recertify", { mod: "assistant", apply: async (_d, t, ap, by) => {
-  await sweepCerts(t);
   const rec = await agentOf(t, ap); const a = rec!.data;
-  if (rungOf(a.autonomy) <= 0) invalid("The agent no longer acts on its own; raise it again instead.");
+  if (rungOf(a.autonomy) <= 0 || lapsed(a, t.now)) invalid("The agent no longer acts on its own; raise it again instead.");
   const s = await aiSettings(t); refuse(await cleanBlock(t, a, s.trackRecord));
-  a.certifiedUntil = t.now + CERT_DAYS * DAY; a.certifiedBy = by; await t.update("agent", rec!.id, a, rec!.version);
+  a.certifiedUntil = t.now + CERT.VALID_DAYS * DAY; a.certifiedBy = by; await t.update("agent", rec!.id, a, rec!.version);
   await t.audit("assistant.agent.recertified", `${a.name}: ${a.autonomy} until ${isoDayOf(a.certifiedUntil)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
 } });
 registerFourEyes("assistant.mcp.grant", { mod: "assistant", apply: async (_d, t, ap, by) => {
@@ -281,8 +284,8 @@ export function assistantRoutes(h: WsHelpers) {
   const loadAgent = async (t: WsTx, id: unknown) => (await t.get<Agent>("agent", str(id, 20))) ?? missing("Agent");
   const runs = async (t: WsTx) => (await t.list<Run>("agent-run")).map((x) => x.data);
 
-  const data = wsRoute(h, "assistant", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
-    await sweepApprovals(t, ALL_KINDS); await sweepCerts(t);
+  const data = wsRoute(h, "assistant", async (d, _r, c) => { const members = await membersOf(d, c.actor); const names = namesOf(members); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
+    await sweepApprovals(t, ALL_KINDS); await sweepCerts(t, adminIds(members));
     const s = await aiSettings(t); const pend = await pendingOf(t, ALL_KINDS);
     const p = (kind: string, subject: string) => pend.find((x) => x.kind === kind && x.subject === subject)?.id;
     const allRuns = await runs(t);
@@ -497,7 +500,7 @@ export function assistantRoutes(h: WsHelpers) {
     const off = await d.dir.members(c.actor.tenantId, c.actor.id, "Suspended");
     const held = await heldNames(d, c.actor, [...members, ...off.map(asMember)]); // the names to mask
     const prep = await tx(d, c, async (t) => {
-      await sweepCerts(t);
+      await sweepCerts(t, adminIds(members));
       const s = await aiSettings(t); refuse(await aiBlock(d, t, s));
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (a.status !== "Active" || (await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Only an active agent can run.");
@@ -586,8 +589,9 @@ export function assistantRoutes(h: WsHelpers) {
   const raise = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "asking to raise an agent's autonomy"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    const told = adminIds(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
-      await sweepCerts(t);
+      await sweepCerts(t, told);
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data; const to = LADDER[rungOf(a.autonomy) + 1];
       if (!to) invalid("Already at the highest level.");
       const pend = await pendingOf(t, AGENT_KINDS);
@@ -612,8 +616,9 @@ export function assistantRoutes(h: WsHelpers) {
   const recertify = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "asking to recertify an agent"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
+    const told = adminIds(await membersOf(d, c.actor));
     return tx(d, c, async (t) => {
-      await sweepCerts(t);
+      await sweepCerts(t, told);
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (rungOf(a.autonomy) <= 0) invalid("Only an agent that acts on its own is certified.");
       if ((await pendingOf(t, ["assistant.agent.recertify"])).some((x) => x.subject === a.id)) invalid("Recertification is already awaiting approval.");

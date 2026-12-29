@@ -190,6 +190,16 @@
       "trigger": "A four-eyes request is approved or rejected",
       "recipients": "the requester",
       "channel": "in-app"
+    },
+    {
+      "trigger": "The certification of an agent that acts on its own ends in 14 days (daily job 34)",
+      "recipients": "every active Company Admin, once for each certification, with a link to the Assistant",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An agent's certification ended and it was lowered to Suggests only",
+      "recipients": "every active Company Admin, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -227,6 +237,11 @@
       "event": "assistant.mcp.grant_requested / assistant.mcp.granted / assistant.mcp.revoked; approval.ai.* and approval.assistant.*",
       "when": "MCP grants and four-eyes steps",
       "fields": "actor, server, request id, reason"
+    },
+    {
+      "event": "assistant.agent.recertification_due",
+      "when": "14 days before an acting agent's certification ends (daily job 34)",
+      "fields": "actor System, agent, the date it is certified until"
     }
   ],
   "edgeCases": [
@@ -1213,7 +1228,7 @@
       "evidence": [
         {
           "file": "front-end/src/server/ws/assistant.ts",
-          "find": "await sweepDue<Agent>(t, \"agent\", { autonomy: { in: LADDER.slice(1) } }",
+          "find": "return sweepDue<Agent>(t, \"agent\", { autonomy: { in: LADDER.slice(1) } }",
           "what": "every acting agent is read"
         },
         {

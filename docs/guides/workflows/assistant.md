@@ -175,6 +175,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A proposed change is approved, or an acting agent applies one | the owners of the trigger's records (the admins for the weekly summary) | in-app (only with the notices MCP grant) |
 | An applied change is rejected afterwards | the same recipients (told to disregard it) | in-app |
 | A four-eyes request is approved or rejected | the requester | in-app |
+| The certification of an agent that acts on its own ends in 14 days (daily job 34) | every active Company Admin, once for each certification, with a link to the Assistant | in-app |
+| An agent's certification ended and it was lowered to Suggests only | every active Company Admin, once | in-app |
 
 ## 9. Audit log events
 
@@ -189,6 +191,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | assistant.run.approved / assistant.run.rejected / assistant.run.rejected_after_applying | a run is decided | actor, run id, recipients count, reason |
 | assistant.agent.autonomy_requested / autonomy_raised / autonomy_lowered / recertify_requested / recertified | autonomy ladder | actor, agent, from → to, reason, requester and approvers |
 | assistant.mcp.grant_requested / assistant.mcp.granted / assistant.mcp.revoked; approval.ai.* and approval.assistant.* | MCP grants and four-eyes steps | actor, server, request id, reason |
+| assistant.agent.recertification_due | 14 days before an acting agent's certification ends (daily job 34) | actor System, agent, the date it is certified until |
 
 ## 10. Edge cases
 
