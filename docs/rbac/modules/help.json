@@ -110,7 +110,7 @@
     },
     {
       "trigger": "The asker follows up",
-      "recipients": "the support inbox address, when configured, and the staff member who answered last, while they are platform staff",
+      "recipients": "the support inbox address, when configured, and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most",
       "channel": "email (reference, company, subject and a link; never the reply) and in-app"
     },
     {

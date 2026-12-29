@@ -115,7 +115,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | A question is asked | the support inbox address, when configured | email (reference, company, subject and a link) |
-| The asker follows up | the support inbox address, when configured, and the staff member who answered last, while they are platform staff | email (reference, company, subject and a link; never the reply) and in-app |
+| The asker follows up | the support inbox address, when configured, and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email (reference, company, subject and a link; never the reply) and in-app |
 | Support answers a question | the asker | in-app and email (the answer stays in Selvara) |
 
 ## 9. Audit log events

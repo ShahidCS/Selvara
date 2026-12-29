@@ -267,8 +267,8 @@
       "channel": "in-app, and a My Work task until it is decided"
     },
     {
-      "trigger": "Team request approved or rejected (by an admin, or by Selvara)",
-      "recipients": "the person who asked: who decided and the reason; an approved invitation is emailed at once, and they read what to do when it could not go",
+      "trigger": "Team request approved or rejected (by an admin, or by Selvara), or ran out in the last two days",
+      "recipients": "the person who asked, while they are an active Company Admin: who decided and the reason; an approved invitation is emailed at once, and they read what to do when it could not go",
       "channel": "in-app"
     },
     {

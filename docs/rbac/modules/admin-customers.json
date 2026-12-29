@@ -186,7 +186,7 @@
     },
     {
       "trigger": "A company with one admin asks Selvara for a people decision",
-      "recipients": "every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; the requester reads the outcome",
+      "recipients": "every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at half and 90 percent of its time; one company costs each at most three emails and ten notices an hour, and every request stays in the list; the requester reads the outcome",
       "channel": "in-app and email (the outcome in-app only)"
     },
     {
@@ -216,7 +216,7 @@
     },
     {
       "trigger": "The asker of a help question replies",
-      "recipients": "the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff",
+      "recipients": "the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most",
       "channel": "email and in-app"
     },
     {
