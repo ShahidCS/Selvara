@@ -8,15 +8,19 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ### Changed
 - **Single sign-on** counts only in the company it belongs to. Entering another of your companies from a single sign-on session asks for your Selvara password and your own second step (authenticator app or passkey), one you had before you signed in.
-- **People in several companies:** new recovery codes and passkey changes from a single sign-on session ask for the Selvara password and an existing second step. Two-step verification resets are made by Selvara support, after the same identity checks and second approver; the admins of the companies concerned are told.
+- **People in several companies:** new recovery codes and passkey changes from a single sign-on session ask for the Selvara password and an existing second step. Two-step verification resets are made by Selvara support, after the same identity checks and second approver; the admins of the companies concerned are told. A membership that can come back counts too: active or suspended, in a company that is not closed.
 - **A locked account** is refused wherever Selvara asks for the password again, until the lock ends.
 - **Company Owner:** the owner keeps the admin role when an older role request is approved, by the company or by Selvara. Transferring the role closes open role and offboarding requests about the new owner.
 - **Risk acceptances:** scores, mapped controls, treatment actions, owner, content and review stay as they are while an acceptance waits; ticking an action done is still possible. When the company requires an approved review, an acceptance is approved only while the review is Approved. An acceptance nobody could decide is refused, naming who is missing. The people who may decide are told, and the recorder is told when it expires or is cancelled.
 - **Report packs** follow the export permission of the data they hold: permission for every area, a fresh confirmation where the company asks for one, a check for values that look like a secret, and an audit entry with rows and data areas. The control list, the cross-framework matrix, a control's workpaper, a gap assessment and the engagement report pass the same checks. The board pack names records only for the areas you may export and shows totals for the others. **With the default permissions a Risk Analyst now gets totals only in the board pack**, and everyone confirms who they are for the Access recertification pack.
 - **Report schedules** follow the current rights of the person who set them up, and are held, with the reason, once that person may not export the data or has left.
-- **Vendors:** raising a vendor with an approved gate to Critical asks for the gate approval of a Critical vendor. An active vendor stays in use meanwhile, marked "Awaiting gate approval". Rejecting the new approval blocks the vendor.
+- **Vendors:** raising a vendor with an approved gate to Critical asks for the gate approval of a Critical vendor. An active vendor stays in use meanwhile, marked "Awaiting gate approval". Rejecting the new approval blocks the vendor. Reopening a blocked gate ends an earlier renewal: the vendor then needs a first approval.
 - **Vendor portal:** changing a questionnaire's contact ends the access of the colleagues the earlier contact added; the dialog says so.
 - **Policies:** each emergency change has its own version number and is read, approved, rejected or lapsed on its own text. A rejection or a lapse puts the last approved version back in force.
+- **Internal Auditor:** a person whose Internal Auditor duty is in force decides no Risk Committee request, on either plan, whatever their role or other duties.
+- **External Auditor:** the cross-framework matrix shows the frameworks of their engagements only.
+- **Closing a company:** during the export window a company admin may allow once or refuse a flagged export another person asked for. A block in force when the closure starts stays in force.
+- **Audit log:** when a person switches company, each company's log says that they entered from, or returned from, another company, and never which one.
 
 ### Added
 - **Risk Committee:** a member with the duty decides High risk acceptances and Board evidence from My Work, whatever their company role, and sees the facts of that risk only.
@@ -30,12 +34,25 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 - **Vendor questionnaires:** a contact, their colleagues or two tabs can answer at the same time. When the same answer changed elsewhere, both are shown and the person chooses; a file is replaced only from a page that shows it. A full set of long answers saves in every script. Signing out saves first and names what is not saved.
 - **Approval buttons** follow the server's answer for the person signed in, and the reason names who decides on the company's plan.
 - **Policy reminders** count only acknowledgements of the text in force.
+- **Questionnaires:** the page names the people a questionnaire is assigned to, and a change starts from that list. It is refused when somebody else changed the list meanwhile. Someone who cannot work on questionnaires now stays on the list until they are taken off.
+- **Export permissions** shows each change at once.
+- **Duties and roles:** when a duty ends or a role changes, an open page closes and empties the modules it no longer opens the next time it reads the records.
+- **AI systems in My Work:** the owner sends only the fields they changed. When somebody else changed the same field, both texts are shown and the owner chooses.
+- **Risk page and export** name what a waiting acceptance waits for: Board evidence, the Risk Committee, a second approval or a concurrence.
+- **My Work** lists every risk acceptance and policy waiting for the person, however many records the company has.
 
 ### Good to know when deploying
 - A page opened before the update is asked to reload the first time it saves; nothing is saved until then. Monitoring shows these as `session.page.outdated`.
 - A single sign-on session open in a company other than its connection's is ended and the person signs in again.
 - A risk acceptance already waiting on a review that is not Approved can only be rejected or withdrawn where the company requires an approved review.
-- Vendors raised to Critical before this release keep the gate approval they had.
+- Vendors raised to Critical before this release keep the gate approval they had and are not marked. Review them once by hand.
+- A company where nobody is eligible to decide a High risk acceptance cannot record one until it has such a person.
+- If migration 0034 or 0043 is ever run again, run 0050 again after it (after 0034, run 0043 first). The check query is in [SUPABASE.md](docs/guides/SUPABASE.md).
+
+### Rollback
+Prefer a forward fix. Going back to v0.7.1 means promoting the previous deployment; the database stays at schema 50, which v0.7.1 accepts. The whole step has not been tested on a hosted environment. Before going back, settle every vendor marked "Awaiting gate approval": on v0.7.1 they leave the public sub-processor list, and a rejection does not block them. While v0.7.1 is live:
+- the rules above return to those of v0.7.1, among them the numbering and approver check of emergency policy changes;
+- answers saved to a vendor questionnaire are not counted as changes, so ask people to reload an open questionnaire after moving forward again.
 
 ## [0.7.1] - 2026-12-27
 
