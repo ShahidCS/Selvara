@@ -171,9 +171,8 @@ describe("slice 2b: decisions and reading by duty", () => {
   it("Standard: a Risk Committee member verifies Board evidence whatever their role; the others as before", async () => {
     const p = await people(); await give(p, p.priya.id, "risk_committee");
     await boardCase(p);
-    expect((await verify(p.priya.cookie)).status).toBe(403); // a Member does not open Risk: the duty gives no module
-    await give(p, p.taylor.id, "risk_committee");
-    expect((await verify(p.taylor.cookie)).status).toBe(200);
+    expect((await call("GET", "ws/data/risk", {}, p.priya.cookie)).status).toBe(403); // a Member does not open Risk: the duty gives the decision, not the module
+    expect((await verify(p.priya.cookie)).status).toBe(200);
   });
   it("Regulated: only a Risk Committee member verifies Board evidence; an admin is told why", async () => {
     const p = await people(); await give(p, p.taylor.id, "risk_committee"); regulated();
@@ -189,7 +188,7 @@ describe("slice 2b: decisions and reading by duty", () => {
     for (const k of ["scim.token", "scim.mapping"]) expect(deciderBase("admin", ["workspace_admin"], "regulated", k, ["admin"])).toBe("admin");
     expect(deciderBase("owner", ["control_owner", "compliance_lead"], "regulated", "control.exception", ["admin"])).toBe("admin");
     expect(deciderBase("admin", ["workspace_admin", "compliance_lead"], "standard", "issue.close", ["admin"])).toBe("admin");
-    expect(deciderBase("analyst", ["risk_manager"], "regulated", "risk.board-evidence", ["admin", "owner"])).toBe("not-eligible");
+    expect(deciderBase("analyst", ["risk_manager"], "regulated", "risk.board-evidence", ["admin", "owner"])).toBe("not-on-committee");
   });
   it("an Internal Auditor reads programme modules their role does not open, and changes nothing there", async () => {
     const p = await people();

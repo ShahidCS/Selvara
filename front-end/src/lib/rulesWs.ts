@@ -656,9 +656,17 @@ export const RISK_EDIT_REVIEW_PENDING = "The risk is awaiting approval. Decide t
 export const RISK_EDIT_ACCEPT_PENDING = "An acceptance of this risk is awaiting a decision. Decide or withdraw it first.";
 export const RISK_TREAT_ACCEPT_IN = "Accept is recorded through the acceptance workflow, not by changing the treatment.";
 export const RISK_TREAT_ACCEPT_OUT = "This risk's treatment is Accept, which changes only when the accepted risk is reopened.";
+/** While an acceptance waits for a decision, nothing it is decided on changes: the scores, mapped controls, treatment actions and owner (and
+ *  the content, riskContentBlock). It is decided or withdrawn first; a row of an import for such a risk is left out. */
+export const riskAcceptPendingBlock = (r: { pendingAcceptance?: unknown }): string | null => (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+/** The last check when an acceptance is approved, for a company whose acceptances need an Approved review (risk.acceptNeedsApproved). */
+export const RISK_DECIDE_NOT_APPROVED = "This acceptance cannot be approved now: the risk's review is not Approved. Reject it, or ask the person who recorded it to withdraw it; it can be recorded again once the review is Approved.";
+/** Recording an acceptance that nobody could decide is refused, naming who is missing (`who`: "a Risk Committee member"). */
+export const riskNoDeciderText = (who: string) =>
+  `Nobody could decide this acceptance, so it was not recorded. It needs ${who}, other than you and anyone who owns, last edited or submitted this risk. Add one in Team & Rules first.`;
 /** Why the risk's content cannot be changed at all now, or null. */
 export const riskContentBlock = (r: { status: string; review: string; pendingAcceptance?: unknown }): string | null =>
-  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || (r.pendingAcceptance ? RISK_EDIT_ACCEPT_PENDING : null);
+  riskClosedBlock(r.status) || (r.review === "Submitted" ? RISK_EDIT_REVIEW_PENDING : null) || riskAcceptPendingBlock(r);
 export const riskTreatLocked = (r: { status: string; treat: string }) => r.treat === "Accept" || r.status === "Accepted" || r.status === RISK_EXPIRED;
 /** Why these values cannot be saved, or null (compared with the current ones). */
 export function riskContentError(cur: RiskContent & { status: string }, next: RiskContent): string | null {
@@ -886,7 +894,7 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
 };
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */

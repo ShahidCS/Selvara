@@ -3,7 +3,8 @@
 import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
-import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, NOT_ELIGIBLE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
+import { approvalBlock } from "@/lib/rules";
+import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, NOT_ELIGIBLE, NOT_ON_COMMITTEE, deciderBase, decidesByDuty, dutiesOf, isProgrammeKind, leadsProgramme } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
@@ -26,11 +27,11 @@ export const modAllowed = (role: string, mod: string): boolean => { const m = MO
 
 /* BP-003: one rule for who may decide a four-eyes request, for the decision and for the check made when it is submitted. */
 type Asked = { kind: string; approverRoles: string[] };
-/** Whether this person may open the request to decide it: their role opens its module, or their Compliance Lead duty decides it. */
+/** Whether this person may open the request to decide it: their role opens its module, or their duty decides it (lib/duties.ts decidesByDuty). */
 export const opensRequest = (a: Actor, mod: string, x: Asked): boolean => modAllowed(a.role, mod) || decidesByDuty(a.role, a.duties ?? [], a.tier ?? "standard", x.kind, x.approverRoles);
 /** The role a kind's own checks read when this person decides it: what baseOf makes them, or their stored role when the tier took the right
  *  away (approvalBlock then says so). */
-export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return b === NOT_ELIGIBLE ? a.role : b; };
+export const decidingRole = (a: Actor, x: Asked): string => { const b = baseOf(a, x); return b === NOT_ELIGIBLE || b === NOT_ON_COMMITTEE ? a.role : b; };
 /** The active members, other than the person asking, who could decide such a request now. `rows`: read before the unit of work (connGuard.ts). */
 export const approversAmong = (rows: readonly MemberRow[], me: Actor, mod: string, x: Asked): Member[] => rows.filter((m) => {
   const a = { ...me, role: m.role, duties: dutiesOf(m.role, m.duties ?? [], me.tier ?? "standard").effective };
@@ -63,14 +64,15 @@ const expectedVersion = (r: Req): Actor["expect"] => {
   const v = Number(r.headers["x-record-version"]); const id = recordIdIn(r.path);
   return r.method !== "GET" && id && Number.isSafeInteger(v) && v > 0 ? { id, version: v } : undefined;
 };
-export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: { /** BP-003: decides a programme request, so a Compliance Lead on the Regulated plan reaches it whatever their role opens */ decides?: boolean } = {}): H {
+export function wsRoute(h: WsHelpers, mod: string | null, fn: WsHandler, opts: { /** BP-003: decides a programme request, so a Compliance Lead on the Regulated plan reaches it whatever their role opens */ decides?: boolean;
+  /** decides a Risk Committee request, so a member who holds that duty reaches it whatever their role opens */ committee?: boolean } = {}): H {
   return h.signed(async (d, r, c) => {
     if (c.a.platform || !c.a.company) return err(403, "Not permitted.");
     // duties (0037): read before any unit of work (connGuard.ts); a member who left meanwhile has none
     const f = await d.dir.dutyFacts(c.a.company.id, c.p.id); const tier: Tier = f?.tier === "regulated" ? "regulated" : "standard";
     const duties = f ? dutiesOf(c.a.role, f.duties, tier).effective : [];
     // an Internal Auditor reads the programme modules their role does not open, and changes nothing there (SOD_MATRIX section 25)
-    const leads = !!opts.decides && leadsProgramme(duties, tier); // the route still applies the request's own rules (approvalBlock)
+    const leads = (!!opts.decides && leadsProgramme(duties, tier)) || (!!opts.committee && duties.includes("risk_committee")); // the route still applies the request's own rules (approvalBlock)
     const readOnly = !leads && !!mod && !modAllowed(c.a.role, mod) && duties.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
     if (mod && !modAllowed(c.a.role, mod) && !readOnly && !leads) return err(403, "Not permitted.");
     if (readOnly && r.method !== "GET") return err(403, "Internal Auditors read this module and change nothing in it.");
@@ -137,12 +139,14 @@ export const STEP_UP = "Confirm your password first.";
 export const needsOf = (a: { needs: number; payload: Record<string, unknown> }): number => {
   const n = a.payload?.needsTotal; return typeof n === "number" && Number.isInteger(n) && n > a.needs && n <= 5 ? n : a.needs;
 };
-/** Four-eyes requests as the browser's engine shows them (names, not ids). */
+/** Four-eyes requests as the browser's engine shows them (names, not ids). `block`: why the reader cannot decide a pending one now, by the
+ *  decision's own rule (their id, role, duties and plan tier), or null; the decision buttons follow it (lib/decisionWhy.ts). */
 export async function approvalsView(t: WsTx, kinds: string[], names: Map<string, string>) {
   return (await t.approvals(kinds)).map((x) => ({
     id: x.id, kind: x.kind, title: x.title, subject: x.subject ?? undefined, requestedBy: x.requestedByName, requestedById: x.requestedBy, requestedByRole: "", payload: x.payload,
     needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
     status: x.status === "Pending" && x.expiresAt <= t.now ? "Expired" : x.status, createdAt: x.createdAt, expiresAt: x.expiresAt, decidedReason: x.decidedReason, domain: "ws" as const,
+    ...(x.status === "Pending" ? { block: approvalBlock({ key: t.actor.id, base: baseOf(t.actor, x) }, { status: x.status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, t.now) } : {}),
   }));
 }
 /** Paging phase 1c: one read of expired requests, and the most one sweep marks (the rest are marked by the next request; until then every

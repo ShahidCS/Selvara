@@ -8,7 +8,8 @@ import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
-import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
+import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { guard, reasonText, selfReason } from "@/lib/grcSod";
 import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
@@ -83,7 +84,7 @@ export function deleteRetention(e: any, category: string, asked = today(), month
 export { EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS };
 export function whyCannotDecideDelete(e: any): string | null {
   const a = pendingDelete(e);
-  return evidenceDecideDeleteBlock(!!a, getActor().base, !!a && !!selfReason("", a.requestedBy)) || (a ? engineWhy(a) : null);
+  return evidenceDecideDeleteBlock(!!a, getActor().base, !!a && !!selfReason("", a.requestedBy)) || (a ? decisionWhy(a) : null);
 }
 
 /** Any content change to accepted evidence invalidates the acceptance (a new version needs a new review). Returns whether it counted. The change

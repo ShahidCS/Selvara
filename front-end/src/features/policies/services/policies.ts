@@ -13,7 +13,8 @@ import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { actsAs, onBehalfOf } from "@/lib/delegation";
-import { approvals, approve as engineApprove, reject as engineReject, requestApproval, getApproval, sweepExpired, whyCannotApprove as engineWhy } from "@/lib/approvals";
+import { approvals, approve as engineApprove, reject as engineReject, requestApproval, getApproval, sweepExpired } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { approveReason, editorsOf, ownerReason, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
 import { POLICY_APPROVE_KIND, policyApproveTitle, policyReviewExpired, policyReviewExpiredText, requestWindowH } from "@/lib/rulesWs";
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
@@ -197,7 +198,7 @@ export function whyCannotDecideException(p: any, x: PolicyException): string | n
   const a = getApproval(x.approvalId);
   return roleReason("retrospective approval", "admin", "owner")
     || selfReason("the person who published the emergency change or its authors cannot approve it", x.by, ...(v ? editorsOf(v) : []))
-    || (a ? engineWhy(a) : "Approval record not found.");
+    || (a ? decisionWhy(a) : "Approval record not found.");
 }
 
 /* ---------- mutations ---------- */

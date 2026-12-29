@@ -64,11 +64,11 @@ const demoView = (): VendorRulesView => ({
 /** The rules and the requests to lower the count (company admins). */
 export function getVendorRules(): Promise<VendorRulesView> {
   return viaApi<VendorRulesView>(demoView, async () => {
-    const x = await apiFetch<{ cadence: unknown; criticalPeople: unknown; requests: { id: string; title: string; requestedBy: string; status: string; createdAt: number; payload: Record<string, unknown>; approvals: { by: string }[] }[] }>("/ws/vendor-settings");
+    const x = await apiFetch<{ cadence: unknown; criticalPeople: unknown; requests: { id: string; title: string; requestedBy: string; status: string; createdAt: number; payload: Record<string, unknown>; approvals: { by: string }[]; /** why the reader cannot decide it (ws/common.ts approvalsView) */ block?: string | null }[] }>("/ws/vendor-settings");
     const who = appStore.get().who;
     return { cadence: cadenceOf(x.cadence), criticalPeople: criticalPeopleOf(x.criticalPeople),
       requests: x.requests.map((r) => ({ id: r.id, title: r.title, requestedBy: r.requestedBy, status: r.status, createdAt: r.createdAt, from: num(r.payload?.from), to: num(r.payload?.to), approvals: r.approvals.map((v) => v.by),
-        mine: r.requestedBy === who, block: r.status !== "Pending" ? null : r.requestedBy === who ? MINE : null })) };
+        mine: r.requestedBy === who, block: r.status !== "Pending" ? null : r.requestedBy === who ? MINE : r.block ?? null })) };
   });
 }
 

@@ -108,12 +108,12 @@ export const COMMITTEE_KINDS = ["risk.board-evidence", "risk.acceptance.committe
 /** Owner decision of 2026-12-26 (BP-027): a Risk Analyst assesses vendors and approves nothing about them, whatever duty they hold as well. */
 export const assessesOnly = (role: string, kind: string): boolean => role === "analyst" && kind.startsWith("vendor.");
 /** What a person counts as when they decide a request of this kind: their role, or (by duty) the role the request asks for, or a role no
- *  request lists ("not-eligible") when the tier takes the right away. The shared approval rule (lib/rules.ts approvalBlock) then applies as
- *  before: never the requester, never a forbidden person, one vote each. */
+ *  request lists ("not-eligible", or "not-on-committee" for a Risk Committee request) when the tier takes the right away. The shared approval
+ *  rule (lib/rules.ts approvalBlock) then applies as before: never the requester, never a forbidden person, one vote each. */
 export function deciderBase(role: string, effective: readonly Duty[], tier: Tier, kind: string, approverRoles: readonly string[]): string {
   if (COMMITTEE_KINDS.includes(kind)) {
     if (effective.includes("risk_committee")) return approverRoles.includes(role) ? role : approverRoles[0] ?? role;
-    return tier === "regulated" ? NOT_ELIGIBLE : role;
+    return tier === "regulated" ? NOT_ON_COMMITTEE : role;
   }
   if (tier !== "regulated" || !isProgrammeKind(kind)) return role;
   if (assessesOnly(role, kind)) return role; // no vendor request lists the role, so approvalBlock refuses it
@@ -121,20 +121,21 @@ export function deciderBase(role: string, effective: readonly Duty[], tier: Tier
   if (role === "admin") return NOT_ELIGIBLE; // a Workspace Admin without Compliance Lead decides no programme request
   return role;
 }
-export const NOT_ELIGIBLE = "not-eligible";
+export const NOT_ELIGIBLE = "not-eligible", NOT_ON_COMMITTEE = "not-on-committee";
 /** BP-003: a Compliance Lead on the Regulated plan, whose duty decides the programme's requests there. */
 export const leadsProgramme = (effective: readonly Duty[], tier: Tier): boolean => tier === "regulated" && effective.includes("compliance_lead");
-/** BP-003: whether this person decides the request by their Compliance Lead duty alone, so also when their role does not open the request's
- *  module. They then see the request and the record it concerns in My Work, never the module (server/ws/requestFacts.ts). */
+/** Whether this person decides the request by their duty alone, so also when their role does not open the request's module: a Compliance Lead
+ *  on the Regulated plan the programme's requests (BP-003), a Risk Committee member on any plan the committee's own (owner decision
+ *  2026-12-29: a Member who holds the duty decides from My Work). They then see the request and the record it concerns in My Work, never the
+ *  module (server/ws/requestFacts.ts). */
 export const decidesByDuty = (role: string, effective: readonly Duty[], tier: Tier, kind: string, approverRoles: readonly string[]): boolean =>
-  !assessesOnly(role, kind) && leadsProgramme(effective, tier) && isProgrammeKind(kind) && !COMMITTEE_KINDS.includes(kind) && approverRoles.includes("admin");
+  COMMITTEE_KINDS.includes(kind) ? effective.includes("risk_committee")
+    : !assessesOnly(role, kind) && leadsProgramme(effective, tier) && isProgrammeKind(kind) && approverRoles.includes("admin");
 /** The refusal when a programme request has no Compliance Lead to decide it on the Regulated plan. */
 export const NO_COMPLIANCE_LEAD = "No Compliance Lead who could approve this: on the Regulated plan it needs one other than you and anyone who edited it. Give a colleague the duty in Team & Rules › Duties first.";
 export const POLICY_APPROVER_NOT_ELIGIBLE = "On the Regulated plan a policy is approved by a Process Owner or a Compliance Lead, so this Company Admin could not decide it. Name one of them as the approver.";
 /** The same for a vendor request. */
 export const NO_VENDOR_LEAD = `${NO_COMPLIANCE_LEAD} A Risk Analyst who holds the duty assesses vendors and does not approve them.`;
-/** The explanation a screen shows when the tier took the right away. */
-export const NOT_ELIGIBLE_WHY = "On the Regulated plan this request is decided by a Compliance Lead (Board evidence: a Risk Committee member). See Team & Rules › Duties.";
 
 /** Internal Auditor (third line): the programme modules they may read, whatever their role, and nothing they may change there. */
 export const AUDITOR_READ_MODS = ["overview", "frameworks", "controls", "evidence", "policies", "risk", "issues", "audits", "vendors", "people", "access", "auditlog", "reports", "commitments", "ai", "appsec", "trust", "questionnaires"];

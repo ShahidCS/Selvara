@@ -289,6 +289,9 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
     ws.wsPost.mockRejectedValueOnce(Object.assign(new Error("changed"), { status: 409 }));
     await expect(decideRequest(seen, "approve", WHY)).rejects.toThrow("changed");
     expect(ws.loadWorkspace).toHaveBeenCalledTimes(1); // the list is read again
+    ws.wsPost.mockRejectedValueOnce(Object.assign(new Error("No acceptance is waiting for your decision."), { status: 400 }));
+    await expect(decideRequest(seen, "approve", WHY)).rejects.toThrow("No acceptance"); expect(ws.loadWorkspace).toHaveBeenCalledTimes(2); // any refusal, as the request may be gone
+    ws.wsPost.mockRejectedValueOnce(Object.assign(new Error("offline"), { status: 0 })); await expect(decideRequest(seen, "approve", WHY)).rejects.toThrow("offline"); expect(ws.loadWorkspace).toHaveBeenCalledTimes(2);
     const [url, asSent] = ws.wsPost.mock.calls[0]; expect(url).toBe(`/ws/evidence/${ev}/delete-requests/approve`);
     const late = await call("POST", `ws/evidence/${ev}/delete-requests/approve`, asSent, priya.cookie);
     expect(late.status).toBe(409); expect(error(late)).toMatch(/changed since you opened it/);

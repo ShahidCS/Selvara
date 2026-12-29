@@ -10,8 +10,8 @@ import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
-import { RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK } from "@/lib/rulesWs";
-import { NOT_ELIGIBLE_WHY } from "@/lib/duties";
+import { RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskNoDeciderText } from "@/lib/rulesWs";
+import { NOT_ON_COMMITTEE_WHY } from "@/lib/rules";
 import { needsSecond } from "@/server/ws/risk";
 
 /* Phase 4d (ROLE_JOURNEYS_REVIEW.md section 1.1 item 8): a risk is accepted only after an Approved review, a Risk Analyst does not
@@ -129,6 +129,9 @@ describe("acceptance (item 8)", () => {
       .toEqual(["any", "any", "risk_committee", "risk_committee"]);
     await setting(p.jordan, "risk.fourEyesFrom", "medium"); await setting(p.jordan, "risk.authority.medium", "risk_manager");
     const id = await approvedRisk(p, 2, 3); // residual 6, Medium
+    expect(err(await accept(p.jordan, id))).toMatch(/^Nobody could decide this acceptance.* a Company Admin or a Process Owner who holds the Risk Manager duty/); // nobody holds it yet
+    const r = await call("POST", `team/members/${p.taylor.id}/duties`, { duty: "risk_manager", on: true, reason: "Second line for the risk programme" }, p.casey.cookie);
+    expect(r.status).toBeLessThan(300); p.taylor.cookie = await signIn(p.taylor.email);
     expect(body(await accept(p.jordan, id))).toMatchObject({ pending: true });
     expect(log("risk.acceptance.second_requested").at(-1)!.target).toMatch(/to be approved by a Risk Manager$/);
     expect(err(await second(p.casey, id))).toMatch(/approved by a Risk Manager/);
@@ -137,8 +140,6 @@ describe("acceptance (item 8)", () => {
     expect(body(await accept(p.jordan, id))).toMatchObject({ pending: true });
     await setting(p.jordan, "risk.authority.medium", "any");
     expect(err(await second(p.casey, id))).toMatch(/approved by a Risk Manager/);
-    const r = await call("POST", `team/members/${p.taylor.id}/duties`, { duty: "risk_manager", on: true, reason: "Second line for the risk programme" }, p.casey.cookie);
-    expect(r.status).toBeLessThan(300); p.taylor.cookie = await signIn(p.taylor.email);
     expect((await second(p.taylor, id)).status).toBe(200);
     expect((await riskOf(p.jordan, id)).status).toBe("Accepted");
   });
@@ -146,15 +147,16 @@ describe("acceptance (item 8)", () => {
     const p = await team();
     dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });
     const id = await approvedRisk(p, 3, 4); // residual 12, High
-    expect(body(await accept(p.taylor, id))).toMatchObject({ pending: true });
-    expect((await riskOf(p.jordan, id)).pendingAcceptance).toMatchObject({ second: "committee" });
-    expect(err(await second(p.jordan, id))).toBe(NOT_ELIGIBLE_WHY);
+    expect(err(await accept(p.taylor, id))).toBe(riskNoDeciderText("a Risk Committee member")); // the company has none yet
     // Casey asks for Jordan to be a Risk Committee member; a third admin approves
     const other = await member("morgan@acme.example", "admin", "Morgan Lee");
     const r = await call("POST", `team/members/${p.jordan.id}/duties`, { duty: "risk_committee", on: true, reason: "Named by the board resolution" }, p.casey.cookie);
     expect(r.status).toBe(202);
     expect((await call("POST", `team/approvals/${body<{ id: string }>(r).id}/approve`, { reason: "Board resolution checked" }, other.cookie)).status).toBe(200);
     p.jordan.cookie = await signIn(p.jordan.email);
+    expect(body(await accept(p.taylor, id))).toMatchObject({ pending: true });
+    expect((await riskOf(p.jordan, id)).pendingAcceptance).toMatchObject({ second: "committee" });
+    expect(err(await second(p.casey, id))).toBe(NOT_ON_COMMITTEE_WHY);
     expect((await second(p.jordan, id)).status).toBe(200);
     expect(await riskOf(p.jordan, id)).toMatchObject({ status: "Accepted", acceptance: { second: "committee", secondBy: "Jordan Avery" } });
     expect(log("risk.accepted").at(-1)!.target).toMatch(/for the Risk Committee/);

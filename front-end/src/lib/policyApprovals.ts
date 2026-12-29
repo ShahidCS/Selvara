@@ -1,13 +1,14 @@
 /* Policy approvals in the approvals queue, in the demonstration build (owner decision 2026-12-06, item 7; SOD_MATRIX section 5). Submitting a
    version for review opens one `policy.approve` request addressed to the named approver, expiring after the company's policy approval window
    (services/policyWindow.ts; the expiry is stored on the request); the decision runs
-   the queue's checks (lib/approvals.ts `whyCannotApprove`, the shared rule: not the requester, not a forbidden person, an approver role, not
+   the queue's checks (lib/decisionWhy.ts, the shared rule: not the requester, not a forbidden person, an approver role, not
    expired, one vote) on top of every policy rule, and the version record keeps the outcome. Shared by the policies store
    (features/policies/services/policies.ts), which opens, decides and closes the requests, and the one inbox (lib/approvalsWaiting.ts: My Work
    and the notifications panel), which lists them and may not import a feature. The server does the same (server/ws/policies.ts).
    A version in review without a request (submitted before this change) is decided on its record with the policy rules alone, as before. */
 import { DATA } from "./data";
-import { approvals, getApproval, whyCannotApprove as engineWhy, type Approval } from "./approvals";
+import { approvals, getApproval, type Approval } from "./approvals";
+import { decisionWhy } from "./decisionWhy";
 import { actsAs, onBehalfOf } from "./delegation";
 import { baseRole, getActor, personKey } from "./sod";
 import { approvalBlock } from "./rules";
@@ -34,7 +35,7 @@ const expired = (a: Approval, now: number) => a.status === "Expired" || (a.statu
 export function queueReason(w: ReviewVersion | undefined, changes = false): string | null {
   if (!w?.requestId || w.status !== "In review") return null;
   const a = getApproval(w.requestId); if (!a) return "The approval request of this version was not found.";
-  const why = changes ? changesWhy(a) : engineWhy(a);
+  const why = changes ? changesWhy(a) : decisionWhy(a);
   return why && expired(a, Date.now()) ? policyReviewExpired(requestWindowH(a)) : why;
 }
 function changesWhy(a: Approval): string | null {

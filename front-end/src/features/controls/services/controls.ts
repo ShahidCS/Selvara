@@ -5,7 +5,8 @@ import { nowStamp, csvCell } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { controlTitleBlock } from "@/lib/rulesWs";
-import { approve as engineApprove, getApproval, pendingFor, reject as engineReject, requestApproval, sweepExpired, whyCannotApprove as engineWhy, withdraw as engineWithdraw } from "@/lib/approvals";
+import { approve as engineApprove, getApproval, pendingFor, reject as engineReject, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
+import { decisionWhy } from "@/lib/decisionWhy";
 import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
 import { demoExportGate } from "@/services/exports";
@@ -56,7 +57,7 @@ export function exceptionState(x: ControlException): "Pending" | "Active" | "Exp
 export const exceptionsOf = (c: any): ControlException[] => c.exceptions || [];
 export function whyCannotDecideException(c: any, x: ControlException): string | null {
   const a = getApproval(x.approvalId);
-  return decideExceptionBlock(exceptionState(x), getActor().base, !!selfReason("", x.requestedBy, c.owner)) || (a ? engineWhy(a) : "Approval record not found.");
+  return decideExceptionBlock(exceptionState(x), getActor().base, !!selfReason("", x.requestedBy, c.owner)) || (a ? decisionWhy(a) : "Approval record not found.");
 }
 /** Audit the expiry of waivers once (call from event handlers, never from render). */
 export function sweepExceptions(): void {
@@ -243,7 +244,7 @@ export const anyControl = (id: string): any => DATA.controls.find((x) => x.id ==
 export const allTestsFor = (id: string): any[] => [...testsForControl(id), ...DATA.archivedTests.filter((t) => t.controls.includes(id))];
 export const isRequester = (a: { requestedBy: string }): boolean => iAm(a.requestedBy);
 export function pendingRestore(id: string) { sweepExpired(); return pendingFor(CONTROL_RESTORE).find((a) => a.subject === id); }
-export const whyCannotDecideRestore = (id: string): string | null => { const a = pendingRestore(id); return a ? engineWhy(a) : "No restore waits for a decision."; };
+export const whyCannotDecideRestore = (id: string): string | null => { const a = pendingRestore(id); return a ? decisionWhy(a) : "No restore waits for a decision."; };
 function namersOf(id: string): ControlUse {
   const has = (l: unknown) => Array.isArray(l) && l.includes(id); const named = (l: any[], f: (x: any) => unknown) => (l ?? []).filter((x) => has(f(x))).map((x) => `${x.id} ${String(x.name ?? x.title ?? "").slice(0, 80)}`.trim());
   const requirements = Object.entries(reqCtrl()).flatMap(([fw, reqs]) => Object.entries(reqs).filter(([, ids]) => has(ids)).map(([req]) => `${FW_SHORT[fw] || fw} ${req}`));
@@ -287,7 +288,7 @@ export function decideRestore(id: string, decision: "approve" | "reject" | "with
   return viaApi(() => {
     if (!a) throw new SodError("No restore waits for a decision."); const c = anyControl(id); if (!c?.archived) throw new SodError(`Control ${id} is not archived.`);
     if (decision === "withdraw") { engineWithdraw(a.id); return true; }
-    guard(engineWhy(a)); if (decision === "reject") { engineReject(a.id, reason); return true; }
+    guard(decisionWhy(a)); if (decision === "reject") { engineReject(a.id, reason); return true; }
     guard(frozenReason("control", id)); engineApprove(a.id, reason); const was = c.archived; delete c.archived;
     DATA.archivedControls = DATA.archivedControls.filter((x) => x.id !== id); DATA.controls = [...DATA.controls, c];
     DATA.tests = [...DATA.tests, ...DATA.archivedTests.filter((t) => !isIdle(t))]; DATA.archivedTests = DATA.archivedTests.filter(isIdle); refreshFrameworkCounts();

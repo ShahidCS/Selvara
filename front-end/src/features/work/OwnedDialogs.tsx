@@ -1,4 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
+import { COMMITTEE_KINDS } from "@/lib/duties";
 /* GAP-028/GAP-045 (owner decision, Low batch 4b): the owner path from My Work. A person who owns an issue, a risk treatment action or an AI
    system, but whose role cannot open that module, updates it here: progress notes and a closure proposal for an issue, progress notes and
    "done" for an action, the description and signal triage for an AI system. Production: the server decides every change (server/ws/owned.ts)
@@ -223,7 +224,7 @@ export function OwnedAiDialog({ id, close }: { id: string; close: () => void }) 
   );
 }
 
-/** BP-003: a request a Compliance Lead decides by duty, not by role: what it changes, then approve or reject with a
+/** BP-003: a request a Compliance Lead or a Risk Committee member decides by duty, not by role: what it changes, then approve or reject with a
  *  reason (ReasonDialog). */
 function RequestDialog({ id, close }: { id: string; close: () => void }) {
   const L = useLayer(); const r = useOwned().requests?.find((x) => x.id === id);
@@ -233,14 +234,15 @@ function RequestDialog({ id, close }: { id: string; close: () => void }) {
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }} data-testid="duty-request">
-        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You decide this as a Compliance Lead. What it changes, and the record it concerns, are shown here.</p>
+        <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>You decide this as a {COMMITTEE_KINDS.includes(r.kind) ? "Risk Committee member" : "Compliance Lead"}. What it changes, and the record it concerns, are shown here.</p>
         <Facts items={[["Request", r.title], ["Requested by", r.requestedBy], ["Expires", <When key="exp" at={r.expiresAt} />]]} />
         <dl className="meta-grid lstart" style={{ gridTemplateColumns: "max-content minmax(0,1fr)" }}>
           {r.facts.map((f, k) => <Fragment key={k}><dt style={{ maxWidth: "18rem", whiteSpace: "normal" }}>{f.label}{f.was !== undefined ? <> <span className="tag">changed</span></> : null}</dt><dd style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.was !== undefined ? <><span style={{ color: "var(--muted)" }}>Now: {f.was || "empty"}</span><br /></> : null}{f.value}</dd></Fragment>)}
         </dl>
         {r.kind === "risk.import" ? <ImportDiffView id={r.id} /> : null}
+        {r.approveBlock ? <p id="duty-approve-off" style={{ margin: 0, fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{r.approveBlock}</p> : null}
       </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-danger" onClick={() => ask("reject")}>Reject</button><button className="btn btn-decide" onClick={() => ask("approve")}><Icon name="check" />Approve</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button><button className="btn btn-danger" onClick={() => ask("reject")}>Reject</button><button className="btn btn-decide" disabled={!!r.approveBlock} aria-describedby={r.approveBlock ? "duty-approve-off" : undefined} onClick={() => ask("approve")}><Icon name="check" />Approve</button></LayerFoot>
     </>
   );
 }

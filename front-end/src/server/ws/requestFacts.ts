@@ -1,10 +1,11 @@
-/* Server-only. BP-003: what a Compliance Lead on the Regulated plan reads in My Work to decide a programme request that is theirs by duty
-   and not by role: the request, and only the facts of the record it concerns (never the module, its list or its audit log). insight.ts asks for it
+/* Server-only. What a person reads in My Work to decide a request that is theirs by duty and not by role (BP-003: a Compliance Lead on the
+   Regulated plan a programme request; a Risk Committee member on any plan the committee's acceptances): the request, and only the facts of the
+   record it concerns (never the module, its list or its audit log). insight.ts asks for it
    only when this person may decide the request now (lib/duties.ts decidesByDuty, then the shared approvalBlock); the decision goes through
    the request's own route, which checks everything again. A kind with no facts here still shows its title, requester and expiry. */
 import type { OwnedRequest, RequestFact } from "@/lib/actionable";
 import { ROPA_RETIRE_KIND, ROPA_VERSION_KIND, ropaFieldsOf, ropaRows } from "@/lib/ropaRegister";
-import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText } from "@/lib/rulesWs";
+import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText, riskBand } from "@/lib/rulesWs";
 import { CRITICAL_APPROVERS_KIND } from "@/lib/vendorPolicy";
 import type { ApprovalRow } from "../directory";
 import type { Control } from "./assurance";
@@ -56,9 +57,12 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
       return { ...(x ? { ref: x.id } : {}), facts: x ? [...fact("Justification", x.reason), ...fact("Decide by", x.dueBy)] : [] };
     }
     case "risk.import": return { facts: [...fact("File", s(p.fileName)), ...fact("New risks", s(p.nNew)), ...fact("Updated risks", s(p.nUpd))] }; // the rows are read from the import itself
-    case "risk.acceptance.second": case "risk.owner-acceptance": {
-      const r = await record<Risk>("risk", p.riskId); const x = r?.pendingAcceptance; if (!r || !x) return { facts: [] };
-      return { facts: [...fact("Risk", `${r.id} ${r.title}`), ...fact("Description", r.desc), ...fact("Owner", r.owner), ...fact("Residual score", s(x.score)), ...fact("Accepted by", x.by), ...fact("Until", x.until), ...fact("Rationale", x.note), ...fact("Compensating measures", x.comp ?? "")] };
+    case "risk.acceptance.second": case "risk.acceptance.committee": case "risk.board-evidence": case "risk.owner-acceptance": { // the acceptance and the assessment it rests on, for this risk only
+      const r = await record<Risk>("risk", p.riskId); const x = r?.pendingAcceptance; if (!r || !x || x.approvalId !== a.id) return { facts: [] };
+      const rated = (l: number, i: number) => `${l * i} (${riskBand(l * i)}): likelihood ${l}, impact ${i}`; const b = x.board;
+      return { facts: [...fact("Risk", `${r.id} ${r.title}`), ...fact("Description", r.desc), ...fact("Owner", r.owner), ...fact("Category", r.cat), ...fact("Review", r.review), ...fact("Mapped controls", list(r.linked)),
+        ...fact("Inherent score", rated(r.l, r.i)), ...fact("Current score", rated(r.cl, r.ci)), ...fact("Residual score", rated(r.rl, r.ri)), ...fact("Accepted by", x.by), ...fact("Recorded by", x.recordedBy ?? ""), ...fact("Until", x.until), ...fact("Rationale", x.note), ...fact("Compensating measures", x.comp ?? ""),
+        ...(b ? [...fact("Board decision", `${b.ref}, ${b.date}`), ...fact("Approving body", b.body), ...fact("Minutes", b.minutes)] : [])] };
     }
     case "report.distribution": {
       const r = (p.rec ?? {}) as Record<string, unknown>;
@@ -94,6 +98,7 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
     default: return { facts: [] };
   }
 }
-export async function requestView(t: WsTx, a: ApprovalRow): Promise<OwnedRequest> {
-  return { id: a.id, kind: a.kind, title: a.title, subject: String(a.subject ?? ""), requestedBy: a.requestedByName, expiresAt: a.expiresAt, ...(await factsOf(t, a)) };
+/** `approveBlock`: why the reader can only reject it now, by the decision's own rule. */
+export async function requestView(t: WsTx, a: ApprovalRow, approveBlock?: string | null): Promise<OwnedRequest> {
+  return { id: a.id, kind: a.kind, title: a.title, subject: String(a.subject ?? ""), requestedBy: a.requestedByName, expiresAt: a.expiresAt, ...(approveBlock ? { approveBlock } : {}), ...(await factsOf(t, a)) };
 }

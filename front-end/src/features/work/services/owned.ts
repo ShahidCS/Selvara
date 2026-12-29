@@ -28,11 +28,12 @@ export const triageAiSignal = (id: string, sid: string, action: "risk" | "issue"
   API_ON ? wsPost<{ ref: string }>(`/ws/work/owned/ai/${seg(id)}/signals/${seg(sid)}/${action}`, action === "dismiss" ? { reason } : {})
     : demo(() => triageAiSignalDemo(id, sid, action, reason));
 
-/** BP-003: a Compliance Lead's decision on a request listed in My Work, through that request's own route (which checks the duty, the request
- *  and the reason again). Production only: the demonstration has no duties. An emergency policy change is decided in the policy viewer. When the
- *  record changed since My Work read it (409), the list is read again so the person looks at it as it is now. */
+/** BP-003: a Compliance Lead's or a Risk Committee member's decision on a request listed in My Work, through that request's own route (which checks the duty, the request
+ *  and the reason again). Production only: the demonstration has no duties. An emergency policy change is decided in the policy viewer. When it
+ *  is refused (the record changed since My Work read it, or the request expired or was decided meanwhile), the list is read again so the person
+ *  looks at it as it is now. */
 export const decideRequest = (r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> =>
-  sendDecision(r, decision, reason).catch(async (e) => { if ((e as { status?: number })?.status === 409) await loadWorkspace(); throw e; });
+  sendDecision(r, decision, reason).catch(async (e) => { const st = (e as { status?: number })?.status ?? 0; if (st >= 400 && st < 500) await loadWorkspace().catch(() => undefined); throw e; });
 function sendDecision(r: OwnedRequest, decision: "approve" | "reject", reason: string): Promise<unknown> {
   const on = seg(r.subject);
   switch (r.kind) {
@@ -40,7 +41,8 @@ function sendDecision(r: OwnedRequest, decision: "approve" | "reject", reason: s
     case "evidence.delete": return wsPost(`/ws/evidence/${on}/delete-requests/${decision}`, { reason, seen: r.seen });
     case "control.exception": return wsPost(`/ws/controls/${on}/exceptions/${seg(r.ref ?? "")}`, { decision, reason });
     case "risk.import": return wsPost(`/ws/risk-imports/${seg(r.id)}/${decision}`, { reason });
-    case "risk.acceptance.second": return wsPost(`/ws/risks/${on}/second-approval/decision`, { decision, reason });
+    case "risk.acceptance.second": case "risk.acceptance.committee": return wsPost(`/ws/risks/${on}/second-approval/decision`, { decision, reason });
+    case "risk.board-evidence": return wsPost(`/ws/risks/${on}/board-evidence/decision`, { decision, reason });
     case "risk.owner-acceptance": return wsPost(`/ws/risks/${on}/concurrence/decision`, { decision, reason });
     default: return wsPost(`${SERVER_ROUTES[r.kind] ?? "/ws/four-eyes"}/${seg(r.id)}/${decision}`, { reason });
   }

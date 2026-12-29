@@ -9,7 +9,7 @@ import { IMPORT_SINCE_TEXT, unchangedText, type ImportDiff, type ImportDiffChang
 import { riskImportDiff } from "@/features/risk/services/riskImport";
 
 const KIND: Record<ImportDiffRow["kind"], [cls: string, icon: string, label: string]> = {
-  update: ["info", "edit", "Update"], new: ["ok", "plus", "New risk"], closed: ["neutral", "dot", "Closed: left unchanged"], skipped: ["neutral", "x", "Skipped"],
+  update: ["info", "edit", "Update"], new: ["ok", "plus", "New risk"], closed: ["neutral", "dot", "Closed: left unchanged"], waiting: ["warn", "clock", "Acceptance waiting: left unchanged"], skipped: ["neutral", "x", "Skipped"],
 };
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const shown = (v: string) => (v ? v : <span style={{ color: "var(--muted)", fontWeight: 400 }}>Not set</span>);
@@ -51,7 +51,7 @@ export default function ImportDiffView({ id }: { id: string }) {
   if (state.key !== want) return <Skeleton rows={3} label="Loading the changes" />;
   if (state.err || !state.d) return <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{state.err || "The changes could not be loaded."}</span></p>;
   const d = state.d; const c = d.counts; const last = Math.min(d.from + d.page, c.rows);
-  const rowsText = [plural(c.update, "update"), `${c.new} new`, ...(c.closed ? [`${c.closed} closed, left unchanged`] : []), ...(c.skipped ? [`${c.skipped} skipped`] : [])].join(", ");
+  const rowsText = [plural(c.update, "update"), `${c.new} new`, ...(c.closed ? [`${c.closed} closed, left unchanged`] : []), ...(c.waiting ? [`${c.waiting} with an acceptance waiting, left unchanged`] : []), ...(c.skipped ? [`${c.skipped} skipped`] : [])].join(", ");
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="risk-import-diff">
       <KvCard id={`${base}-sum`} title="Staged import" items={[
