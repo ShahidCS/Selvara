@@ -238,12 +238,12 @@ async function controlsData(t: WsTx, members: Member[]) { // members read before
   const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.controls.has(id); // an auditor: only what is shared with them
   // automated tests name employees' accounts as evidence: only admins (who see them in Integrations anyway) get those names
   const tests = (await t.list<Test>("test")).map((x) => x.data).map((x) => (isAutomated(x.id) && t.actor.role !== "admin" && x.items.length ? { ...x, items: [{ item: `${x.items.length} item${x.items.length === 1 ? "" : "s"} (an admin sees them in Integrations)`, result: x.result }] } : x));
-  const all = (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)).map((x) => (scope ? { ...x, backingLost: undefined } : x)); // why a Pass is held is for the company, not its auditor
+  const all = (await t.list<Control>("control")).map((x) => x.data).filter((x) => sees(x.id)).map((x) => (scope ? { ...x, backingLost: undefined, ...(x.exceptions ? { exceptions: x.exceptions.map(({ decidedBy: _by, decidedReason: _why, ...e }) => (void _by, void _why, e)) } : {}) } : x)); // why a Pass is held, or an exception was refused, is for the company, not its auditor
   const kept = tests.filter((x) => !scope || x.controls.some(sees)).map((x) => (scope ? { ...x, controls: x.controls.filter(sees) } : x)); // an auditor: only shared control ids
   // BP-015: archived controls, and the tests that cover nothing else, are answered apart, so no list, count or roll-up holds them
   const gone = new Set(all.filter((x) => x.archived).map((x) => x.id)); const idle = (x: Test) => x.controls.length > 0 && x.controls.every((id) => gone.has(id));
   const out = { controls: all.filter((x) => !x.archived), archivedControls: all.filter((x) => x.archived), tests: kept.filter((x) => !idle(x)), archivedTests: kept.filter(idle),
-    approvals: (await approvalsView(t, [...EXC, CONTROL_RESTORE], names)).filter((a) => sees(String(a.subject ?? ""))), members, library: LIB_CONTROLS };
+    approvals: (await approvalsView(t, [...EXC, CONTROL_RESTORE], names)).filter((a) => sees(String(a.subject ?? ""))).map((a) => (scope ? { ...a, decidedReason: undefined } : a)), members, library: LIB_CONTROLS };
   if (scope) for (const x of [...out.tests, ...out.archivedTests]) { // nor the id of evidence that is not shared with them (every row is their own copy, above)
     if (x.evidenceId && !scope.evidence.has(x.evidenceId)) delete x.evidenceId;
     if (x.pending?.evidenceId && !scope.evidence.has(x.pending.evidenceId)) x.pending = { ...x.pending, evidenceId: undefined };
