@@ -4,12 +4,13 @@ import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { decideApproval, handlerFor, hoursLeft, myRequest, settle, sodMessage, whyCannotDecide, withdrawApproval, withdrawNeedsElevation } from "@/lib/approvalFlow";
 import { approvals } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
-import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
+import { RESET_REVIEW_KINDS, resetReview, withoutNotes } from "@/lib/resetReview";
 import { useElevation } from "@/lib/elevation";
 import { ResetFacts } from "@/components/kit/ResetFacts";
 import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
+import { baseRole } from "@/lib/sod";
 import { requestReason } from "@/lib/requestReason";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { demoDecision } from "@/services/identity";
@@ -36,7 +37,7 @@ export function DecisionForm({ title, verb, onSubmit, close, record, given }: { 
 
 /** Four-eyes inbox for the approval kinds a module owns. Requester sees Withdraw only; others see Approve/Reject (disabled with the reason text). */
 export function PendingApprovals({ kinds, title = "Pending approval", subjectLabel = "Subject" }: { kinds: string[]; title?: string; subjectLabel?: string }) {
-  useData(); useApp((s) => s.role);
+  useData(); const role = useApp((s) => baseRole(s.role));
   const L = useLayer(); const elev = useElevation();
   useEffect(() => { settle(); const iv = setInterval(settle, 30_000); return () => clearInterval(iv); }, []);
   const all = approvals.get().list.filter((a) => kinds.includes(a.kind));
@@ -73,7 +74,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
             return (
               <tr key={a.id}>
                 <td className="strong num" style={{ whiteSpace: "nowrap" }}>{a.id}</td><td>{a.subject || "—"}</td>
-                <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}<ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} /></td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}<ReasonGiven by={a.requestedBy} reason={requestReason(withoutNotes(a.kind, a.payload, a.approverRoles.includes(role) || mine))} /></td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.requestedBy}</td>
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={a.approvals} label="" /></td>

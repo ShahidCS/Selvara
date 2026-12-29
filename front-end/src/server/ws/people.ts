@@ -14,6 +14,7 @@ import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, ty
 import { sendMail } from "../mail";
 import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } from "../passwordRecovery";
 import { RECOVERY_MEMBER, RECOVERY_REASONS, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
+import { withoutNotes } from "@/lib/resetReview";
 import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock, isoDayOf } from "@/lib/rulesWs";
 import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
@@ -199,10 +200,14 @@ export async function mailMfaReset(d: Deps, tenantId: string, userId: string, co
 export const PEOPLE_KINDS = ["mfa-reset-member", RECOVERY_MEMBER, "offboard"];
 /** The module's own entry for each kind (ws/flow.ts too). */
 export const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", [RECOVERY_MEMBER]: "person.password.recovery", offboard: "person.offboard" };
-/** The requests, with when an approved recovery's unused link ends: until then its requester may withdraw it. Read outside the unit of work. */
-export async function withLinks<T extends { id: string; kind: string; status: string; payload: Record<string, unknown> }>(d: Deps, rows: T[]) {
-  const out: (T & { linkUntil?: number })[] = [];
-  for (const a of rows) { const x = a.kind === RECOVERY_MEMBER && a.status === "Approved" ? await recoveryLinkOf(d, String(a.payload.personId), a.id) : null; out.push(x ? { ...a, linkUntil: x.expires } : a); }
+/** The requests as this person may read them (the notes of an identity request are for the admins and owners who decide it), with when an approved
+ *  recovery's unused link ends: until then its requester may withdraw it. Read outside the unit of work. */
+export async function withLinks<T extends { id: string; kind: string; status: string; payload: Record<string, unknown> }>(d: Deps, role: string, rows: T[]) {
+  const out: (T & { linkUntil?: number })[] = []; const decides = ["admin", "owner"].includes(role);
+  for (const row of rows) {
+    const a = { ...row, payload: withoutNotes(row.kind, row.payload, decides) };
+    const x = a.kind === RECOVERY_MEMBER && a.status === "Approved" ? await recoveryLinkOf(d, String(a.payload.personId), a.id) : null; out.push(x ? { ...a, linkUntil: x.expires } : a);
+  }
   return out;
 }
 /** Requests that ran out are closed once, as the system, with their module's own entry. */
@@ -220,7 +225,7 @@ export function peopleRoutes(h: WsHelpers) {
       const shown = c.actor.role === "admin" ? members : members.map((p) => (p.suspended ? { ...p, suspended: { at: p.suspended.at } } : p));
       return { people: await workforce(t, shown), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
     });
-    return ok({ ...x, approvals: await withLinks(d, x.approvals) });
+    return ok({ ...x, approvals: await withLinks(d, c.actor.role, x.approvals) });
   });
   /** BP-017: the details asked for, checked: one address per person (members, suspended ones too, and contractors), a real vendor, an active sponsor. */
   const detailsIn = async (t: WsTx, b: Record<string, unknown>, rows: readonly MemberRow[], self: Contractor | null) => {

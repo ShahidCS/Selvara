@@ -2,7 +2,7 @@
  * what the caller needs for wsLog / toast; the caller then does wsLog / toast / bumpData.
  * The real API MUST enforce authorization, step-up / four-eyes for MFA reset and offboarding, and write the audit entry itself. */
 import { DATA } from "@/lib/data";
-import { registerKind, settle } from "@/lib/approvalFlow";
+import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
@@ -113,7 +113,7 @@ registerKind(KIND_MEMBER, {
     u.mfa = false; u.sessionsRevoked = true; u.mustReenrol = true; u.recoveryCodesValid = false;
     wsLog("person.mfa.reset", `${u.name}; approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
   },
-  closed: (a) => { wsLog("person.mfa.reset." + a.status.toLowerCase(), `${a.subject}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("person.mfa.reset." + a.status.toLowerCase(), `${a.subject}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Revokes every access grant of a person and closes their open access requests. Returns the number of grants removed. */
@@ -197,7 +197,7 @@ registerKind("offboard", {
     if (memberRole(p) === ADMIN_ROLE && adminCount() <= 1) { wsLog("person.offboard.blocked", `${p.name}; last remaining admin`, "Access"); return; }
     executeOffboard(p, String(a.payload.transferTo), a.approvals.map((x) => x.by).join(", "));
   },
-  closed: (a) => { wsLog("person.offboard." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("person.offboard." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Offboarding. Accounts holding privileged access (Admin / Super admin grants or a privileged role) need a second approver; otherwise it completes now.

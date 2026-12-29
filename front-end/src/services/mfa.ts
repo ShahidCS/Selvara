@@ -9,7 +9,7 @@ import { API_ON } from "@/lib/rbac";
 import { wsMeta } from "./ws";
 import { MFA_REQUESTS, TENANT_ADMINS, CUSTOMERS } from "@/lib/platform";
 import { adminLog } from "@/lib/adminAudit";
-import { settle, registerKind, TICKET_RE } from "@/lib/approvalFlow";
+import { endedBy, settle, registerKind, TICKET_RE } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
@@ -118,7 +118,7 @@ registerKind(KIND_ADMIN, {
     if (row) { row.status = a.status; row.decidedBy = by; row.decidedAt = stamp(); }
     if (adm && adm.mfa === "Reset pending") adm.mfa = String(a.payload.prevMfa || "Enrolled");
     adminLog("mfa.reset." + a.status.toLowerCase(), `${a.subject}, ${custName(String(a.payload.custId))}`, {
-      tenant: String(a.payload.custId), before: "Reset pending", after: `Reset ${a.status.toLowerCase()}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, categories: ["Authentication", "Identity"],
+      tenant: String(a.payload.custId), before: "Reset pending", after: `Reset ${a.status.toLowerCase()}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, actor: endedBy(a), categories: ["Authentication", "Identity"],
     });
   },
 });
@@ -167,8 +167,8 @@ const isRecovery = (a: Approval) => a.kind === RECOVERY_MEMBER || a.kind === REC
 /** Demonstration: a newer request, or leaving the company, ends the person's unused link. */
 export const endRecoveryLinks = (kind: string, subject: string) => { for (const a of approvals.get().list) if (a.kind === kind && isSamePerson(a.subject, subject)) delete a.payload.linkUntil; };
 export const linkSent = (a: Approval) => { a.payload.linkUntil = Date.now() + RECOVERY.LINK_MS; };
-const recoveryLog = (a: Approval, what: string, detail: string) => (a.kind === RECOVERY_MEMBER ? wsLog(`person.password.recovery${what === "approved" ? "" : `.${what}`}`, `${a.subject}; ${detail}`, "Access")
-  : adminLog(`password.recovery.${what}`, `${a.subject}, ${custName(String(a.payload.custId))}`, { tenant: String(a.payload.custId), after: detail, categories: ["Authentication", "Identity"] }));
+const recoveryLog = (a: Approval, what: string, detail: string) => (a.kind === RECOVERY_MEMBER ? wsLog(`person.password.recovery${what === "approved" ? "" : `.${what}`}`, `${a.subject}; ${detail}`, "Access", endedBy(a))
+  : adminLog(`password.recovery.${what}`, `${a.subject}, ${custName(String(a.payload.custId))}`, { tenant: String(a.payload.custId), after: detail, actor: endedBy(a), categories: ["Authentication", "Identity"] }));
 /** Demonstration: the requester withdraws an approved recovery while its link is unused. */
 export function withdrawRecoveryLink(id: string): void {
   const a = approvals.get().list.find((x) => x.id === id); if (!a || !isRecovery(a) || !linkUntil(a)) throw new SodError("There is no unused link to withdraw.");
@@ -182,7 +182,7 @@ export const recoveryStale: Record<string, (a: Approval) => string | null> = {
 for (const kind of [RECOVERY_MEMBER, RECOVERY_ADMIN]) registerKind(kind, {
   withdrawUnelevated: true,
   stale: (a) => recoveryStale[kind]?.(a) ?? null,
-  describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
+  describe: (a) => `Ticket ${a.ticket}`,
   apply: (a) => { linkSent(a); recoveryLog(a, "approved", `approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
   closed: (a) => recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`),
 });

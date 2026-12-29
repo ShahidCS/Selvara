@@ -9,6 +9,11 @@ const CHECKS: [string, string, string][] = [ // the platform's key, the demonstr
   ["id", "idCheck", "Identity document or the company's own identity process checked"],
 ];
 export const RESET_REVIEW_KINDS: readonly string[] = ["mfa-reset-member", "mfa-reset-admin", "password-recovery-member", "password-recovery-admin"];
+/** The request as somebody may read it who does not decide it (an Internal Auditor): without the requester's notes. */
+export function withoutNotes(kind: string, payload: Record<string, unknown>, decides: boolean): Record<string, unknown> {
+  if (decides || !RESET_REVIEW_KINDS.includes(kind)) return payload;
+  const { reasonText: _r, details: _d, ...rest } = payload; void _r; void _d; return rest;
+}
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 export function resetReview(p: Record<string, unknown>, ticket = ""): ResetReview {
   const c = p.checks; const done = (i: number, key: string, demo: string) => (Array.isArray(c) ? c[i] === true || c.includes(key) : !!c && typeof c === "object" && (c as Record<string, unknown>)[demo] === true);

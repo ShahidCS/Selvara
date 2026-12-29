@@ -25,7 +25,7 @@ const recipientGone = (name: string) => `${name} was to receive the work and is 
 export function flowRoutes(h: WsHelpers) {
   const list = wsRoute(h, "people", async (d, _r, c) => {
     const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
-    return ok(await withLinks(d, await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); })));
+    return ok(await withLinks(d, c.actor.role, await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); })));
   });
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];

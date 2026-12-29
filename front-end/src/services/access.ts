@@ -3,7 +3,7 @@
  * The real API MUST enforce who may approve/deny (not the requester), who may review, and write the audit entry itself.
  * Creating a request lives in features/work/RequestModals.tsx (AccessRequestForm, shared with My Work). */
 import { DATA } from "@/lib/data";
-import { decideApproval, registerKind, settle, whyCannotDecide } from "@/lib/approvalFlow";
+import { endedBy, decideApproval, registerKind, settle, whyCannotDecide } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS } from "@/lib/requests";
@@ -99,7 +99,7 @@ registerKind(KIND_ACCESS, {
   closed: (a) => {
     const r = ACCESS_REQUESTS.find((x) => x.id === a.payload.reqId); if (!r) return;
     r.status = a.status === "Expired" ? "Expired" : "Denied"; r.stage = ""; r.decisionReason = a.decidedReason || a.status; if (a.status === "Rejected") r.decidedBy = getActor().name;
-    wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", a.status === "Expired" ? "System" : undefined);
+    wsLog("access.request." + (a.status === "Expired" ? "expired" : "denied"), `${r.user} → ${r.system}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a));
   },
 });
 

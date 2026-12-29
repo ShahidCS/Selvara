@@ -27,6 +27,8 @@ export interface KindHandler {
    *  for example the MFA withdraw route). Only the requester still: the engine's withdraw refuses anyone else. */
   withdrawUnelevated?: boolean;
 }
+/** Who a request's end is recorded under: System when its time ran out, whoever opens the page; else the person who ended it. */
+export const endedBy = (a: Approval): string | undefined => (a.status === "Expired" ? "System" : undefined);
 const handlers = new Map<string, KindHandler>();
 const settled = new Set<string>();
 export const registerKind = (kind: string, h: KindHandler) => { handlers.set(kind, h); };

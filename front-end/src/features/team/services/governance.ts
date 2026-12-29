@@ -3,7 +3,7 @@
    that stops it (pause, lengthen, hold) is immediate. The real API must enforce every rule and run rules and purges as server jobs. */
 import { RETENTION_DEFS, type RetentionDef } from "@/lib/retention";
 import { DATA } from "@/lib/data";
-import { registerKind } from "@/lib/approvalFlow";
+import { endedBy, registerKind } from "@/lib/approvalFlow";
 import { getApproval, requestApproval } from "@/lib/approvals";
 import { WS_AUDIT, wsLog } from "@/lib/audit";
 import { clampText, secureHex } from "@/lib/security";
@@ -71,7 +71,7 @@ export function requestEnable(id: string, reason: string) {
 registerKind("team-rule", {
   describe: (a) => `Turn on rule ${a.subject}`,
   apply: (a) => { const r = RULES.find((x) => x.id === a.payload.id); if (!r) return; r.status = "Active"; r.approvedBy = a.approvals.map((x) => x.by).join(", "); wsLog("team.rule.enabled", `${r.id} ${r.name}; requested by ${a.requestedBy}, approved by ${r.approvedBy}`, "System"); bumpData(); },
-  closed: (a) => { const r = RULES.find((x) => x.id === a.payload.id); if (r && r.status === "Pending approval") r.status = r.approvedBy ? "Paused" : "Draft"; wsLog("team.rule.enable_" + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "System"); bumpData(); },
+  closed: (a) => { const r = RULES.find((x) => x.id === a.payload.id); if (r && r.status === "Pending approval") r.status = r.approvedBy ? "Paused" : "Draft"; wsLog("team.rule.enable_" + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "System", endedBy(a)); bumpData(); },
 });
 /** Pausing is immediate (safe direction). Turning it back on needs approval again. */
 export function pauseRule(id: string) {

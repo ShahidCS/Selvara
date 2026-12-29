@@ -8,7 +8,7 @@ import { BRANDS, DEFAULT_BRAND, isBrand } from "@/lib/brand";
 import { CUSTOM_BOUNDS, acct, isPreset, ruleFor, saveAcct, validCustom } from "@/lib/accountSecurity";
 import { saveTrustedNets, trustedNets, type TrustedNet } from "@/lib/ipGuard";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
-import { registerKind, settle } from "@/lib/approvalFlow";
+import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
@@ -113,7 +113,7 @@ const issue = (email: string, role: string, by: string): Invitation => {
 registerKind("team-invite", {
   describe: (a) => `Invite ${a.payload.email} as ${a.payload.role}`,
   apply: (a) => { issue(String(a.payload.email), String(a.payload.role), a.requestedBy + " (approved by " + a.approvals.map((x) => x.by).join(", ") + ")"); },
-  closed: (a) => { wsLog("member.invite." + a.status.toLowerCase(), `${a.payload.email} (${a.payload.role})${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.invite." + a.status.toLowerCase(), `${a.payload.email} (${a.payload.role})${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 registerKind("team-role", {
   describe: (a) => `${a.payload.from} → ${a.payload.role}`,
@@ -122,7 +122,7 @@ registerKind("team-role", {
     p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role");
     wsLog("member.role.changed", `${p.name}: ${a.payload.from} → ${a.payload.role}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
-  closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Invite a member. Privileged roles (admin, owner, super*) and the Billing admin need a second admin; others are issued now. The role must be a
@@ -215,7 +215,7 @@ registerKind("team-resume", {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
     delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
-  closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /* ---------- sign-in protection settings (docs/security/SOD_MATRIX.md section 12) ---------- */
@@ -347,7 +347,7 @@ registerKind("team-network", {
   },
   closed: (a) => {
     const n = trustedNets().find((x) => x.id === a.payload.id); if (n && n.status === "Pending") { n.status = "Removed"; saveTrustedNets(); }
-    wsLog("team.network." + a.status.toLowerCase(), `${a.payload.net}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access");
+    wsLog("team.network." + a.status.toLowerCase(), `${a.payload.net}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a));
   },
 });
 
