@@ -24,11 +24,15 @@ import { heldText, pausedText, requirementState, type Enforce, type RequirementN
 import type { Deps } from "../types";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { governanceIn } from "../ws/common";
-import { logSecurityEvent } from "../errors";
+import { logFailure, logSecurityEvent } from "../errors";
+import { sendMail } from "../mail";
+import { sendWithin } from "../runTime";
 import { connectionOf, type SsoConnection } from "./connection";
 
 export const SSO_REQUIRED = "Your company signs in with single sign-on. Choose Use single sign-on.";
 export const BREAK_GLASS_MAX = 2;
+/** The time the emails to the people whose session ended may take. */
+const TELL_MS = 8_000;
 export type { Enforce };
 
 export async function enforceOf(d: Deps, tenantId: string): Promise<Enforce> {
@@ -114,19 +118,24 @@ export async function breakGlassUsed(d: Deps, tenantId: string, p: { id: string;
 
 /** Ends, in this company, the open sessions of the people single sign-on now covers that did not come through its connection (break-glass
  *  admins keep theirs). Called once a change to `sso.enforce` is applied, and when the connection is turned on again. Audited in the
- *  company's log with the number ended; returns it. A person's newest 50 sessions are read (sessionsOf), which covers every open one in
+ *  company's log with the number ended; returns it. Each person whose session ended is emailed once, except `by`, who made the change (a few
+ *  seconds at most, and a failure never fails the change). A person's newest 50 sessions are read (sessionsOf), which covers every open one in
  *  practice: a session lasts at most its absolute limit. */
-export async function endUncoveredSessions(d: Deps, tenantId: string, ip: string): Promise<number> {
-  const now = d.now(); let n = 0;
+export async function endUncoveredSessions(d: Deps, tenantId: string, ip: string, by = ""): Promise<number> {
+  const now = d.now(); let n = 0; const people = new Map<string, string>();
   if ((await enforceOf(d, tenantId)) === "off") return 0;
   for (const m of await d.dir.membersOutside(tenantId, [])) { // every active member: outside no domain at all, and never cut short as `members` is
     const p = await d.store.profileByEmail(m.email); if (!p) continue;
     const req = await ssoRequirement(d, tenantId, { id: p.id, email: p.email }, ip); if (!req || req.breakGlass) continue;
     for (const s of await d.store.sessionsOf(p.id)) {
       if (s.revokedAt || s.expiresAt <= now || s.tenantId !== tenantId || s.ssoConnection === req.conn.id) continue;
-      await d.store.updateSession(s.idHash, { revokedAt: now, revokedWhy: "Single sign-on is now required" }); n += 1;
+      await d.store.updateSession(s.idHash, { revokedAt: now, revokedWhy: "Single sign-on is now required" }); n += 1; if (p.id !== by) people.set(p.id, p.email);
     }
   }
   if (n) await d.store.audit({ at: now, actor: "System", action: "sso.sessions.ended", target: `${n} session(s) not through single sign-on ended: single sign-on is now required`, cat: "Access", space: "ws", ip, tenantId });
+  if (people.size) {
+    const { company } = await d.dir.joinPolicy(tenantId);
+    await sendWithin([...people.values()].map((to) => () => sendMail(d, to, { t: "sso-required", company, link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip })), TELL_MS, (e) => logFailure("sso (sessions ended, email)", e));
+  }
   return n;
 }

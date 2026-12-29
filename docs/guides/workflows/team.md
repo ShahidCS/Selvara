@@ -267,6 +267,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A suspended member's access is resumed | the member | in-app |
 | A member is suspended or removed | nobody: the company's HR process tells them. A suspended person reads it when they sign in with the right password, never why | none |
 | A suspended member asks to join again | the member: a Company Admin resumes their access, never why | email |
+| A request about a new Company Owner, a governance setting or a duty is made | the other active Company Admins (for a duty, not the member), with a link to Requests | in-app |
+| The identity provider asks for something a company admin decides (Provisioning) | the active Company Admins, never the person it is about, with a link to Provisioning | in-app |
+| Selvara staff meet a request the company can now decide itself | the person who asked, once: withdraw it and ask again | in-app |
+| Single sign-on becomes required and a person's session ends | that person, once; never the admin who made the change | email |
+| Somebody cannot join at their first single sign-on or through provisioning because every seat is taken | the active Company Admins and Billing admins, at most once a day for the company, without the address | in-app |
 
 ## 9. Audit log events
 
@@ -297,6 +302,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | scim.user.created / scim.user.updated / scim.user.deactivated / scim.user.reactivated / scim.user.deleted / scim.user.refused / scim.user.held / scim.held.discarded / scim.held.superseded / member.provisioned | the company's identity provider creates, renames, deactivates, reactivates or removes a person through SCIM; a change is refused (the last two admins) or held (a privileged person, or a burst); an admin applies or discards a held change | actor SCIM (token label) or the deciding admin, time, the caller's IP, the person's name and address, what happened to the membership, category Access |
 | scim.group.created / scim.group.updated / scim.group.deleted / scim.mapping.requested / scim.mapping.changed / scim.role.grant_held / scim.duty.held / scim.duty.refused / scim.held.applied | the identity provider pushes, changes or deletes a group; an admin asks for or a second admin approves a group mapping (a role and duties); a mapped group asks for Company Admin, Billing admin or a deciding duty (held for a person); a duty would make a toxic combination on the Regulated plan (refused); a held change is applied | actor SCIM (token label), the mapping's approver or the deciding admin, time, IP, the group's name, members added and removed, the roles before and after, category Access |
 | member.suspended / member.resumed / member.suspended.reminder (+ approval.team-resume.*) | a member is suspended or resumed, or the admins are reminded after 14 days (BP-028) | actor (System for the reminder), time, name, reason, requester and approvers, IP &lt;IP&gt;; an external auditor's shared log, a support session and the evidence package show "reason withheld" and nothing after it |
+| member.join.refused | somebody cannot join through single sign-on or provisioning because no seat is free | actor (Single sign-on, or the SCIM token's label), time, the address masked, the reason; once a day for each address |
 
 ## 10. Edge cases
 

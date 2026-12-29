@@ -38,7 +38,7 @@ import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
-import { seatRefusalAsCompany } from "./seats";
+import { seatRefusalAsCompany, seatRefused } from "./seats";
 import { tellRoleChanged } from "./memberNotices";
 import { outsideRefusal } from "./sso/enforce";
 
@@ -349,6 +349,7 @@ export function scimRoutes() {
     return u ? ok(userResource(u, scimBase(d))) : scimRes(404, "User not found.");
   });
 
+  const noSeat = async (d: Deps, a: Actor, email: string, full: string) => { await seatRefused(d, { tenantId: a.tenantId, email, actor: a.name, how: "SCIM provisioning", ip: a.ip }); return scimRes(409, full); };
   /** Creates (or links) the identity and the membership, then the link. Each step converges when the identity provider retries. */
   const create = scimRoute(async (d, r, c) => {
     const inp = userInput(r.body); if (typeof inp === "string") return scimRes(400, inp, "invalidValue");
@@ -358,7 +359,7 @@ export function scimRoutes() {
     // the identity: an existing account is linked; one that was never approved anywhere gets a password nobody knows first (its chooser is not proven)
     let prof = await d.store.profileByEmail(inp.userName); let createdIdentity = false;
     if (prof && (await d.dir.platformRole(prof.id))) return scimRes(409, "This address belongs to a Selvara staff account and cannot be provisioned.", "uniqueness");
-    if (inp.active && !(prof && (await d.dir.membership(a.tenantId, prof.id))?.status === "Active")) { const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); } // gap G4
+    if (inp.active && !(prof && (await d.dir.membership(a.tenantId, prof.id))?.status === "Active")) { const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return noSeat(d, a, inp.userName, full); } // gap G4
     if (!prof) {
       try { const id = await d.auth.createUser(inp.userName, unknowable(), inp.displayName); await d.store.insertProfile({ id, email: inp.userName, person: inp.displayName, status: "Active", requestedAt: d.now(), decidedBy: a.name, reason: "Provisioned by the identity provider" }); createdIdentity = true; }
       catch { prof = await d.store.profileByEmail(inp.userName); if (!prof) return scimRes(409, "The account is being created by another call. Try again.", "uniqueness"); }
@@ -414,7 +415,7 @@ export function scimRoutes() {
     }
     if (!cur.active && next.active) {
       const stands = await suspensionStands(d, a, id); if (stands) return scimRes(409, stands);
-      const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
+      const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return noSeat(d, a, cur.userName, full); // gap G4: the plan's seats
       const out = await outsideRefusal(d, a.tenantId, cur.userName); if (out) return scimRes(409, out);
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {

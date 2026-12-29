@@ -1283,7 +1283,7 @@ const approvalDecide = admin(async (d, r, c) => {
   if (o.ok && o.status === "Approved" && ap?.kind === OWNER_KIND) await adminsChanged(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }, ap.requestedBy);
   // single sign-on required, or no longer: the break-glass list and a pause for the plan first, then the password sessions of the people now covered end
   const warn = o.ok && o.status === "Approved" && enforcing ? await breakGlassAfterSave(d, { tenantId: c.company.id, id: c.p.id, ip: r.ip }) : {};
-  if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip);
+  if (o.ok && o.status === "Approved" && enforcing) await endUncoveredSessions(d, c.company.id, r.ip, c.p.id);
   else if (o.ok && o.status === "Approved" && ap?.kind === SETTING_KIND && ap.payload.key === "sso.enforce") await settleRequirement(d, c.company.id, r.ip);
   if (o.ok && o.status === "Approved" && ap?.kind === "team-resume") { await tellResumed(d, c.company.id, String(ap.payload.userId)); await syncAfterResume(d, c.company.id, r.ip, String(ap.payload.userId), c.p.person); }
   if (o.ok && o.status === "Approved" && ap?.kind === "team-role") await tellRoleChanged(d, c.company.id, { userId: whose, from: String(ap.payload.from), to: String(ap.payload.to) });

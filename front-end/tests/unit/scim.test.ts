@@ -8,7 +8,7 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
-import type { Account } from "@/server/billing";
+import { REFERENCE_PRICES, type Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
 import { audited } from "@/server/scim";
 import { totpAt } from "@/lib/totp";
@@ -752,5 +752,16 @@ describe("conformance: both", () => {
       await scim("PATCH", "Users/x", token, { schemas: [SCIM_PATCH], Operations: [{ op: "move", path: "active", value: false }] })]) {
       expect(scimErr(r).schemas).toEqual(["urn:ietf:params:scim:api:messages:2.0:Error"]); expect(Number(scimErr(r).status)).toBe(r.status);
     }
+  });
+});
+
+describe("no free seat (SOD_MATRIX section 39)", () => {
+  it("answers the identity provider 409, records it once with the address masked, and tells the company's admins once a day", async () => {
+    const { jordan, token } = await ready(); const P = REFERENCE_PRICES.plans.Professional; const was = P.seats; P.seats = 2;
+    try {
+      for (let k = 0; k < 3; k++) { const r = await scim("POST", "Users", token, newUser("avery@acme-sso.example")); expect(r.status).toBe(409); expect(JSON.stringify(r.body)).toMatch(/2 seats/); }
+      expect(log("member.join.refused")).toHaveLength(1); expect(log("member.join.refused")[0].target).toMatch(/^a•+@acme-sso\.example: no free seat \(SCIM provisioning\)$/);
+      expect(store.notices.filter((n) => n.userId === jordan.id && /could not join/.test(n.text))).toHaveLength(1);
+    } finally { P.seats = was; }
   });
 });

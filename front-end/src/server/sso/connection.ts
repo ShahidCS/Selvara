@@ -36,7 +36,7 @@ import { breakGlassAfterSave } from "./breakGlass";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, isPaused, requiredBlock, requirementNotice } from "./enforce";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
-import { seatRefusalAsCompany } from "../seats";
+import { seatRefusalAsCompany, seatRefused } from "../seats";
 
 export type SsoStatus = "Draft" | "Tested" | "Active" | "Disabled";
 export interface SsoTest { at: number; by: string; byId: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string }
@@ -197,11 +197,14 @@ async function joinAtFirstSignIn(d: Deps, r: Req, tenantId: string, conn: SsoCon
   const name = (id.name || [id.givenName, id.familyName].filter(Boolean).join(" ") || id.email.split("@")[0]).slice(0, 120);
   let p = existing;
   if (p?.status === "Erased") return { error: "This address belonged to an erased account. Contact Selvara support." };
-  const full = await seatRefusalAsCompany(d, tenantId, "member"); if (full) return { error: `${company} has no free seat for you. Ask a company admin.` }; // gap G4
   if (p) {
     const was = await d.dir.membership(tenantId, p.id);
     const left = was ? null : await d.ws.tx({ id: "", name: "Single sign-on", role: "system", tenantId, ip: r.ip }, d.now(), (t) => t.get<LeftSuspended>(LEFT_SUSPENDED, p!.id)); // the membership itself may be gone
     if ((was && was.status !== "Active") || left?.data.stands) return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };
+  }
+  const full = await seatRefusalAsCompany(d, tenantId, "member"); // gap G4
+  if (full) { await seatRefused(d, { tenantId, email: id.email, actor: "Single sign-on", how: "single sign-on", ip: r.ip }); return { error: `${company} has no free seat for you. Ask a company admin.` }; }
+  if (p) {
     if (p.status !== "Active") { await d.auth.setPassword(p.id, unknowable()); await d.auth.confirmUser(p.id); await d.store.updateProfile(p.id, { status: "Active", decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
   } else {
     try { const uid = await d.auth.createUser(id.email, unknowable(), name); await d.auth.confirmUser(uid); await d.store.insertProfile({ id: uid, email: id.email, person: name, status: "Active", requestedAt: d.now(), decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
@@ -365,7 +368,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       return next;
     });
     const warn = await breakGlassAfterSave(d, { ...c.actor, ip: r.ip }); // the break-glass list, and a plan that returned while the connection was off
-    await endUncoveredSessions(d, c.actor.tenantId, r.ip); // when single sign-on is already required, it is in force again from now
+    await endUncoveredSessions(d, c.actor.tenantId, r.ip, c.actor.id); // when single sign-on is already required, it is in force again from now
     return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */

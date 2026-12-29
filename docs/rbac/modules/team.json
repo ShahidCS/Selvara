@@ -320,6 +320,31 @@
       "trigger": "A suspended member asks to join again",
       "recipients": "the member: a Company Admin resumes their access, never why",
       "channel": "email"
+    },
+    {
+      "trigger": "A request about a new Company Owner, a governance setting or a duty is made",
+      "recipients": "the other active Company Admins (for a duty, not the member), with a link to Requests",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The identity provider asks for something a company admin decides (Provisioning)",
+      "recipients": "the active Company Admins, never the person it is about, with a link to Provisioning",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Selvara staff meet a request the company can now decide itself",
+      "recipients": "the person who asked, once: withdraw it and ask again",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Single sign-on becomes required and a person's session ends",
+      "recipients": "that person, once; never the admin who made the change",
+      "channel": "email"
+    },
+    {
+      "trigger": "Somebody cannot join at their first single sign-on or through provisioning because every seat is taken",
+      "recipients": "the active Company Admins and Billing admins, at most once a day for the company, without the address",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -437,6 +462,11 @@
       "event": "member.suspended / member.resumed / member.suspended.reminder (+ approval.team-resume.*)",
       "when": "a member is suspended or resumed, or the admins are reminded after 14 days (BP-028)",
       "fields": "actor (System for the reminder), time, name, reason, requester and approvers, IP <IP>; an external auditor's shared log, a support session and the evidence package show \"reason withheld\" and nothing after it"
+    },
+    {
+      "event": "member.join.refused",
+      "when": "somebody cannot join through single sign-on or provisioning because no seat is free",
+      "fields": "actor (Single sign-on, or the SCIM token's label), time, the address masked, the reason; once a day for each address"
     }
   ],
   "edgeCases": [

@@ -55,6 +55,8 @@ export type Template =
   | { t: "scim-added"; company: string; link: string; newAccount: boolean }
   /* SSO phase S2b: the person's identity provider account was linked to their Selvara account at their first single sign-on. */
   | { t: "sso-linked"; company: string; when: string; device: string; link: string }
+  /* The person's session ended because the company now requires single sign-on. Never who decided it. */
+  | { t: "sso-required"; company: string; link: string }
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; /** who did it: "Selvara support", or the admins of a named company */ by: string; link: string }
@@ -122,6 +124,8 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
     case "join-decided": return { subject: m.approved ? `You can now sign in to ${clip(m.company, 80)}` : `Your request to join ${clip(m.company, 80)}`, lines: [m.approved ? `A company admin approved your request to join ${clip(m.company, 80)}. Sign in with the password you chose.` : `A company admin of ${clip(m.company, 80)} did not approve your request to join. Ask them if you think this is a mistake.`], link: m.link, button: "Open Selvara" };
     case "scim-added": return { subject: `You were added to ${clip(m.company, 80)} on Selvara`, lines: [`${clip(m.company, 80)} added you to its Selvara workspace through its identity provider.`, m.newAccount ? "To sign in the first time, choose \"Forgot password\" on the sign-in page and set a password with this email address (or use single sign-on, if your company has turned it on)." : "Sign in with your existing Selvara account."], link: m.link, button: "Open Selvara" };
     case "sso-linked": return { subject: `Single sign-on was linked to your Selvara account`, lines: [`You signed in to ${clip(m.company, 80)} on Selvara through your company's single sign-on for the first time (${clip(m.when, 40)}, ${clip(m.device, 80)}). It is now linked to your Selvara account.`, "If this was not you, tell your company admin at once and change your Selvara password."], link: m.link, button: "Open Selvara" };
+    case "sso-required": { const company = clip(m.company, 80);
+      return { subject: `Sign in to ${company} with single sign-on from now on`, lines: [`${company} now requires single sign-on on Selvara, so the session you had opened with your password ended.`, "Sign in again with your work email address and choose Use single sign-on. Your work is unchanged."], link: m.link, button: "Open Selvara" }; }
     case "join-domain": return { subject: `Your request to join ${clip(m.company, 80)}`, lines: [`${clip(m.company, 80)} accepts requests to join only from its own email addresses, so your request was not sent to its admins.`, "Ask a company admin to invite you, or ask again with your work email address. If you did not ask to join, ignore this message."], link: "", button: "" };
     case "join-suspended": { const company = clip(m.company, 80);
       return { subject: `Your access to ${company} is suspended`, lines: [`Your access to ${company} on Selvara is suspended, so your request to join was not sent to its admins.`, "Ask a company admin to resume your access. If you did not ask to join, ignore this message."], link: "", button: "" }; }
