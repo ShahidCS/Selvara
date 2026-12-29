@@ -28,7 +28,7 @@
    ws/exports.ts): the same scope, tab, filters and search, the module's sweeps first (as its data route), then one read-only snapshot that
    counts the view and reads it a batch at a time. A view over the export's limit is counted, not read, and the export is refused. */
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
-import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf } from "@/lib/rulesWs";
+import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf, riskRecorded } from "@/lib/rulesWs";
 import { fileCan } from "@/lib/fileAccess";
 import type { ExportFilter } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
@@ -120,7 +120,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
   },
   risks: {
     mod: "risk", kind: "risk", key: "risks", order: "oldest", sweep: sweepRisk, // the register's sweep ends board evidence that expired (risk.ts)
-    scope: async () => ({ where: {}, auditor: false, view: plain }),
+    scope: async () => ({ where: {}, auditor: false, view: (rows) => plain(rows).map(riskRecorded) }),
     filters: {
       rating: { options: BANDS, where: (v) => ({ curBand: v }) },
       status: eq("status"), cat: eq("cat"),

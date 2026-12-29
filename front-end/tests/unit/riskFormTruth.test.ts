@@ -39,6 +39,7 @@ describe("a risk shows only what a person recorded", () => {
     expect(ds.search!(older)).not.toContain("Engineering"); expect(Object.keys(ds.filters!)).not.toEqual(expect.arrayContaining(["team"]));
     expect(project(older)).toMatchObject({ title: "Legacy VPN" }); expect(JSON.stringify(project(older))).not.toMatch(/Engineering|Global/);
     await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const rec = (await t.get<Record<string, unknown>>("risk", id))!; await t.update("risk", id, { ...rec.data, team: "Engineering", jur: "Global" }, rec.version); });
+    for (const path of ["ws/data/risk", "ws/query/risks"]) { const r1 = ok(await x.call("GET", path, {}, ana.cookie)); expect(JSON.stringify(r1.body), path).toContain("Legacy VPN"); expect(JSON.stringify(r1.body), path).not.toMatch(/"(team|jur)":/); }
     const key = body<{ full: string }>(ok(await post(jordan, "api-keys", { label: "Reporting", scope: "Read" }))).full;
     const v1 = await handle(x.d, { method: "GET", path: ["v1", "risks"], body: {}, ip: x.w.ip, cookies: {}, query: {}, headers: { authorization: `Bearer ${key}` } }); expect(v1.status).toBe(200); expect(JSON.stringify(v1.body)).toContain("Legacy VPN"); expect(JSON.stringify(v1.body)).not.toMatch(/"team"|"jur"/);
   });

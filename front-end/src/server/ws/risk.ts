@@ -16,7 +16,7 @@ import { DUTY_LABEL, auditorKeptOut, dutiesOf, isDuty, isNoRole } from "@/lib/du
 import { appetiteOf, settingOf, type OwnerAccept, type SettingValue } from "@/lib/governance";
 import {
   RISK_BOARD_TTL_H, RISK_CATEGORIES, RISK_IMPORT_MAX_ROWS, RISK_IMPORT_TTL_H, RISK_SCORES, RISK_TREATMENTS, isoDayOf,
-  riskAwaits, type RiskAcceptRules, RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskOwnerPath, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
+  riskAwaits, type RiskAcceptRules, RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, riskAcceptRoleBlock, riskAcceptSodBlock, riskOwnerPath, riskRecorded, riskBand, riskCloseBlock, riskCloseRoleBlock, riskClosedBlock, riskDecideBlock, riskEditBlock, riskOwnerRoleBlock, riskReviewResetNote, riskReviewResets, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskContentBlock, riskContentChanged, riskContentError, type RiskContent, RISK_OWNER_SELF,
   RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, riskAcceptedBy, riskCreateTreatBlock, riskRequiredAuthority, riskScore, riskSubmitBlock, roleBlock, SNAPSHOT_READ,
   recordTitleBlock,
   ACCEPTANCE_AUTHORITY, archivedControlBlock, RISK_DECIDE_NOT_APPROVED, riskAcceptPendingBlock, riskNoDeciderText,
@@ -339,7 +339,7 @@ export async function sweepRisk(t: WsTx) {
  *  waiting acceptance comes with `decide`: why the reader cannot approve or reject it now, or null (never stored). */
 export async function riskData(t: WsTx, names: Map<string, string>, gov: Record<string, SettingValue>) {
   await sweepRisk(t);
-  const risks = (await t.list<Risk>("risk")).map((x) => x.data);
+  const risks = (await t.list<Risk>("risk")).map((x) => riskRecorded(x.data));
   const asked = new Map((await t.approvalsById(risks.map((r) => r.pendingAcceptance?.approvalId).filter((x): x is string => !!x), RISK_KINDS)).map((a) => [a.id, a]));
   const audits = (await t.list<Audit>("audit")).map((x) => x.data);
   /* GAP-021: a snapshot is shared only with the engagements management shared it with */

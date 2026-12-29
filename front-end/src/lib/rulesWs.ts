@@ -677,6 +677,8 @@ export const RISK_IMPORT_TTL_H = 72;
 export const RISK_IMPORT_MAX_ROWS = 5000;
 /** A team and a region an older risk record carries: worked out from its category, recorded by nobody, so never shown, exported or sent on. */
 export const riskUnrecorded = (x: Record<string, unknown>, key: string): boolean => "jur" in x && (key === "jur" || key === "team");
+/** The record as people entered it: the same one, or a copy without those two values. */
+export const riskRecorded = <T extends object>(r: T): T => ("jur" in r ? (Object.fromEntries(Object.entries(r).filter(([k]) => k !== "jur" && k !== "team")) as T) : r);
 /** The lowest authority that may accept each residual band (ISO/IEC 27005 ladder). */
 export const RISK_ACCEPT_AUTH: Record<string, string> = { Low: "Risk owner", Medium: "Department head", High: "CISO", Extreme: "Board / CEO" };
 export const RISK_ACCEPT_RANK: Record<string, number> = { "Risk owner": 0, "Department head": 1, CISO: 2, "Board / CEO": 3 };
