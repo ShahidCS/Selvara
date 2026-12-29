@@ -15,6 +15,7 @@ import type { Deps } from "../types";
 import { expireEarlier } from "../admin8";
 import { contactLeft } from "../billingContact";
 import { billingAccountOf } from "../entitlement";
+import { seatFacts } from "../seats";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
 
 /** Who works the company's billing: company admins and Billing admins (the database's company_billing_request accepts the same two, 0033). */
@@ -28,6 +29,7 @@ export function billingWsRoutes(h: WsHelpers) {
   const data = wsRoute(h, "billingws", async (d, _r, c) => {
     admin(c.actor.role);
     const left = !!(await contactLeft(d, c.actor, await billingAccountOf(d, c.actor))); // read before the unit of work (connGuard.ts)
+    const seat = await seatFacts(d, c.actor.tenantId, c.actor.id); // the count the limit uses (lib/seats.ts), never one of its own
     return ok(await pstoreOf(d).company(c.actor.tenantId, c.actor.id, d.now(), async (v) => {
       const now = d.now(); const acc = (await v.list<Account>("billing-account"))[0]?.data ?? null;
       const invoices = (await v.list<Invoice>("billing-invoice")).map((x) => x.data);
@@ -38,7 +40,7 @@ export function billingWsRoutes(h: WsHelpers) {
         invoices: invoices.map((i) => ({ id: i.id, from: i.from, to: i.to, issued: new Date(i.issuedAt).toISOString().slice(0, 10), due: new Date(i.dueAt).toISOString().slice(0, 10), currency: i.currency, lines: i.lines, subtotal: i.subtotal, taxType: i.taxType, taxRate: i.taxRate, tax: i.tax, total: i.total, paid: i.paid, credited: i.credited, refunded: i.refunded, outstanding: outstanding(i), status: shown(i, now) })).reverse(),
         payments: (await v.list<Entry>("billing-entry")).map((x) => x.data).filter((e) => ["payment", "markpaid", "refund", "credit"].includes(e.type)).map((e) => ({ id: e.id, invoiceId: e.invoiceId, type: e.type, amount: e.amount, currency: e.currency, at: new Date(e.at).toISOString().slice(0, 10) })).reverse(),
         requests: (await v.list<{ plan: string; at: number; byName?: string }>("billing-plan-request")).map((x) => ({ id: x.id, plan: x.data.plan, at: new Date(x.data.at).toISOString().slice(0, 10), by: x.data.byName ?? "", answer: answers.get(x.id) ?? null })).reverse(),
-        plans: Object.entries(prices.plans).map(([name, p]) => ({ name, monthlyUsd: p.monthly, seats: p.seats })), canPay: !!pay(d),
+        plans: Object.entries(prices.plans).map(([name, p]) => ({ name, monthlyUsd: p.monthly, seats: p.seats })), canPay: !!pay(d), seats: seat && { used: seat.used, limit: seat.seats },
       };
     }));
   });

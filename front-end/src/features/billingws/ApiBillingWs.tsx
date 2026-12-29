@@ -4,13 +4,13 @@ import { LayerFoot } from "@/components/shell/LayerProvider";
 import { BillingContactLeft } from "@/components/kit/billingContact";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { BILLING_CONTACT_HELP } from "@/lib/billingContact";
+import { SEATS_CAPTION } from "@/lib/seats";
 import { useLayer } from "@/hooks/useLayer";
 import { invoiceText, minorMoney, type InvoiceLike } from "@/lib/billingText";
 import { downloadText } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
-import { wsMeta } from "@/services/ws";
 import { useTableExport } from "@/components/kit/TableExport";
 
 /* Billing & Invoices in production (programme group 8a): the company's own billing account, invoices and payments as the platform's ledger
@@ -22,7 +22,7 @@ interface Data {
   account: { plan: string; cycle: string; currency: string; status: string; trialEnds: string | null; nextPeriod: string; contact: { name: string; email: string }; contactLeft?: boolean; method: string; pendingPlan: string | null } | null;
   invoices: Inv[]; payments: { id: string; invoiceId: string; type: string; amount: number; currency: string; at: string }[];
   requests: { id: string; plan: string; at: string; by: string; answer: { accepted: boolean; by: string; reason: string } | null }[];
-  plans: { name: string; monthlyUsd: number; seats: number }[]; canPay: boolean;
+  plans: { name: string; monthlyUsd: number; seats: number }[]; canPay: boolean; /** The seats taken and the plan's, as the limit counts them; null without a billing account. */ seats: { used: number; limit: number } | null;
 }
 
 export function ApiBillingWs() {
@@ -32,7 +32,7 @@ export function ApiBillingWs() {
   useEffect(() => { let on = true; apiFetch<Data>("/ws/data/billingws").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load billing")); }); return () => { on = false; }; }, [v]);
   if (err) return <Page mod="billingws"><Empty icon="alert" title="Billing is not available">{err}</Empty></Page>;
   if (!d) return <Page mod="billingws"><Skeleton /></Page>;
-  const a = d.account; const seats = wsMeta.get().members.length; const limit = a ? d.plans.find((p) => p.name === a.plan)?.seats ?? 0 : 0;
+  const a = d.account; const seats = d.seats?.used ?? 0; const limit = d.seats?.limit ?? 0;
   const open = d.invoices.filter((i) => i.status === "Open" || i.status === "Past due"); const pastDue = open.filter((i) => i.status === "Past due").length;
   const waiting = d.requests.find((r) => !r.answer);
   const pay = async (i: Inv) => {
@@ -63,7 +63,7 @@ export function ApiBillingWs() {
             <>
               <KpiStrip label="Billing summary">
                 <KpiTile label="Plan" value={a.plan} caption={`${a.cycle} billing${a.pendingPlan ? `; ${a.pendingPlan} from the next period` : ""}`} />
-                <KpiTile label="Seats" value={limit ? `${seats} / ${limit}` : seats} delta={limit && seats / limit >= 0.9 ? { tone: "bad", text: "Near the limit" } : undefined} caption="Active members" />
+                <KpiTile label="Seats" value={limit ? `${seats} / ${limit}` : seats} delta={limit && seats / limit >= 0.9 ? { tone: "bad", text: "Near the limit" } : undefined} caption={SEATS_CAPTION} />
                 <KpiTile label="Next period" value={a.nextPeriod} caption={a.status === "Trial" && a.trialEnds ? `Trial until ${a.trialEnds}` : "Invoiced when it starts"} />
                 <KpiTile label="Open invoices" value={open.length} delta={pastDue ? { tone: "bad", text: `${pastDue} past due` } : { tone: "good", text: "None past due" }} caption={open.length ? minorMoney(open.reduce((n, i) => n + i.outstanding, 0), a.currency) + " due" : "Nothing due"} />
               </KpiStrip>
