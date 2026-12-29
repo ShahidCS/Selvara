@@ -4,9 +4,9 @@ import { DataTable, Icon, KpiStrip, KpiTile, Page, Segmented, type DTColumn, Per
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
-import { assignReviewerDemo, evInit, pendingDelete, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
+import { assignReviewerDemo, evInit, pendingDelete, reviewerPick, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
 import { useTableExport } from "@/components/kit/TableExport";
-import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { openBulkAssign } from "@/components/kit/BulkAssign";
 import { useLayer } from "@/hooks/useLayer";
 import { runBulk } from "@/services/bulk";
 import { EvidenceDetail, ReviewChip } from "./EvidenceDetail";
@@ -82,7 +82,7 @@ function EvidenceList() {
               ...(hasRole(role, "admin", "owner") ? [{ key: "files", label: "Files", options: [WITHOUT_FILE], get: (e: Ev) => (acceptedWithoutFile(e) ? WITHOUT_FILE : ""), more: true }] : [])]}
             onOpen={(e) => go(`/ws/evidence/${encodeURIComponent(e.id)}`)} export={exportEv}
             bulk={writeWhy ? undefined : [{ label: "Assign reviewer", icon: "user", run: (rows) => openBulkAssign(L, { title: "Assign reviewer", noun: rows.length === 1 ? "evidence item" : "evidence items", ids: rows.map((e: Ev) => String(e.id)),
-              pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence. They are told, and decide with the usual review rules.", demoPeople: demoPeople() },
+              pick: reviewerPick(),
               run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", rows.map((e: Ev) => String(e.id)), { reviewerId: person!.id }, (id) => assignReviewerDemo(id, person!.name)) }) }]} />
         </div>
       </div>

@@ -22,6 +22,7 @@ import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { reviewRequestOf } from "@/lib/policyApprovals";
 import { inForceUntil, startedText, waitsForOwner } from "@/lib/policyEmergency";
 import { stampsOf } from "@/services/activity";
+import { sentence } from "@/lib/format";
 
 const STEPS = [{ key: "draft", label: "Draft" }, { key: "review", label: "In review" }, { key: "approved", label: "Approved" }, { key: "published", label: "Published" }];
 const STEP_OF: Record<string, number> = { Draft: 0, "In review": 1, Approved: 2 };
@@ -136,7 +137,7 @@ export function PolicyDetail({ id }: { id: string }) {
           return (
             <div key={x.id} className="card" style={{ boxShadow: "none", background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="alert"><div className="c-body" style={{ padding: 12 }}>
               <div style={{ fontWeight: 600 }}><Icon name="alert" /> Emergency change v{x.ver}: retrospective approval {st === "Overdue" ? "OVERDUE" : "required"} by {x.dueBy}</div>
-              <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {x.reason}. A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
+              <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Published by {x.by} on <When at={x.at} /> ({x.id}). Reason: {sentence(x.reason)} A different admin/owner must approve within {svc.EMERGENCY_DAYS} business days.</div>
               <div className="btngrp">
                 {btn("Approve retrospectively", "check", why, () => retro(x, "approve"), "btn-primary")}
                 {btn("Reject", "x", why, () => retro(x, "reject"))}
@@ -160,7 +161,7 @@ export function PolicyDetail({ id }: { id: string }) {
                 <dt>Owner (creator)</dt><dd>{p.owner}</dd>
                 <dt>Named approver</dt><dd>{work?.approver ? `${work.approver} (${work.approverRole})` : "Not named"}</dd>
                 {work?.status === "In review" ? <><dt>Approval request</dt><dd>{request
-                  ? <>{request.id}, {request.status === "Pending" ? <>lapses <When at={request.expiresAt} /> ({policyWindowText(requestWindowH(request))} to decide; if not decided by then, the version returns to draft)</> : request.status.toLowerCase()}</>
+                  ? <>{request.status === "Pending" ? <>Pending, lapses <When at={request.expiresAt} /> ({policyWindowText(requestWindowH(request))} to decide; if not decided by then, the version returns to draft)</> : request.status}</>
                   : work.requestId ? "Not available to your role" : "None: submitted before approvals used the queue, so it does not expire"}</dd></> : null}
                 <dt>Next review</dt><dd>{p.review}</dd>
               </dl>

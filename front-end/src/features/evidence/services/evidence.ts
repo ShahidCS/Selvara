@@ -17,7 +17,7 @@ import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { assertEvidenceOpen, assertNotFrozen, scoped } from "@/services/audits";
 import { evidenceFilesBlock, keepAccepted, unscannedFiles } from "@/lib/evidenceVersions";
-import { archivedControlBlock, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { archivedControlBlock, EVIDENCE_REVIEWER_ROLES, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { demoSuspended } from "@/lib/teamRoles";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
@@ -241,6 +241,9 @@ export function createVersion(id: string, note: string) {
 
 /** Whether the named reviewer is not an active member (suspended, or gone), so someone else must be named. */
 export const reviewerInactive = (e: any): boolean => !!e.reviewer?.name && (API_ON ? e.reviewer.inactive === true : demoSuspended(e.reviewer.name));
+/** Who is offered as a reviewer: the roles that review evidence (GAP-013). A contributor to one of the items is refused by the service for that item. */
+export const reviewerPick = () => ({ label: "Reviewer", roles: EVIDENCE_REVIEWER_ROLES, help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. They are told, and decide with the usual review rules.",
+  demoPeople: ROLES.filter((r) => r.tenant && !evidenceReviewerRoleBlock(r.person, r.id.replace(/2$/, "")) && !demoSuspended(r.person)).map((r) => r.person).sort() });
 /** WS3 (decision D6): the demonstration build's reviewer assignment for one evidence item (the Evidence list's bulk "Assign reviewer"), with
  *  the server's rules: a writer assigns; the reviewer is a company admin, owner or risk analyst (GAP-013) and never a contributor (collector, versioner, uploader);
  *  accepted evidence needs no reviewer. Production runs POST ws/bulk/evidence.reviewer (each item through POST ws/evidence/<id>/reviewer). */

@@ -289,7 +289,7 @@ export function promoteFinding(id: string, fid: string) {
     if (!f || f.issue || f.status === "Closed" || f.status === "Rejected") return null;
     const me = getActor(); const iid = nextId("R-", 60, DATA.issues);
     const wasDraft = f.status === "Draft";
-    DATA.issues.unshift({ id: iid, title: f.title, sev: f.sev, status: "Open", owner: /^Internal/.test(a.lead) ? leadName(a) : me.name, due: "Due 14d", createdBy: me.name });
+    DATA.issues.unshift({ id: iid, title: f.title, sev: f.sev, status: "Open", owner: /^Internal/.test(a.lead) ? leadName(a) : me.name, due: "Due 14d", createdBy: me.name, source: `${a.id}/${f.id}` });
     f.issue = iid; if (wasDraft) { f.status = "Open"; f.acceptedBy = me.name; f.acceptedAt = today(); }
     wsLog("audit.finding.promoted", `${a.id} ${f.id} → ${iid}${wasDraft ? " (accepted draft by " + f.draftedBy + ")" : ""} by ${me.name}`, "Audit");
     return { iid, title: f.title as string };

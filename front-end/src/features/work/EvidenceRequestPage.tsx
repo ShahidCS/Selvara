@@ -19,6 +19,7 @@ import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { wsLog } from "@/lib/audit";
 import { demoFile } from "@/lib/demoFiles";
+import { sentence } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { ER_UNDER_REVIEW, ER_NOTE_MAX, erAuditor, erCoAdminBlock, erCoRequesters } from "@/lib/evidenceRequests";
 import { acceptFor } from "@/lib/uploadPolicy";
@@ -80,7 +81,7 @@ export function EvidenceRequestPage({ id }: { id: string }) {
       <RecordTabs kind="evidence-request" id={id} stamps={stampsOf("evidence-request", x, API_ON)}>
       <div className="scroll rec-scroll">
         {(x.status === "Rejected" || x.status === "Overdue") && x.rejection ? (
-          <div className="banner warn" role="status" data-testid="er-returned"><Icon name="back" /> <strong>Returned by {x.rejection?.by}</strong>: {x.rejection?.reason}. Upload what is needed, then submit again.</div>
+          <div className="banner warn" role="status" data-testid="er-returned"><Icon name="back" /> <strong>Returned by {x.rejection?.by}</strong>: {sentence(x.rejection?.reason)} Upload what is needed, then submit again.</div>
         ) : null}
         {x.status === "Cancelled" ? <div className="banner info" role="status"><Icon name="x" /> <strong>Cancelled by {x.cancelled?.by}</strong>: {x.cancelled?.reason}</div> : null}
         {x.status === "Accepted" ? <div className="banner info" role="status"><Icon name="check" /> <strong>Accepted.</strong> The request is closed.</div> : null}

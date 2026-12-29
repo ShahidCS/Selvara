@@ -149,7 +149,7 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
    <div class="bp-body">
      <div class="bp-section"><div class="bp-h"><span class="n">1</span><h2>Executive summary</h2></div>
        <p class="bp-lede">${M.overdueControls} control${M.overdueControls===1?'':'s'} failing and ${M.openIssues} open issue${M.openIssues===1?'':'s'} need attention; ${M.aboveAppetite} risk${M.aboveAppetite===1?'':'s'} sit above the risk appetite (watch level). ${M.compliance===null?`Weighted compliance is not available: ${M.complianceAbout.toLowerCase()}`:`Weighted compliance stands at ${M.compliance}%`}.</p>
-       <div class="bp-kpis">${kpi(pctText(M.compliance),'Weighted compliance. '+M.complianceAbout,'accent')}${kpi(M.openRisks,'Open risks, '+M.aboveAppetite+' above appetite (watch level)','warn')}${kpi(M.overdueControls,'Controls failing','bad')}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due','warn')}</div>
+       <div class="bp-kpis">${kpi(pctText(M.compliance),'Weighted compliance. '+M.complianceAbout,'accent')}${kpi(M.openRisks,'Open risks, '+M.aboveAppetite+' above appetite (watch level)',M.aboveAppetite?'warn':undefined)}${kpi(M.overdueControls,'Controls failing',M.overdueControls?'bad':undefined)}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due',M.vendorDue?'warn':undefined)}</div>
      </div>
      <div class="bp-section"><div class="bp-h"><span class="n">2</span><h2>Framework readiness</h2></div>${fwBars}</div>
      <div class="bp-section"><div class="bp-h"><span class="n">3</span><h2>Control coverage</h2></div>
