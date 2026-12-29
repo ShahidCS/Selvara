@@ -2,6 +2,9 @@
    and records what is left; People shows it to company admins and owners, who continue it. Shared by the server (server/ws/people.ts) and
    the screen, so both say the same thing. */
 
+/** Who may receive what a leaver holds: an active admin or owner other than the person leaving (`members`: the company's active ones). */
+export const mayReceive = <T extends { id: string; role: string }>(members: readonly T[], leaverId: string): T[] => members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== leaverId);
+export const RECEIVER_RULE = "Transfer owned items to an admin or owner (not the person being offboarded).";
 /** The most items (requests denied, grants revoked, ownerships moved) one offboarding run changes. */
 export const OFFBOARD_RUN_MAX = 500;
 /** What a run could not reach. `riskActions` counts open risks holding a treatment action of the person (a cancelled one may be among them). */

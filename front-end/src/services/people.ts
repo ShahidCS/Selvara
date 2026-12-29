@@ -21,11 +21,11 @@ import { apiFetch, viaApi } from "./http";
 import { endDelegationsOf } from "./delegation";
 import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
-import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
 import { eligibleApprovers, endRecoveryLinks, KIND_MEMBER, recoveryStale, validateResetFields } from "./mfa";
 import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import type { OffboardLeft } from "@/lib/offboard";
+import { wsMeta, wsPost } from "./ws";
+import { mayReceive, RECEIVER_RULE, type OffboardLeft } from "@/lib/offboard";
 import type { ResetFields } from "./mfa";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -200,11 +200,16 @@ registerKind("offboard", {
   closed: (a) => { wsLog("person.offboard." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
+/** Who the offboarding may hand the person's work to, as the server decides it: active admins and owners other than the person leaving. */
+export function offboardReceivers(id: string): { id: string; name: string }[] {
+  if (API_ON) return mayReceive(wsMeta.get().members, id);
+  return mayReceive(DATA.people.filter((x) => !x.contractor && !x.suspended).map((x) => ({ id: String(x.id), name: String(x.name), role: ({ [ADMIN_ROLE]: "admin", [ROLE_LABEL.owner]: "owner" } as Record<string, string>)[memberRole(x)] ?? "" })), id);
+}
 /** Offboarding. Accounts holding privileged access (Admin / Super admin grants or a privileged role) need a second approver; otherwise it completes now.
- *  Either way all of the person's access grants are revoked and logged when it completes. Transfer target must be a known person. */
+ *  Either way all of the person's access grants are revoked and logged when it completes. `transferTo`: the id of one of offboardReceivers. */
 export function offboardPerson(id: string, transferTo: string): Promise<{ name: string; pending: boolean; revoked: number; remaining?: OffboardLeft; /** What to do next, from the server. */ warning?: string }> {
   const name = findPerson(id)?.name ?? "";
-  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string; remaining?: OffboardLeft; warning?: string }>(`/people/${encodeURIComponent(id)}/offboard`, { transferTo })
+  if (API_ON) return post<{ pending: boolean; revoked?: number; id?: string; remaining?: OffboardLeft; warning?: string }>(`/people/${encodeURIComponent(id)}/offboard`, { transferToId: transferTo })
     .then((r) => ({ name, pending: r.pending, revoked: r.revoked ?? 0, ...(r.remaining ? { remaining: r.remaining } : {}), ...(r.warning ? { warning: r.warning } : {}) }));
   return Promise.resolve().then(() => {
     settle();
@@ -212,8 +217,7 @@ export function offboardPerson(id: string, transferTo: string): Promise<{ name: 
     if (!canManagePeople(appStore.get().role)) throw new SodError("Not permitted.");
     const p = findPerson(id); if (!p) throw new SodError("Person not found.");
     assertNotSelf("you cannot offboard yourself", p.name);
-    const t = DATA.people.find((x) => x.id !== id && isSamePerson(x.name, clampText(transferTo, 80)));
-    if (!t) throw new SodError("Transfer owned items to a known person (not the person being offboarded).");
+    const t = offboardReceivers(id).find((x) => x.id === transferTo); if (!t) throw new SodError(RECEIVER_RULE);
     if (memberRole(p) === ADMIN_ROLE && adminCount() <= 1) throw new SodError("The last remaining admin cannot be offboarded.");
     if (isPrivilegedPerson(p)) {
       if (pendingFor("offboard", p.name)) throw new SodError("An offboarding request is already pending for this person.");

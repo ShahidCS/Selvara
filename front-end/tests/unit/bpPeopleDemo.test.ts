@@ -5,7 +5,7 @@ import { DATA } from "@/lib/data";
 import { WS_AUDIT } from "@/lib/audit";
 import { approvals } from "@/lib/approvals";
 import { CONTRACTOR_EMAIL_TAKEN } from "@/lib/contractors";
-import { addContractor, findPerson, isPrivilegedPerson, offboardPreview, saveContractorDetails } from "@/services/people";
+import { addContractor, findPerson, isPrivilegedPerson, offboardPerson, offboardPreview, offboardReceivers, saveContractorDetails } from "@/services/people";
 import { changeMemberRole, resumeMember, suspendMember } from "@/services/team";
 import { demoNoticesFor } from "@/lib/demoNotices";
 import { resumedText, roleChangedText } from "@/lib/memberNotices";
@@ -59,5 +59,17 @@ describe("demonstration: the person a change of access is about", () => {
     const n = mine().length; await resumeMember(p.id, "The sign-ins were their own"); expect(mine()[0]).toBe(resumedText("this company")); expect(mine().length).toBeLessThanOrEqual(n + 1);
     const to = from === "Risk Analyst" ? "Member" : "Risk Analyst"; await changeMemberRole(p.id, to); expect(mine()[0]).toBe(roleChangedText("this company", from, to));
     if (was) p.wsRole = was; else delete p.wsRole;
+  });
+});
+
+describe("demonstration: who receives a leaver's work", () => {
+  it("only active company admins and process owners other than the leaver are offered, and anyone else is refused", async () => {
+    appStore.set({ role: "admin" }); const p = plain(); const list = offboardReceivers(p.id);
+    expect(list.length).toBeGreaterThan(1); expect(list.map((x) => memberRole(findPerson(x.id))).every((r) => ["Company Admin", "Process Owner"].includes(r))).toBe(true);
+    expect(offboardReceivers(owen().id).map((x) => x.name)).not.toContain("Owen Hart");
+    owen().suspended = { at: 1, reason: "Unusual sign-ins" }; expect(offboardReceivers(p.id).map((x) => x.name)).not.toContain("Owen Hart");
+    const other = members().find((x) => x.id !== p.id && memberRole(x) === "Member")!;
+    for (const to of [other.id, p.id, ""]) await expect(run(() => offboardPerson(p.id, to))).rejects.toThrow("Transfer owned items to an admin or owner (not the person being offboarded).");
+    expect(findPerson(p.id)).toBeTruthy();
   });
 });

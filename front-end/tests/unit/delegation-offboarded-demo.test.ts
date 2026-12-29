@@ -9,7 +9,7 @@ import { offboardPerson } from "@/services/people";
 
 /** Offboards Owen Hart, with the second person's approval where it needs one. */
 async function offboard(to: string, by = "admin", second = "admin2") {
-  appStore.set({ role: by }); const p = DATA.people.find((x) => x.name === "Owen Hart")!; const r = await offboardPerson(p.id, to);
+  appStore.set({ role: by }); const p = DATA.people.find((x) => x.name === "Owen Hart")!; const r = await offboardPerson(p.id, DATA.people.find((x) => x.name === to)!.id);
   if (r.pending) { appStore.set({ role: second }); decideApproval(approvals.get().list.find((a) => a.kind === "offboard" && a.status === "Pending")!.id, true, "Checked with the head of the team"); appStore.set({ role: by }); }
 }
 

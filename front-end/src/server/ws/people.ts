@@ -11,7 +11,7 @@
 import { recordMatch } from "../aliasMatch";
 import { afterLeaving } from "../billingContact";
 import { afterLoss, leadsHeld } from "./afterLoss";
-import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
+import { mayReceive, NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, RECEIVER_RULE, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
 import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } from "../passwordRecovery";
 import { RECOVERY_MEMBER, RECOVERY_REASONS, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
@@ -337,7 +337,7 @@ export function peopleRoutes(h: WsHelpers) {
     await stepUp(d, c);
     const rows = await currentMembers(d, me); const members = rows.filter((m) => m.status === "Active").map(asMember); // read before the unit of work (connGuard.ts)
     // owned controls and policies go to someone who can manage them: an admin or owner other than the person leaving
-    const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== pid), r.body.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
+    const to = pickOne(mayReceive(members, pid), r.body.transferToId, r.body.transferTo, RECEIVER_RULE);
     const p = await tx(d, c, (t) => personOf(d, t, pid, rows));
     if (p.member && p.memberRole === "admin" && !p.suspended && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
@@ -368,7 +368,7 @@ export function peopleRoutes(h: WsHelpers) {
       const rec: Rec<OffboardRun> = (await t.get<OffboardRun>(OFFBOARD_RUN, str(r.path[3], 40))) ?? missing("Offboarding");
       const run = rec.data; if (run.status !== "Open") invalid("This offboarding is already finished.");
       if (run.personId === me.id) refuse("Segregation of duties: you cannot offboard yourself.");
-      const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== run.personId), r.body.transferToId ?? run.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
+      const to = pickOne(mayReceive(members, run.personId), r.body.transferToId ?? run.transferToId, r.body.transferTo, RECEIVER_RULE);
       const res = await offboardRecords(t, { id: run.personId, name: run.person }, to, `; continued by ${me.name} (${run.id}, run ${run.runs + 1})`);
       files = res.files; const left = res.left ?? NOTHING_LEFT;
       const next: OffboardRun = { ...run, runs: run.runs + 1, left, status: res.left ? "Open" : "Done", lastRunAt: t.now, lastRunBy: me.name, transferToId: to.id, transferTo: to.name };

@@ -45,7 +45,7 @@ describe("demonstration: offboarding hands over risk work; a risk's owner is cha
     const before = { risks: DATA.risks.filter((r) => mine(r.owner) && r.status !== "Closed").map((r) => r.id), issues: DATA.issues.filter((x) => mine(x.owner)).map((x) => x.id), ai: DATA.ai.filter((x) => mine(x.owner)).map((x) => x.id) };
     expect(before.risks.length).toBeGreaterThan(0); expect(before.issues.length).toBeGreaterThan(0); expect(before.ai.length).toBeGreaterThan(0);
     DATA.archivedControls.push({ id: "GOV-90", title: "Archived earlier", owner: leaver.name, archived: { at: "2026-11-01", by: "Jordan Avery", byId: "", reason: "Replaced by GOV-2" } });
-    const r = await offboardPerson(leaver.id, "Owen Hart");
+    const r = await offboardPerson(leaver.id, DATA.people.find((p) => p.name === "Owen Hart")!.id);
     if (r.pending) { appStore.set({ role: "admin2" }); const a = approvals.get().list.find((x) => x.kind === "offboard" && x.status === "Pending")!; (await import("@/lib/approvals")).approve(a.id, "Checked the handover list"); (await import("@/lib/approvalFlow")).settle(); }
     for (const id of before.risks) expect(riskFindR(id)!.owner).toBe("Owen Hart");
     for (const id of before.issues) expect(DATA.issues.find((x) => x.id === id)!.owner).toBe("Owen Hart");

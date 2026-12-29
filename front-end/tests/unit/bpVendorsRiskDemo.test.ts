@@ -158,9 +158,9 @@ describe("an acceptance that waits, in the demonstration", () => {
     const people = clone(DATA.people), issues = clone(DATA.issues), controls = clone(DATA.controls), policies = clone(DATA.policies), access = clone(DATA.access), ai = clone(DATA.ai);
     try {
       const recorder = nameOf("admin"); const leaver = "Sam Testowner", next = "Kim Testnext";
-      DATA.people.push({ id: "PE-T1", name: leaver, role: "Engineer", accounts: [] } as any, { id: "PE-T2", name: next, role: "Engineer", accounts: [] } as any);
+      DATA.people.push({ id: "PE-T1", name: leaver, role: "Engineer", accounts: [] } as any, { id: "PE-T2", name: next, role: "Engineer", wsRole: "Process Owner", accounts: [] } as any);
       const r = put(); r.owner = leaver; await record(); const ap = r.pendingAcceptance.approvalId; const n = logged("risk.acceptance.pending_cancelled").length;
-      as("admin2"); expect(await offboardPerson("PE-T1", next)).toMatchObject({ pending: false });
+      as("admin2"); expect(await offboardPerson("PE-T1", "PE-T2")).toMatchObject({ pending: false });
       expect(r).toMatchObject({ owner: next, review: "Draft", status: "Open" }); expect(r.pendingAcceptance).toBeUndefined(); expect(getApproval(ap)!.status).toBe("Withdrawn"); expect(logged("risk.acceptance.pending_cancelled")).toHaveLength(n + 1);
       const text = /acceptance of risk RK-T2 .*was cancelled: the owner changed/; for (const x of [recorder, next]) expect(demoNoticesFor(x).filter((y) => text.test(y.text)), x).toHaveLength(1);
       expect(await decideBoardEvidence("RK-T2", "approve", "Minutes and register checked")).toMatchObject({ ok: false }); expect(r.status).toBe("Open");
