@@ -12,7 +12,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="policies-table"]', title: "Find and open a policy", body: "Filter by status with the tabs, from Draft to Awaiting approval, Approved, Review due and Overdue. Search by ID, name or owner, or filter by owner. Click a row to open the policy, read it to the end and acknowledge it." },
       { target: '[data-tour="policies-add"]', title: "Write a new policy", body: "New policy starts a draft. You become its owner: only you edit its text, and a Company Admin can hand it to another admin or owner." },
       { title: "Approval and versions", body: "Submit a draft and name an approver who did not write it. It is Awaiting approval until they decide, within the window your admins set (24 hours by default). A new draft of a published policy leaves the published one in force." },
-      { title: "Emergency publication", body: "In an emergency a Company Admin can publish at once; a different admin or owner must then approve it within 5 business days." },
+      { title: "Emergency publication", body: "In an emergency a Company Admin can publish at once; a different admin or owner must then approve it within 5 business days. Until then, the policy cannot have another emergency publication." },
     ],
   },
   audits: {

@@ -502,9 +502,11 @@ export function policyPublishBlock(p: { role: string; workStatus: string | null;
     || (p.actsAsApprover ? null : `Only the named approver (${p.approver}) can publish.`)
     || (p.effective && p.effective > p.today ? `The effective date (${p.effective}) has not been reached.` : null);
 }
-export function policyEmergencyBlock(role: string, workStatus: string | null): string | null {
-  if (workStatus !== "Draft" && workStatus !== "In review") return "An emergency change needs a draft or in-review version.";
-  return roleBlock(role, "an emergency change", "admin");
+/** `waiting`: why another emergency change of the policy waits for the decision on an earlier one (lib/policyEmergency.ts emergencyWaitingBlock).
+ *  Said before a missing draft: a new draft would not help. */
+export function policyEmergencyBlock(role: string, workStatus: string | null, waiting: string | null): string | null {
+  return roleBlock(role, "an emergency change", "admin") || waiting
+    || (workStatus !== "Draft" && workStatus !== "In review" ? "An emergency change needs a draft or in-review version." : null);
 }
 /** Who decides on an emergency change in force although its retrospective approval was rejected or ran out (lib/policyEmergency.ts). */
 export const policyUnapprovedBlock = (role: string): string | null => roleBlock(role, "deciding on an emergency change in force without an approval", "admin");

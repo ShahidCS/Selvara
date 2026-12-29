@@ -3,6 +3,7 @@
    work cannot get a second one; ending a membership and reading one for the person acting join the unit of work instead (Db.within). With a
    pool of two: an audit entry for the same company, written on a second connection, waits for the chain lock the unit of work holds until the
    statement time-out, which is how offboarding failed before it joined the unit of work.
+   Two emergency publications of one policy at the same moment: the record's lock lets one through, and the other is refused by the rule.
    The Admin Console's platform store (PgPlatStore): once its unit of work wrote into a company's log, an entry for that company on another
    connection waits for the chain lock (why an approved admin MFA reset emails after its decision commits). On a pool of one: a platform
    read inside its unit of work cannot get a second connection
@@ -27,6 +28,8 @@ import { cancelErasure, completeErasure, type ErasureRecord } from "@/server/era
 import { UpstreamError } from "@/server/errors";
 import { WsRefused } from "@/server/ws/store";
 import type { AuditRow, Deps, Profile } from "@/server/types";
+import { policyRoutes } from "@/server/ws/policies";
+import type { Ctx, Req } from "@/server/core";
 
 const URL_ = process.env.TEST_DATABASE_URL;
 const MIGRATIONS = path.resolve(__dirname, "../../../supabase/migrations");
@@ -109,6 +112,21 @@ describe.runIf(!!URL_)("one connection per unit of work (Postgres)", () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(1_400);
     expect((await admin.query("select count(*)::int as n from public.audit_log where action in ('test.first', 'test.second')")).rows[0].n).toBe(0); // neither committed
     expect(await chainOk()).toBe(true);
+  });
+
+  it("two admins publish the same policy as an emergency change at the same moment: one goes through, the other reads that it waits", async () => {
+    const db = dbOf(4); const d = { ws: new PgWsStore(db, new MemoryStore(() => T0)), dir: new PgDirectory(db), now: () => T0 } as unknown as Deps;
+    const routes = policyRoutes({ signed: (run) => (deps, r) => run(deps, r, { p: { id: r.cookies.who, person: r.cookies.who === alex ? "Alex Kim" : "Cleo Park" }, a: { role: "admin", platform: null, company: { id: A } } } as unknown as Ctx) });
+    const req = (method: string, path: string, body: Record<string, unknown>, who: string): Req => ({ method, path: path.split("/"), body, ip: "198.51.100.7", headers: {}, cookies: { who } });
+    const id = ((await routes["POST ws/policies"](d, req("POST", "ws/policies", { name: "Access policy", body: "Lock your screen." }, alex))).body as { id: string }).id;
+    const publish = (who: string) => routes["POST ws/policies/:id/:what"](d, req("POST", `ws/policies/${id}/emergency`, { reason: "Active incident on the estate, act now" }, who));
+    await admin.query("begin"); await admin.query("select 1 from public.ws_records where tenant_id = $1 and kind = 'policy' and id = $2 for update", [A, id]); // both reach the record before either changes it
+    const both = Promise.all([publish(alex), publish(cleo)]); await new Promise((r) => setTimeout(r, 400)); await admin.query("commit");
+    const answers = (await both).sort((a, b) => a.status - b.status);
+    expect(answers.map((r) => r.status), JSON.stringify(answers)).toEqual([200, 403]); expect((answers[1].body as { error: string }).error).toMatch(/^Emergency change PX-1 \(v1\.0\) of this policy still waits for its retrospective approval/);
+    const p = (await admin.query<{ data: { exceptions: { status: string }[] } }>("select data from public.ws_records where tenant_id = $1 and kind = 'policy' and id = $2", [A, id])).rows[0].data;
+    expect(p.exceptions.map((x) => x.status)).toEqual(["Pending"]);
+    expect((await admin.query("select count(*)::int as n from public.approvals where tenant_id = $1 and kind = 'policy.emergency'", [A])).rows[0].n).toBe(1); expect(await chainOk()).toBe(true);
   });
 
   describe("the Admin Console's platform store (Postgres)", () => {

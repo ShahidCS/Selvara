@@ -14,8 +14,9 @@
    version (its label and content hash) to that person; the approval is bound to the hash it approved, and a change of content after it sends
    the version back to review. Rejecting needs a reason of at least 15 characters; staff never reject. The self-approval, named-approver,
    delegation and emergency rules are unchanged (owner decision D14: one named approver; a second approver only on the emergency path).
-   Owner decision 2026-12-29: a version needs written text to be submitted, approved or published (src/lib/policyText.ts), and after a
-   rejected or lapsed emergency change the next one waits for a normal approval (emergencyRepeatBlock).
+   Owner decision 2026-12-29: a version needs written text to be submitted, approved or published (src/lib/policyText.ts); one
+   emergency change of a policy waits for its retrospective approval at a time (emergencyWaitingBlock); and after a rejected or lapsed one the
+   next waits for a normal approval (emergencyRepeatBlock).
    GAP-020: a Company Admin may name another approver for an Approved version waiting to be published, with a reason (never themselves, an
    author or last editor, the owner or the submitter); the approval itself stays as given.
    Owner decision 2026-12-06 (item 7): policy approvals go through the approvals queue. Submitting a version opens one `policy.approve`
@@ -43,7 +44,7 @@ import { policyBaseStatus } from "@/lib/policyStatus";
 import { policyWindowIn } from "./policyWindow";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import {
-  emergencyRepeatBlock, emergencyVersionOf, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, startedText, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, waitsForOwner,
+  emergencyRepeatBlock, emergencyVersionOf, emergencyWaitingBlock, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, startedText, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, waitsForOwner,
   type EmergencyPublisher,
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
@@ -556,7 +557,7 @@ export function policyRoutes(h: WsHelpers) {
         return ok({ ver: w!.ver });
       }
       if (what === "emergency") {
-        refuse(policyEmergencyBlock(me.role, w?.status ?? null), emergencyRepeatBlock(p.versions, p.exceptions));
+        refuse(policyEmergencyBlock(me.role, w?.status ?? null, emergencyWaitingBlock(p.exceptions)), emergencyRepeatBlock(p.versions, p.exceptions));
         { const no = policyTextBlock(w, NO_TEXT_EMERGENCY); if (no) invalid(no); }
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 20, "An emergency justification"); if (bad) invalid(bad);
         const today = isoDayOf(t.now); const due = addBusinessDaysIso(t.now, POLICY_EMERGENCY_DAYS);

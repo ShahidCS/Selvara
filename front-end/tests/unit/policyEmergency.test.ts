@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { nextMinor } from "@/lib/rulesWs";
-import { emergencyVersionOf, inForceUntil, previousVersion, startedText, unapprovedInForce, unwindEmergency, unwoundText, waitsForOwner, type EmergencyVersion } from "@/lib/policyEmergency";
+import { emergencyRepeatBlock, emergencyVersionOf, emergencyWaitingBlock, inForceUntil, previousVersion, startedText, unapprovedInForce, unwindEmergency, unwoundText, waitsForOwner, type EmergencyVersion } from "@/lib/policyEmergency";
 
 /* src/lib/policyEmergency.ts: a rejected or lapsed emergency change is taken out of force, and an emergency change that was never approved
    is never made live again (synthetic versions). */
@@ -73,5 +73,15 @@ describe("an emergency version and its exception", () => {
   });
   it("a new draft is numbered after the highest number ever used", () => {
     expect(nextMinor(["1.0", "1.1"])).toBe("1.2"); expect(nextMinor(["1.10", "1.9", "0.4"])).toBe("1.11"); expect(nextMinor(["2.0", "1.7"])).toBe("2.1");
+  });
+});
+
+describe("one emergency change waits at a time", () => {
+  it("the latest that waits is named, on an older record without an id or a deadline too; none waits once each is decided or ran out", () => {
+    const x = (ver: string, status: string, more = {}) => ({ ver, status, ...more });
+    expect(emergencyWaitingBlock([x("1.1", "Pending", { id: "PX-1", dueBy: "2027-01-08" }), x("1.2", "Rejected", { id: "PX-2" })])).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy still waits for its retrospective approval, due by 2027-01-08\./);
+    expect(emergencyWaitingBlock([x("1.1", "Pending"), x("1.2", "Pending")])).toMatch(/^Emergency change v1\.2 of this policy still waits for its retrospective approval\. Only one waits at a time\./);
+    for (const xs of [undefined, [], [x("1.1", "Approved"), x("1.2", "Rejected"), x("1.3", "Expired")]]) expect(emergencyWaitingBlock(xs)).toBeNull();
+    expect(emergencyRepeatBlock([], [x("1.1", "Pending")])).toBeNull(); // the other rule starts with a rejection or a lapse
   });
 });

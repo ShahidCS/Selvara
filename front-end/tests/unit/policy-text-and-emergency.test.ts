@@ -12,8 +12,9 @@ import { hasPolicyText, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO
 import type { Policy } from "@/server/ws/policies";
 import { totpAt } from "@/lib/totp";
 
-/* SOD_MATRIX section 5, through `handle` as /api runs it: a policy needs written text before it is submitted, approved or published, and after an
-   emergency change was rejected or ran out, the next change of that policy goes through the normal approval. Synthetic people and company only. */
+/* SOD_MATRIX section 5, through `handle` as /api runs it: a policy needs written text before it is submitted, approved or published; one emergency
+   change of a policy waits for its retrospective approval at a time; and after one was rejected or ran out, the next change of that policy goes
+   through the normal approval. Synthetic people and company only. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71"; const NAME = "Access policy";
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
 const used = new Map<string, number>();
@@ -78,6 +79,11 @@ async function lapse(t: Team, dueBy: string) {
   for (const w of Object.values(t)) w.cookie = await login(w.email); // sessions do not last a week
 }
 
+/** A record that holds several waiting emergency changes, as older records do: the rule that one waits at a time is set aside while they are made. */
+async function several(t: Team, id: string, ...texts: string[]) {
+  for (const text of texts) { for (const x of stored(id).exceptions) x.status = "Approved"; await emergency(t, id, text); }
+  for (const x of stored(id).exceptions) x.status = "Pending";
+}
 const write = (w: Who, id: string, text: string) => call("PATCH", `ws/policies/${id}`, { name: NAME, body: text, note: "Urgent wording" }, w.cookie);
 const again = (w: Who, id: string) => call("POST", `ws/policies/${id}/emergency`, { reason: REASON }, w.cookie);
 
@@ -98,7 +104,7 @@ describe("another emergency change after one was rejected or not approved in tim
     ok(await write(t.jordan, id, "First emergency text.")); expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy was not approved in time\./);
   });
   it("putting the last approved version back, or approving another emergency change afterwards, is not a normal approval", async () => {
-    const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); await emergency(t, id, "Second emergency text.");
+    const t = await team(); const id = await published(t); await several(t, id, "First emergency text.", "Second emergency text.");
     ok(await decide(t.casey, id, "PX-1", "reject")); ok(await decide(t.casey, id, "PX-2", "approve"));
     ok(await write(t.jordan, id, "Third text.")); expect((await again(t.jordan, id)).status).toBe(403);
     const b = await published(t); await emergency(t, b, "First emergency text."); Object.assign(stored(b).exceptions[0], { status: "Rejected", decidedBy: "Casey Morgan" }); // in force without an approval
@@ -119,6 +125,53 @@ describe("another emergency change after one was rejected or not approved in tim
     const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); ok(await decide(t.casey, id, "PX-1", "reject"));
     clock += 60_000; ok(await write(t.jordan, id, "Reviewed text.")); await normal(t, id); delete stored(id).exceptions[0].normallyApproved;
     expect(await emergency(t, id, "Later emergency text.")).toMatchObject({ exId: "PX-2" });
+  });
+});
+
+describe("another emergency change while one waits for its retrospective approval", () => {
+  const waits = (e: { exId: string; ver: string; dueBy: string }) => `Emergency change ${e.exId} (v${e.ver}) of this policy still waits for its retrospective approval, due by ${e.dueBy}. Only one waits at a time. An admin or owner who did not write, edit or publish it decides (on the Regulated plan, an owner or a Compliance Lead). If its text is wrong, ask them to reject it, or have a corrected version approved and published the normal way.`;
+  it("is refused for every company admin, and changes nothing; approved, the next one is possible", async () => {
+    const t = await team(); const id = await published(t); const e = await emergency(t, id, "First emergency text.");
+    for (const w of [t.jordan, t.casey]) { const r = await again(w, id); expect(r.status).toBe(403); expect(err(r)).toBe(waits(e)); } // with or without a draft to publish
+    ok(await write(t.jordan, id, "Second emergency text."));
+    for (const w of [t.jordan, t.casey]) { const r = await again(w, id); expect(r.status).toBe(403); expect(err(r)).toBe(waits(e)); }
+    expect(logged("policy.emergency.published")).toHaveLength(1); expect(states(await pol(t.casey, id))).toEqual(["1.0:Superseded", "1.1:Published", "1.2:Draft"]);
+    expect((await call("POST", `ws/policies/${id}/emergency`, { reason: REASON }, t.owen.cookie)).status).toBe(403);
+    ok(await decide(t.casey, id, "PX-1", "approve")); ok(await again(t.jordan, id)); expect(states(await pol(t.casey, id))).toEqual(["1.0:Superseded", "1.1:Superseded", "1.2:Published"]);
+  });
+  it("its publisher has two ways out of a wrong text, each with a second person: a rejection, or a corrected version approved the normal way", async () => {
+    const t = await team(); const a = await published(t); await emergency(t, a, "Wrong text."); ok(await write(t.jordan, a, "Corrected text."));
+    for (const how of ["approve", "reject"]) expect((await decide(t.jordan, a, "PX-1", how)).status, how).toBe(403); // never the publisher
+    ok(await decide(t.casey, a, "PX-1", "reject")); expect(states(await pol(t.jordan, a))).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Draft"]);
+    const b = await published(t); await emergency(t, b, "Wrong text."); ok(await write(t.jordan, b, "Corrected text."));
+    expect((await call("POST", `ws/policies/${b}/submit`, { approverId: t.jordan.id }, t.jordan.cookie)).status).toBe(403); // never their own approver
+    await normal(t, b); expect(states(await pol(t.jordan, b))).toEqual(["1.0:Superseded", "1.1:Superseded", "1.2:Published"]);
+    // replaced, it still waits for its decision, and the next emergency change waits with it
+    ok(await write(t.jordan, b, "Later text.")); expect(err(await again(t.jordan, b))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy still waits/);
+    ok(await decide(t.casey, b, "PX-1", "reject")); ok(await again(t.jordan, b));
+  });
+  it("a record with several waiting: each is decided on its own text, and the next is refused until none waits", async () => {
+    const t = await team(); const id = await published(t); await several(t, id, "First emergency text.", "Second emergency text."); ok(await write(t.jordan, id, "Third text."));
+    expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-2 \(v1\.2\) of this policy still waits/);
+    ok(await decide(t.casey, id, "PX-2", "approve")); expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy still waits/);
+    ok(await decide(t.casey, id, "PX-1", "approve")); ok(await again(t.jordan, id));
+  });
+  it("one that waits is named before an earlier one that was rejected", async () => {
+    const t = await team(); const id = await published(t); await several(t, id, "First emergency text.", "Second emergency text."); ok(await decide(t.casey, id, "PX-1", "reject"));
+    ok(await write(t.jordan, id, "Third text.")); expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-2 .* still waits/);
+    ok(await decide(t.casey, id, "PX-2", "approve")); expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-1 .* was rejected\. This version needs the normal approval\./);
+  });
+  it("waits to the end of its due day; a minute later it ran out, and the normal approval comes first", async () => {
+    const t = await team(); const id = await published(t); const e = await emergency(t, id, "First emergency text."); ok(await write(t.jordan, id, "Second emergency text."));
+    const end = Date.parse(e.dueBy + "T00:00:00Z") + 86_400_000; clock = end - 180_000; t.jordan.cookie = await login(t.jordan.email);
+    expect(clock).toBeLessThan(end); expect(err(await again(t.jordan, id))).toBe(waits(e));
+    clock = end; expect(err(await again(t.jordan, id))).toMatch(/^Emergency change PX-1 \(v1\.1\) of this policy was not approved in time\./);
+  });
+  it("a refused try is not kept, and does not end the review of the draft", async () => {
+    const t = await team(); const id = await published(t); await emergency(t, id, "First emergency text."); ok(await write(t.jordan, id, "Second text."));
+    ok(await call("POST", `ws/policies/${id}/submit`, { approverId: t.owen.id }, t.jordan.cookie)); expect((await again(t.casey, id)).status).toBe(403);
+    const p = await pol(t.casey, id); expect(p.exceptions).toHaveLength(1); expect(p.versions[2]).toMatchObject({ status: "In review", approverId: t.owen.id });
+    ok(await call("POST", `ws/policies/${id}/return`, { reason: "Name the systems it covers", hash: (await read(t.owen, id)).hash }, t.owen.cookie));
   });
 });
 

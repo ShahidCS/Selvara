@@ -17,7 +17,7 @@ import { approvals, requestApproval, getApproval, sweepExpired } from "@/lib/app
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
 import { approveReason, ownerReason, editorsOf, excludedFrom, isPublisher, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
-import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
+import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyEmergencyBlock, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
@@ -31,7 +31,7 @@ import { reasonBlock } from "@/lib/rules";
 import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import {
-  emergencyRepeatBlock, emergencyVersionOf, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
+  emergencyRepeatBlock, emergencyVersionOf, emergencyWaitingBlock, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 
@@ -199,11 +199,12 @@ export function whyCannotPublish(p: any): string | null {
 }
 export function whyCannotEmergency(p: any): string | null {
   const w = workVersion(p);
-  if (!w || (w.status !== "Draft" && w.status !== "In review")) return "An emergency change needs a draft or in-review version.";
-  return roleReason("an emergency change", "admin") || whyNoRepeat(p) || policyTextBlock(w, NO_TEXT_EMERGENCY);
+  return policyEmergencyBlock(getActor().base, w?.status ?? null, emergencyWaitingBlock(p?.exceptions as PolicyException[] | undefined)) || whyNoRepeat(p) || policyTextBlock(w, NO_TEXT_EMERGENCY);
 }
-/** Why another emergency publication waits for a normal approval of this policy (null: it does not). */
-export const whyNoRepeat = (p: any): string | null => emergencyRepeatBlock(p?.versions as PolicyVersion[] | undefined, p?.exceptions as PolicyException[] | undefined);
+/** Why another emergency publication of this policy is refused: one still waits for its decision, or a rejected or lapsed one waits for a normal
+ *  approval (null: neither). */
+export const whyNoRepeat = (p: any): string | null => emergencyWaitingBlock(p?.exceptions as PolicyException[] | undefined)
+  || emergencyRepeatBlock(p?.versions as PolicyVersion[] | undefined, p?.exceptions as PolicyException[] | undefined);
 export const whyCannotReassign = (p: any): string | null => roleReason("reassigning ownership", "admin") || (p ? null : "Policy not found.");
 /** The version an emergency change published (the one that names the exception); none once a rejection or lapse returned it to draft. */
 const emergencyOf = (p: any, x: PolicyException): PolicyVersion | undefined => emergencyVersionOf((p?.versions || []) as PolicyVersion[], x, (p?.exceptions || []) as PolicyException[]);

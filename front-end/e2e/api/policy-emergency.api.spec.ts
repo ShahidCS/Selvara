@@ -4,7 +4,7 @@ import type { Policy } from "@/server/ws/policies";
 import { ApiServer, settle } from "./apiServer";
 
 /* Emergency policy changes in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
-   (apiServer.ts): a second emergency change after a rejected one opens on its own text; an emergency change in force
+   (apiServer.ts): while one waits for its approval the next is not offered, with the reason; a second one opens on its own text; an emergency change in force
    without an approval is shown to a company admin on the policy and in My Work, and they decide; the policy's owner is told what they do next.
    Synthetic people and company only. */
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
@@ -27,6 +27,8 @@ test("a repeated emergency change opens on its own text; one in force without an
   const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery");
   const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
   const owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
+  const record = (id: string) => (api.d.ws as MemoryWsStore).rows.get(`${api.company}\u0000policy\u0000${id}`)!.data as unknown as Policy;
+  /** Two emergency changes that waited together, as an older record holds: the rule that one waits at a time is set aside while they are made. */
   const seed = async () => {
     const id = String((await ok(api, "POST", "ws/policies", { name: NAME, body: "Approved text.", cycle: 12 }, jordan.cookie)).id); const at = `ws/policies/${id}`;
     await ok(api, "POST", `${at}/submit`, { approverId: owen.id }, jordan.cookie);
@@ -34,21 +36,26 @@ test("a repeated emergency change opens on its own text; one in force without an
     await ok(api, "POST", `${at}/approve`, { reason: "Reviewed with the team", hash }, owen.cookie); await ok(api, "POST", `${at}/publish`, { hash }, owen.cookie);
     for (const text of ["First emergency text.", "Second emergency text."]) {
       await ok(api, "PATCH", at, { name: NAME, body: text, note: "Urgent wording" }, jordan.cookie);
+      for (const x of record(id).exceptions) x.status = "Approved";
       await ok(api, "POST", `${at}/emergency`, { reason: "Active incident on the estate" }, jordan.cookie);
     }
+    for (const x of record(id).exceptions) x.status = "Pending";
     // the first one is rejected after the second was published: after a rejection a normal approval comes first
     const r = await ok(api, "POST", `${at}/exceptions/PX-1/review`, {}, casey.cookie); await ok(api, "POST", `${at}/exceptions/PX-1`, { decision: "reject", reason: "No incident supports this", hash: r.hash }, casey.cookie);
     return id;
   };
   /** The second change is rejected and in force, with the first one's number. */
   const unapproved = (id: string) => {
-    const p = (api.d.ws as MemoryWsStore).rows.get(`${api.company}\u0000policy\u0000${id}`)!.data as unknown as Policy;
+    const p = record(id);
     p.versions[2].ver = p.exceptions[1].ver = p.ver = "1.1"; Object.assign(p.exceptions[1], { status: "Rejected", decidedBy: "Casey Morgan" });
   };
   const a = await seed(); const b = await seed(); unapproved(b); const c = await seed(); unapproved(c);
+  await ok(api, "PATCH", `ws/policies/${a}`, { name: NAME, body: "Third text.", note: "Urgent wording" }, jordan.cookie); // a draft, while PX-2 waits
   const s = await as(browser, api, casey.cookie); const p = s.page;
 
   await push(p, `/ws/policies/${a}`);
+  const why = /^Emergency change PX-2 \(v1\.2\) of this policy still waits for its retrospective approval, due by \d{4}-\d{2}-\d{2}\./;
+  await expect(p.getByRole("button", { name: "Emergency publish" })).toBeDisabled({ timeout: 30_000 }); await expect(p.getByRole("note").filter({ hasText: why })).toBeVisible();
   await p.getByRole("button", { name: "Approve retrospectively" }).click();
   await expect(p.getByRole("dialog").getByRole("document")).toContainText("Second emergency text.", { timeout: 30_000 });
   await expect(p.getByRole("dialog")).not.toContainText("First emergency text."); await expect(p.getByTestId("policy-unapproved")).toHaveCount(0);
