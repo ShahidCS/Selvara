@@ -181,7 +181,7 @@
   "notifications": [
     {
       "trigger": "Create / suspend / reactivate requested",
-      "recipients": "every other active Platform Super Admin (kind, requester and company; reminded at half and 90 percent of its 24 hours, job 29); the requester when it is decided or ran out",
+      "recipients": "every other active Platform Super Admin (kind, requester and company; reminded at half and 90 percent of its 24 hours, job 33); the requester when it is decided or ran out",
       "channel": "in-app and email (the outcome in-app only)"
     },
     {

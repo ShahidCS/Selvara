@@ -344,8 +344,8 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Emergency change rejected, or not approved by the deadline",
-      "recipients": "the policy owner",
+      "trigger": "Emergency change approved, rejected, or not decided by the deadline",
+      "recipients": "the person who published it and the policy owner, with who decided and why; never the person who decided",
       "channel": "in-app"
     },
     {
