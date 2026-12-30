@@ -7,10 +7,10 @@
      access again sees what they saw before.
    - Access granted before this rule stores nothing: the work of anybody but its lead and the auditors assigned with them is not handed over.
    Why management ended an auditor's access is for the company too: auditors read that it ended (withoutAccessReason). So is who decided an
-   exception on a control shared with them, and why: they read the exception and its outcome (controlForAuditor, requestForAuditor,
-   withoutDecision). */
+   exception on a control shared with them, and why: they read the exception and its outcome, on the control's page, in its Activity, in the
+   shared audit log and in the evidence package (controlForAuditor, requestForAuditor, withoutDecision, logEntryForAuditor). */
 
-import { withoutReason, withoutSuspensionReason } from "./suspension";
+import { REASON_WITHHELD, withoutReason, withoutSuspensionReason } from "./suspension";
 
 export interface WorkIds { irs: string[]; findings: string[]; tests: string[]; /** the evidence the verdicts are about */ verdicts: string[] }
 /** `at`: when the access was granted (ms), so that the entries of verdicts given before it are left out too; 0 when nothing is held back.
@@ -73,13 +73,25 @@ const ACCESS_ENDED = /^audit\.auditor\.(removed|access\.revoked)$/;
 export const withoutAccessReason = <T extends { action: string; target: string }>(e: T): T => (ACCESS_ENDED.test(e.action) ? withoutReason(e) : e);
 /** Whom an auditor reads as the one who decided it. */
 export const DECIDED_BY_COMPANY = "The company";
-const EXCEPTION_DECISION = /^(approval\.control\.(exception|restore)|control\.exception)\.(approved|rejected)$/;
-/** An entry about the decision on a control's exception or on restoring it, as an external auditor reads it in the control's Activity: the outcome,
- *  when, and who asked; never who decided or why. */
+/** Every action about a control's exception or about restoring it: the module's own and the approvals queue's. */
+const EXCEPTION_ENTRY = /^(approval\.)?control\.(exception\.|restore(d$|\.))/;
+/** Written by whoever asked, or by System once the time ran out: nothing is decided in them. */
+const NOT_A_DECISION = /\.(requested|withdrawn|expired)$/;
+/** A request's text up to its id: "Exception for GOV-1 Security policy (AP-101)". What follows is who decided and why. */
+const TO_REQUEST_ID = /^.*?\((?:AP-\d+|[0-9a-f]{8}-[0-9a-f-]{27})\)/;
+/** What a decision's entry says besides who decided and why. Built from the parts that are known, so other words, as older entries have them,
+ *  are left out. */
+function outcomeText(action: string, target: string): string {
+  if (action === "control.restored" && / approved by .*?; requested by /.test(target)) return target.replace(/ approved by .*?; requested by /, " approved; requested by ");
+  const request = TO_REQUEST_ID.exec(target)?.[0]; const why = /\breason: /.test(target) || (!!request && /^: (?!(approved|rejected) by )/.test(target.slice(request.length)));
+  const asked = / \(requester [^()]*\)/.exec(target)?.[0] ?? "", until = /, expires \d{4}-\d{2}-\d{2}$/.exec(target)?.[0] ?? "";
+  return `${request ?? `${target.split(/ (?:approved |rejected |waived )?by |; |: |, | \(requester /)[0]}${asked}${until}`}${why ? `; ${REASON_WITHHELD}` : ""}`;
+}
+/** An entry about the decision on a control's exception or on restoring it, as an external auditor reads it: the outcome, when, and who asked;
+ *  never who decided or why. An action not known here is treated as a decision. */
 export function withoutDecision<T extends { action: string; target: string; actor: string }>(e: T): T {
-  if (/^control\.restore(d|\.applied)$/.test(e.action)) return { ...e, actor: DECIDED_BY_COMPANY, target: e.target.replace(/ approved by .*?; requested by /, " approved; requested by "), changes: null, onBehalfOf: null };
-  if (!EXCEPTION_DECISION.test(e.action)) return e;
-  return { ...withoutReason(e.action.startsWith("approval.") ? e : { ...e, target: e.target.replace(/ by .* \(requester /, " (requester ") }), actor: DECIDED_BY_COMPANY, changes: null, onBehalfOf: null };
+  if (!EXCEPTION_ENTRY.test(e.action) || NOT_A_DECISION.test(e.action)) return e;
+  return { ...e, target: outcomeText(e.action, e.target), actor: DECIDED_BY_COMPANY, changes: null, onBehalfOf: null };
 }
 /** An exception on a control as an external auditor sees it. */
 export function exceptionForAuditor<X extends object>(x: X): X { const { decidedBy: _by, decidedReason: _why, ...rest } = x as X & { decidedBy?: string; decidedReason?: string }; void _by; void _why; return rest as X; }
@@ -91,8 +103,12 @@ export function controlForAuditor<C extends { exceptions?: { decidedBy?: string 
 }
 /** A control's four-eyes request as an external auditor sees it: its status, without the votes. */
 export const requestForAuditor = <A extends { approvals: unknown[]; decidedReason?: string }>(a: A): A => ({ ...a, approvals: [], decidedReason: undefined });
-/** An entry of the company's audit log as an external auditor reads it, in the shared log and in the evidence package made for one. */
-export const logEntryForAuditor = <T extends { action: string; target: string }>(e: T): T => withoutAccessReason(withoutSuspensionReason(e));
+/** An entry of the company's audit log as an external auditor reads it, in the shared log and in the evidence package made for one. Its number
+ *  and its hashes stay as they are, so the chain's links can still be followed. */
+export const logEntryForAuditor = <T extends { action: string; target: string; actor: string }>(e: T): T => withoutDecision(withoutAccessReason(withoutSuspensionReason(e)));
+/** What the shared log and the evidence package say they leave out. */
+export const LOG_WITHHELD = "Left out: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why. Management can tell you.";
+export const PACKAGE_WITHHELD = "Withheld: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why; those entries read \"The company\" as the actor or \"reason withheld\". Their hashes are those of the full entries, so the links between entries hold; company admins read the full entries in Selvara.";
 export type HeldCounts = ReturnType<typeof auditorWork>["held"];
 /** "2 information requests with their answers, 1 finding drafted or declined": how the grant dialog and the grant's entry name the work. */
 export function workText(n: HeldCounts): string {

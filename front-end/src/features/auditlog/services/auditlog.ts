@@ -14,6 +14,7 @@ import { baseRole } from "@/lib/sod";
 import { g4Meta, wsPost } from "@/services/ws";
 import { safeFileName } from "@/lib/security";
 import { ApiError, viaApi } from "@/services/http";
+import { PACKAGE_WITHHELD, logEntryForAuditor } from "@/lib/engagementWork";
 import { EXPECTED_HEAD_FORMAT, anchorCheck, anchorText, chainText, headCsvLine, parseExpectedHead, type AnchorResult, type ChainHead, type HeadReason } from "@/lib/auditHead";
 import { CHECKPOINT_DEMO_NOTE } from "@/lib/auditCheckpoint";
 export { CHECKPOINT_DEMO_NOTE };
@@ -113,9 +114,9 @@ export function generatePackage(token?: string) {
     guard();
     demoExportGate("auditlog", STEP_UP_AUDITLOG, token);
     const id = "WEXP-" + String(EXPORTS.length + 1).padStart(3, "0");
-    const payload = JSON.stringify({ entries: WS_AUDIT, ropa: ROPA });
+    const payload = JSON.stringify({ entries: WS_AUDIT.map(logEntryForAuditor), ropa: ROPA }); // made to be handed to an auditor
     const sha = hashStr(payload) + hashStr(payload.split("").reverse().join("")) + hashStr(id);
-    const manifest = { package: id, generated: nowStamp(), generatedBy: getMe().name, entries: WS_AUDIT.length, ropaActivities: ROPA.length, anchoredHead: wsLastHash(), chainHead: demoHead(), hash: sha, algorithm: "FNV-1a (demo, not cryptographic)", note: "Sample evidence package for illustration. Requires reviewer sign-off." };
+    const manifest = { package: id, generated: nowStamp(), generatedBy: getMe().name, entries: WS_AUDIT.length, ropaActivities: ROPA.length, anchoredHead: wsLastHash(), chainHead: demoHead(), hash: sha, algorithm: "FNV-1a (demo, not cryptographic)", note: `Sample evidence package for illustration. Requires reviewer sign-off. ${PACKAGE_WITHHELD}` };
     EXPORTS.push({ id, at: nowStamp(), by: getMe().name, entries: WS_AUDIT.length, sha });
     downloadText(safeFileName(id + "-manifest.json"), JSON.stringify(manifest, null, 2));
     wsLog("evidence.package.generated", id + ", " + WS_AUDIT.length + " entries", "System"); bumpData();

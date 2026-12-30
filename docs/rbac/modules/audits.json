@@ -1409,7 +1409,7 @@
         "billing": "N"
       },
       "notes": {
-        "auditor": "Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
+        "auditor": "Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out, and so are who decided a control exception or restore and why; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
         "admin": "Refused here: Company Admins read the whole log in Audit Logs.",
         "owner": "Refused (does not read the audit log)."
       },

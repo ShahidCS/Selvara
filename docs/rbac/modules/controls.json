@@ -185,7 +185,7 @@
     },
     {
       "trigger": "Exception approved, rejected or expired undecided",
-      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page and in its Activity, never who decided it or why; a request that nobody could decide is refused when it is made",
+      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page, in its Activity, in the shared audit log and in the evidence package, never who decided it or why; a request that nobody could decide is refused when it is made",
       "channel": "in-app"
     },
     {
