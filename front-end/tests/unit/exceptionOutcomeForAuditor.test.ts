@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PW, body, world, type Who, type World } from "./identityHarness";
-import { PACKAGE_WITHHELD, logEntryForAuditor } from "@/lib/engagementWork";
+import { LOG_WITHHELD, PACKAGE_WITHHELD, logEntryForAuditor } from "@/lib/engagementWork";
 import { REASON_WITHHELD } from "@/lib/suspension";
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
@@ -44,6 +44,19 @@ describe("an entry of a control exception, by every action of its life", () => {
   it("a restored control keeps when it was archived, without who approved it", () => {
     expect(logEntryForAuditor(entry("control.restored", `GOV-1 approved by ${NAME}; requested by Casey Morgan; archived 2026-11-01 by Jordan Avery: Replaced`))).toMatchObject({ actor: "The company", target: "GOV-1 approved; requested by Casey Morgan; archived 2026-11-01 by Jordan Avery: Replaced" });
     expect(logEntryForAuditor(entry("approval.control.restore.approved", `Restore control GOV-1 Security policy (${ID}); reason: ${WHY}`))).toMatchObject({ actor: "The company", target: `Restore control GOV-1 Security policy (${ID}); ${REASON_WITHHELD}` });
+  });
+  it("an attempt to approve one that frozen populations refused does not say who tried", () => {
+    const x = entry("audit.populations.change_refused", `control GOV-1: exception approval by ${NAME} refused; populations frozen for AUD-1 ISO 27001 by the board`);
+    expect(logEntryForAuditor(x)).toMatchObject({ actor: "The company", target: "control GOV-1: exception approval refused; populations frozen for AUD-1 ISO 27001 by the board" });
+    const other = entry("audit.populations.change_refused", `control GOV-1: status change by ${NAME} refused; populations frozen for AUD-1 ISO 27001`); expect(logEntryForAuditor(other)).toBe(other);
+  });
+  it("the status a control takes from its tests does not say whose action it followed, which can be the approval of a restore", () => {
+    expect(logEntryForAuditor(entry("control.status.followed-tests", "GOV-1: Pass → Fail (automated tests)"))).toMatchObject({ actor: "The company", target: "GOV-1: Pass → Fail (automated tests)", hash: "h7" });
+    expect(PACKAGE_WITHHELD).toMatch(/whose action a control's status followed/); expect(LOG_WITHHELD).toMatch(/whose action a control's status followed/);
+  });
+  it("a request's id inside a reason or beside a name gives neither away", () => {
+    for (const t of [`GOV-1 EX-1 by ${NAME}; reason: ${WHY}, see (AP-101)`, `GOV-1 EX-1 approved by ${NAME} (AP-101)`]) expect(JSON.stringify(logEntryForAuditor(entry("control.exception.approved", t)))).not.toMatch(/Taylor|period under review/);
+    expect(JSON.stringify(logEntryForAuditor(entry("approval.control.exception.approved", `Exception for GOV-1; reason: ${WHY}, see (AP-101)`)))).not.toMatch(/Taylor|period under review/);
   });
   it("other entries are read as they were written", () => {
     for (const x of [entry("control.status.changed", "GOV-1: Fail → Pass by Taylor Reed: tested"), entry("vendor.waiver.approved", "V-1 by Taylor Reed"), entry("policy.emergency.approved", "POL-1 v2 by Taylor Reed")]) expect(logEntryForAuditor(x)).toBe(x);

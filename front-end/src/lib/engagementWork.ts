@@ -78,18 +78,26 @@ const EXCEPTION_ENTRY = /^(approval\.)?control\.(exception\.|restore(d$|\.))/;
 /** Written by whoever asked, or by System once the time ran out: nothing is decided in them. */
 const NOT_A_DECISION = /\.(requested|withdrawn|expired)$/;
 /** A request's text up to its id: "Exception for GOV-1 Security policy (AP-101)". What follows is who decided and why. */
-const TO_REQUEST_ID = /^.*?\((?:AP-\d+|[0-9a-f]{8}-[0-9a-f-]{27})\)/;
+const TO_REQUEST_ID = /^(?:(?!\breason: ).)*?\((?:AP-\d+|[0-9a-f]{8}-[0-9a-f-]{27})\)/;
+/** The entries of the approvals queue, which name the request by its title and id. */
+const OF_THE_REQUEST = /^approval\.|\.applied$/;
+/** An attempt to approve an exception while an engagement holds the control frozen: "control GOV-1: exception approval by Casey Morgan refused; ...". */
+const REFUSED_TRY = /^(control \S+: exception approval) by .*? refused(?=; populations frozen for )/;
+/** A control takes the status its tests give, also when its restore is approved: the entry's actor can be the approver. */
+const FOLLOWED = "control.status.followed-tests";
 /** What a decision's entry says besides who decided and why. Built from the parts that are known, so other words, as older entries have them,
  *  are left out. */
 function outcomeText(action: string, target: string): string {
   if (action === "control.restored" && / approved by .*?; requested by /.test(target)) return target.replace(/ approved by .*?; requested by /, " approved; requested by ");
-  const request = TO_REQUEST_ID.exec(target)?.[0]; const why = /\breason: /.test(target) || (!!request && /^: (?!(approved|rejected) by )/.test(target.slice(request.length)));
+  const request = OF_THE_REQUEST.test(action) ? TO_REQUEST_ID.exec(target)?.[0] : undefined; const why = /\breason: /.test(target) || (!!request && /^: (?!(approved|rejected) by )/.test(target.slice(request.length)));
   const asked = / \(requester [^()]*\)/.exec(target)?.[0] ?? "", until = /, expires \d{4}-\d{2}-\d{2}$/.exec(target)?.[0] ?? "";
   return `${request ?? `${target.split(/ (?:approved |rejected |waived )?by |; |: |, | \(requester /)[0]}${asked}${until}`}${why ? `; ${REASON_WITHHELD}` : ""}`;
 }
 /** An entry about the decision on a control's exception or on restoring it, as an external auditor reads it: the outcome, when, and who asked;
- *  never who decided or why. An action not known here is treated as a decision. */
+ *  never who decided, tried to, or why. An action not known here is treated as a decision. */
 export function withoutDecision<T extends { action: string; target: string; actor: string }>(e: T): T {
+  if (e.action === FOLLOWED) return { ...e, actor: DECIDED_BY_COMPANY };
+  if (e.action === "audit.populations.change_refused" && REFUSED_TRY.test(e.target)) return { ...e, target: e.target.replace(REFUSED_TRY, "$1 refused"), actor: DECIDED_BY_COMPANY, changes: null };
   if (!EXCEPTION_ENTRY.test(e.action) || NOT_A_DECISION.test(e.action)) return e;
   return { ...e, target: outcomeText(e.action, e.target), actor: DECIDED_BY_COMPANY, changes: null, onBehalfOf: null };
 }
@@ -107,8 +115,8 @@ export const requestForAuditor = <A extends { approvals: unknown[]; decidedReaso
  *  and its hashes stay as they are, so the chain's links can still be followed. */
 export const logEntryForAuditor = <T extends { action: string; target: string; actor: string }>(e: T): T => withoutDecision(withoutAccessReason(withoutSuspensionReason(e)));
 /** What the shared log and the evidence package say they leave out. */
-export const LOG_WITHHELD = "Left out: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why. Management can tell you.";
-export const PACKAGE_WITHHELD = "Withheld: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why; those entries read \"The company\" as the actor or \"reason withheld\". Their hashes are those of the full entries, so the links between entries hold; company admins read the full entries in Selvara.";
+export const LOG_WITHHELD = "Left out: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why, and whose action a control's status followed. Management can tell you.";
+export const PACKAGE_WITHHELD = "Withheld: why a member was suspended or resumed, why an auditor's access ended, and who decided a control exception or the restoring of a control and why, and whose action a control's status followed; those entries read \"The company\" as the actor or \"reason withheld\". Their hashes are those of the full entries, so the links between entries hold; company admins read the full entries in Selvara.";
 export type HeldCounts = ReturnType<typeof auditorWork>["held"];
 /** "2 information requests with their answers, 1 finding drafted or declined": how the grant dialog and the grant's entry name the work. */
 export function workText(n: HeldCounts): string {
