@@ -7,10 +7,10 @@
 [![Security](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml)
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
-![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.8.0](https://img.shields.io/badge/release-v0.8.0-5b36e0)<!-- /generated:release-badge -->
+![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.9.0](https://img.shields.io/badge/release-v0.9.0-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.8.0 (29 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.9.0 (30 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -153,7 +153,7 @@ All screenshots use synthetic data and were taken on 8 Dec 2026, except the two 
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.8.0 (29 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.9.0 (30 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -505,6 +505,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2026-12-30 | v0.9.0 | Daily work from end-to-end testing of every role: requests, decisions, dates and questions reach the people concerned and are listed in My Work, resets that nobody else in a company could approve are decided by Selvara platform staff, external auditors read only the outcome of control exceptions, text typed during a save stays, and guides and messages state the rules in force. One migration (0052): the server needs schema 52 |
 | 2026-12-29 | v0.8.0 | Security and control fixes from end-to-end testing of every role: password recovery and the reset of a company's only admin, single sign-on required for everyone and paused with the plan, two-step control tests and the hand-over of earlier audit work, emergency policy changes one at a time, delegations and support sessions that end with the right behind them. One migration (0051): the server needs schema 51 |
 | 2026-12-29 | v0.7.2 | The first fixes from end-to-end testing of every role: entering another company from a single sign-on session, two-step resets for people in several companies, risk acceptances, emergency policy changes, vendors raised to Critical, report packs, vendor questionnaires, the Internal Auditor and Risk Committee duties, and saving from several tabs; dependency updates (#332). One migration (0050): the server needs schema 50 |
 | 2026-12-27 | v0.7.1 | SCIM: a deleted person can be created again, an explicit `active: false` ends a member's access, and a group can be mapped again (#329); Trust Center: a member can subscribe again after unsubscribing. No migration |

@@ -4,7 +4,9 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
-Work that waits for somebody reaches them: requests, decisions, dates and questions are told to the people concerned and listed in My Work, and pages, guides and messages state the rules in force. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (46 to 70).
+## [0.9.0] - 2026-12-30
+
+Work that waits for somebody reaches them: requests, decisions, dates and questions are told to the people concerned and listed in My Work, and pages, guides and messages state the rules in force. The owner's decisions of 2026-12-29 and 2026-12-30 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (46 to 75).
 
 **One new migration: the server needs schema 52** (it was 51). Run `supabase/migrations/0052_assisted_member_resets.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It adds two functions, changes no table and no company data, can run while the previous release is live, and can be run twice. One setting changes in Supabase, on staging and on production: **Email OTP expiration**, the lifetime of the link that resets a password (step 3 below).
 
