@@ -2,6 +2,7 @@
    elevation (reason, ticket, 60 minutes at most) changes anything, and every company change is a request another super admin approves
    (docs/security/SOD_MATRIX.md sections 2 and 3). The database checks the elevation again for the company functions (migration 0006).
    Registered into core.ts's route table through `adminRoutes`, which receives core's helpers (no import cycle). */
+import { decideReset, RESET_OWN } from "./assistedReset";
 import { credentialVerdicts } from "@/lib/credentialStorage";
 import { approvalSeatRefusal } from "./seats";
 import { scalarText } from "@/server/text";
@@ -294,12 +295,13 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
   });
 
   /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
-  /** The companies' people decisions waiting for platform staff: a company with one admin cannot decide its own invitation or grant. Super
-   *  admins; the request only (company, kind, title, requester, the email, role and names concerned), never workspace data. */
+  /** The companies' people decisions waiting for platform staff: a company with one admin cannot decide its own invitation or grant, nor the MFA
+   *  reset or password recovery of a member when nobody else there could approve it (0052). Super admins; the request only (company, kind, title,
+   *  requester, the email, role and names concerned; for a reset what its approver reads), never workspace data. */
   const assistList = staff(async (d, _r, c) => {
     if (c.a.role !== "super") return err(403, "Not permitted.");
     const live = !!(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)));
-    return ok((await d.plat.assistRequests(c.p.id, d.now())).map(({ requestedBy: _id, tenantId: _t, ...x }) => (void _id, void _t, { ...x, block: live ? null : ELEVATE_FIRST })));
+    return ok((await d.plat.assistRequests(c.p.id, d.now())).map(({ requestedBy: _id, tenantId: _t, reset, ...x }) => (void _id, void _t, { ...x, ...(reset ? { review: resetReview(reset.payload) } : {}), block: reset?.own ? RESET_OWN : live ? null : ELEVATE_FIRST })));
   });
   /** An elevated super admin decides one, with a reason; the company's log records it as platform-assisted, the platform log too, and the
    *  requester is told. Refused when the company now has an admin of its own who could decide it. */
@@ -310,15 +312,15 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const why = s(r.body.reason).trim(); const short = reasonBlock(why); if (short) return err(400, short);
     const row = (await d.plat.assistRequests(c.p.id, d.now())).find((x) => x.id === id);
     if (!row) return err(404, ASSIST_REFUSED["not-found"].error);
-    const approve = decision === "approve";
+    const approve = decision === "approve"; const said = () => h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`);
+    if (row.reset) { const out = await decideReset(d, { id: c.p.id, ip: r.ip }, row, approve, why, said()); return "error" in out ? err(out.code, out.error) : ok(out); } // an ordinary member's reset (0052)
     // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
     // through, a break-glass admin, the plan); switching it off needs none of that.
     if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip, row.detail.to, false); if (b) return err(409, b); }
     if (approve && row.kind === "team-invite") { const out = await outsideRefusal(d, row.tenantId, String(row.detail.email ?? "")); if (out) return err(409, out); }
     if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
     const had = approve && row.kind === "team-role" ? await leadsInForce(d, row.tenantId) : [];
-    const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
-      h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
+    const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(), said());
     if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
       return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
     if (out === "has-approver") await tellNowYours(d, row);

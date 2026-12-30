@@ -2824,6 +2824,75 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     });
   });
 
+  describe("the reset of an ordinary member that nobody else in the company could approve (0052)", () => {
+    // a company of its own: Ama its only admin, Bo a Member; Zoe and Yan are elevated platform super admins (Yan is a member here too), Una is not elevated
+    const R = randomUUID(); const R2 = randomUUID(); const [ama, bo, cy, zoe, yan, una] = Array.from({ length: 6 }, () => randomUUID()); const HOUR = 3600_000;
+    const MIG = readFileSync(path.join(MIGRATIONS, "0052_assisted_member_resets.sql"), "utf8"); let plat: PgPlatform;
+    const WHY = "Checked with the company on a call"; const log = async () => (await admin.query("select actor, action, target, cat from public.audit_log where tenant_id = $1 and (action like 'approval.%' or action like 'person.%') order by seq", [R])).rows as { actor: string; action: string; target: string; cat: string }[];
+    const ask = async (kind = "mfa-reset-member", over: { person?: string; roles?: string[]; ends?: number; by?: string } = {}) => { const person = over.person ?? bo; const id = randomUUID();
+      await admin.query("insert into public.approvals (id, tenant_id, domain, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, status, created_ms, expires_ms) values ($1, $2, 'ws', $3, 'Reset MFA for Bo Lind', 'Bo Lind', $4, 1, $5, $6, $7, 'Pending', $8, $9)",
+        [id, R, kind, JSON.stringify({ personId: person, person: "Bo Lind", reason: "Lost authenticator device", reasonText: "Called back on the number on file", ticket: "SEC-12", checks: [true, true, true], other: "not for Selvara" }), over.roles ?? ["platform"], [person], over.by ?? ama, Date.now() - HOUR, over.ends ?? Date.now() + HOUR]); return id; };
+    const decide = (who: string, id: string, approve = true, why = WHY, apply = async () => {}) => plat.resetDecide(who, id, approve, why, Date.now(), { at: Date.now(), actor: "Zoe", actorId: who, tenantId: null, action: approve ? "platform.assist.approved" : "platform.assist.rejected", target: id, cat: "Platform", space: "admin", ip: "198.51.100.7" }, apply);
+    const status = async (id: string) => (await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status;
+    const member = (id: string, set: string) => admin.query(`update public.memberships set ${set} where tenant_id = $1 and user_id = $2`, [R, id]);
+    beforeAll(async () => {
+      plat = new PgPlatform(app);
+      for (const [id, email, person] of [[ama, "ama@reset52.example.test", "Ama Boro"], [bo, "bo@reset52.example.test", "Bo Lind"], [cy, "cy@reset52.example.test", "Cy Dahl"], [zoe, "zoe@staff52.example.test", "Zoe Hart"], [yan, "yan@staff52.example.test", "Yan Moe"], [una, "una@staff52.example.test", "Una Fry"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]); await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $4), ($2, 'super', $4), ($3, 'super', $4)", [zoe, yan, una, now]);
+      for (const x of [zoe, yan]) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-52', $2, $3)", [x, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-reset', 'Company R', $3), ($2, 'cust-reset2', 'Company R2', $3)", [R, R2, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'employee', 'Active', $5), ($1, $4, 'employee', 'Suspended', $5)", [R, ama, bo, yan, now]);
+    });
+
+    it("the functions of the people decisions neither list nor decide one, and a company member cannot vote on it", async () => {
+      const id = await ask(); const own = (q: string, args: unknown[] = []) => app.tx({ tenantId: null, userId: zoe, platform: true }, (t) => t.query(q, args));
+      expect((await own("select id from platform_assist_requests()")).some((x) => x.id === id)).toBe(false); expect((await own("select platform_assist_decide($1, true, $2) as r", [id, WHY]))[0].r).toBe("not-found");
+      expect(await own("select id from approvals where id = $1", [id])).toEqual([]);
+      expect(await code(app.tx({ tenantId: R, userId: bo }, (q) => q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, bo, now, WHY])))).toBe("42501");
+      expect(await status(id)).toBe("Pending"); await admin.query("delete from public.approvals where id = $1", [id]);
+    });
+    it("a super admin reads the request only, and an elevated one decides it: both entries of the company's log, one of Selvara's, once", async () => {
+      const id = await ask(); const row = (await plat.assistRequests(zoe)).find((x) => x.id === id)!;
+      expect(row).toMatchObject({ ref: "cust-reset", company: "Company R", kind: "mfa-reset-member", requester: "Ama Boro", requestedBy: ama, detail: { name: "Bo Lind" }, reset: { own: false, payload: { person: "Bo Lind", personId: bo, reason: "Lost authenticator device", ticket: "SEC-12", checks: [true, true, true] } } });
+      expect(row.reset!.payload).not.toHaveProperty("other"); expect((await plat.assistRequests(yan)).find((x) => x.id === id)!.reset!.own).toBe(true);
+      expect(await code(plat.assistRequests(ama))).toBe("42501"); expect(await code(decide(una, id))).toBe("42501"); expect(await code(decide(ama, id))).toBe("42501"); expect(await code(decide(zoe, id, true, "short"))).toBe("22023");
+      expect(await decide(yan, id)).toBe("own"); expect(await decide(yan, id, false)).toBe("own"); // a member of the company, suspended included
+      await expect(decide(zoe, id, true, WHY, async () => { throw new Error("the authentication service is not reachable"); })).rejects.toThrow(); expect(await status(id)).toBe("Pending"); expect(await log()).toEqual([]); // nothing is kept
+      let applied = 0; expect(await decide(zoe, id, true, WHY, async () => { applied++; await admin.query("insert into public.notices (id, user_id, at_ms, text) values ($1, $2, $3, 'test')", [randomUUID().slice(0, 12), bo, now]); })).toBe("ok"); expect(applied).toBe(1); // written on another connection meanwhile
+      expect(await status(id)).toBe("Approved"); expect(await decide(zoe, id)).toBe("not-found");
+      expect(await log()).toEqual([{ actor: "Platform", action: "approval.mfa-reset-member.approved", cat: "Approval", target: `Reset MFA for Bo Lind (${id}); by Selvara platform staff (platform-assisted); reason: ${WHY}` },
+        { actor: "Platform", action: "person.mfa.reset", cat: "Access", target: "Bo Lind; approved by Selvara platform staff (platform-assisted); reason: Lost authenticator device; ticket SEC-12; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated" }]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'platform.assist.approved' and target = $1", [id])).rows[0].n).toBe(1);
+      expect(Number((await admin.query("select public.audit_verify($1) as bad", [R])).rows[0].bad)).toBe(0);
+    });
+    it("a rejection, a recovery and one that ran out are recorded in the same way", async () => {
+      const no = await ask("password-recovery-member"); expect(await decide(zoe, no, false)).toBe("ok"); const yes = await ask("password-recovery-member"); expect(await decide(zoe, yes)).toBe("ok");
+      const late = await ask("mfa-reset-member", { ends: Date.now() - 1000 }); expect((await plat.assistRequests(zoe)).some((x) => x.id === late)).toBe(false); expect(await decide(zoe, late)).toBe("expired");
+      expect((await log()).slice(2).map((x) => [x.actor, x.action])).toEqual([["Platform", "approval.password-recovery-member.rejected"], ["Platform", "person.password.recovery.rejected"], ["Platform", "approval.password-recovery-member.approved"], ["Platform", "person.password.recovery"],
+        ["System", "approval.mfa-reset-member.expired"], ["System", "person.mfa.reset.expired"]]);
+    });
+    it("is refused while the company has somebody who could approve it, a Process Owner included, also to reject it", async () => {
+      const id = await ask(); await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'owner', 'Active', $3)", [R, cy, now]);
+      expect(await decide(zoe, id)).toBe("has-approver"); expect(await decide(zoe, id, false)).toBe("has-approver"); await member(cy, "role = 'admin'"); expect(await decide(zoe, id)).toBe("has-approver");
+      await member(cy, "status = 'Suspended'"); expect(await status(id)).toBe("Pending"); expect(await decide(zoe, id)).toBe("ok"); await admin.query("delete from public.memberships where tenant_id = $1 and user_id = $2", [R, cy]);
+    });
+    it("is refused when the person is an admin or owner now, left or joined another company, or when the requester is no admin any more", async () => {
+      const id = await ask(); let applied = 0; const yes = () => decide(zoe, id, true, WHY, async () => { applied++; });
+      for (const [change, back] of [["role = 'owner'", "role = 'employee'"], ["status = 'Suspended'", "status = 'Active'"]]) { await member(bo, change); expect(await yes(), change).toBe("conflict"); await member(bo, back); }
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'employee', 'Suspended', $3)", [R2, bo, now]); expect(await yes()).toBe("conflict"); await admin.query("delete from public.memberships where tenant_id = $1", [R2]);
+      const other = await ask("mfa-reset-member", { by: bo, person: cy }); expect(await decide(zoe, other)).toBe("has-approver"); // Ama could decide what somebody else asked
+      expect(applied).toBe(0); expect(await decide(zoe, id, false)).toBe("ok");
+    });
+    it("never decides a request the company decides itself; the migration runs twice, and only the application calls its functions", async () => {
+      const id = await ask("mfa-reset-member", { roles: ["admin", "owner"] }); expect(await decide(zoe, id)).toBe("not-found"); expect(await status(id)).toBe("Pending"); const off = await ask("offboard"); expect(await decide(zoe, off)).toBe("not-found");
+      const rows = (await admin.query("select count(*)::int as n from public.approvals")).rows[0].n; await admin.query(MIG); await admin.query(MIG); expect((await admin.query("select count(*)::int as n from public.approvals")).rows[0].n).toBe(rows);
+      for (const fn of ["platform_reset_requests()", "platform_reset_decide(uuid, boolean, text)"]) for (const role of ["anon", "authenticated", "service_role", "selvara_app"])
+        expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app");
+    });
+  });
+
   describe("governance rights and the end of support sessions (0051)", () => {
     // two companies of their own; Ivy and Joy are platform support staff
     const H = randomUUID(); const H2 = randomUUID(); const [nia, ode, pia, ivy, joy] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];

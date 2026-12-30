@@ -3,6 +3,8 @@
    the choice. */
 import { apiFetch } from "./http";
 import type { ApprovalItem } from "./team";
+import type { ASSISTED_RESETS } from "@/lib/assistedReset";
+import type { ResetReview } from "@/lib/resetReview";
 import type { Tier } from "@/lib/governance";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpoint";
@@ -42,12 +44,13 @@ export const requestAdminInvite = (ref: string, adminEmail: string, reason: stri
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");
-/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it).
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it, or
+ *  nobody else who could approve a member's MFA reset or password recovery: 0052, with the `review` its approver reads).
  *  The request only: never workspace data. `block` says why this person cannot decide it now (not elevated). */
-export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner" | "team-setting"; title: string; requester: string; createdAt: number; expiresAt: number;
-  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string }; block: string | null }
+export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner" | "team-setting" | (typeof ASSISTED_RESETS)[number]; title: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string }; review?: ResetReview; block: string | null }
 export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
-export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
+export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string; warning?: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
 /** Requests whose requester withdraws them without an elevation, as they asked for them (Platform Support too): each has a staff route of its own. */
 /** The kinds a person withdraws without an elevation. */
 export const WITHDRAW: Record<string, string> = { "mfa-reset-admin": "/admin/mfa/requests", "password-recovery-admin": "/admin/mfa/requests", "platform-audit-export": "/admin/audit/export-requests" };

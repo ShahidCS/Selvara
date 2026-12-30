@@ -1,6 +1,6 @@
 /* Server-only. Who is told about the platform's decisions (docs/security/SOD_MATRIX.md section 2; owner decisions of 2026-12-29):
    - a request that waits for a platform super admin (a four-eyes platform request, or a company's people decision sent to Selvara because it
-     has no second admin): every active super admin except its requester, in the app and by email, and again when half and 90 percent of its
+     has no second admin, or nobody else who could approve a member's reset): every active super admin except its requester, in the app and by email, and again when half and 90 percent of its
      time has passed (scheduler.ts job 33). A request with a named approver goes to that person only;
    - its outcome (approved, rejected or ran out): the platform person who asked, in the app, never for a request they withdrew;
    - a company's request for another plan: the super admins; its answer: the company's Company Admins and Billing admins;
@@ -18,6 +18,7 @@ import { sendWithin, Turns } from "./runTime";
 import type { AuditRow, Deps } from "./types";
 import { noticeLink } from "./ws/store";
 import { governanceDiff, TIER_LABEL, type PlatformGovernance } from "@/lib/governance";
+import { isAssistedReset } from "@/lib/assistedReset";
 import { RECOVERY_ADMIN } from "@/lib/passwordRecovery";
 import { TEAM_REQUESTS } from "@/lib/requestPath";
 import { EXPORT_KIND } from "./adminlog";
@@ -78,17 +79,18 @@ export async function tellOutcome(d: Deps, a: Pick<ApprovalRow, "id" | "kind" | 
 }
 
 /* ---------- a company's request that Selvara decides ---------- */
-const ASSIST_WHAT: Record<string, string> = { "team-invite": "an invitation", "team-role": "a role change", "team-owner": "a new Company Owner", "team-setting": "a change of single sign-on" };
+const ASSIST_WHAT: Record<string, string> = { "team-invite": "an invitation", "team-role": "a role change", "team-owner": "a new Company Owner", "team-setting": "a change of single sign-on", "mfa-reset-member": "the MFA reset of a member", "password-recovery-member": "the password recovery of a member" };
 const ofCompany = (a: Pick<AssistRequest, "id" | "company" | "ref" | "kind" | "requestedBy" | "expiresAt">): Waiting => {
-  const what = `${a.company.slice(0, 80)} (${a.ref}) has no second admin and asks Selvara to decide ${ASSIST_WHAT[a.kind] ?? "a request"}`;
+  const what = `${a.company.slice(0, 80)} (${a.ref}) has ${isAssistedReset(a.kind) ? "nobody else who could approve it" : "no second admin"} and asks Selvara to decide ${ASSIST_WHAT[a.kind] ?? "a request"}`;
   return { id: a.id, from: { id: a.ref, company: true }, text: `${what}.`, what, requestedBy: a.requestedBy, expiresAt: a.expiresAt, path: "/admin/customers/assisted" };
 };
 export const tellAssistWaiting = (d: Deps, a: Parameters<typeof ofCompany>[0], by: { name: string; ip: string }) => quiet("company request", () => tellWaiting(d, ofCompany(a), "new", by));
 
 /** The company has an admin of its own who can decide it now: whoever asked reads what to do, once, when Selvara staff meet the request. */
-export const tellNowYours = (d: Deps, a: Pick<AssistRequest, "id" | "tenantId" | "title" | "requestedBy">) => quiet("company request", async () => {
+export const tellNowYours = (d: Deps, a: Pick<AssistRequest, "id" | "tenantId" | "kind" | "title" | "requestedBy">) => quiet("company request", async () => {
   if (!(await d.dir.admins(a.tenantId, "")).includes(a.requestedBy) || !(await tellOnce(d, `${a.id}:now-yours`))) return;
-  await tellPeople(d, [a.requestedBy], { tenantId: a.tenantId, link: TEAM_REQUESTS, text: `Your company can now decide it: ${a.title.slice(0, 200)}. Withdraw this request and ask again, and another company admin decides it instead of Selvara.` });
+  const reset = isAssistedReset(a.kind); await tellPeople(d, [a.requestedBy], { tenantId: a.tenantId, link: reset ? "/ws/people" : TEAM_REQUESTS,
+    text: `Your company can now decide it: ${a.title.slice(0, 200)}. ${reset ? "Ask again and name an approver: this request is then withdrawn." : "Withdraw this request and ask again, and another company admin decides it instead of Selvara."}` });
 });
 
 /* ---------- reminders (scheduler.ts job 33) ---------- */

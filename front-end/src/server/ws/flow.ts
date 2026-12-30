@@ -26,8 +26,8 @@ const recipientGone = (name: string) => `${name} was to receive the work and is 
 
 export function flowRoutes(h: WsHelpers) {
   const list = wsRoute(h, "people", async (d, _r, c) => {
-    const names = namesOf(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
-    return ok(await withLinks(d, c.actor.role, await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); })));
+    const ms = await membersOf(d, c.actor); const names = namesOf(ms); // read before the unit of work (connGuard.ts)
+    return ok(await withLinks(d, c.actor.role, ms, await d.ws.tx(c.actor, d.now(), async (t) => { await sweepPeople(t); return approvalsView(t, PEOPLE_KINDS, names); })));
   });
   const decide = wsRoute(h, null, async (d, r, c) => {
     const me: Actor = c.actor; const id = str(r.path[2], 60); const decision = r.path[3];
@@ -115,8 +115,8 @@ export function flowRoutes(h: WsHelpers) {
         // applied before this unit of work commits: if it fails, the decision is undone too and can be made again (the reset is idempotent);
         // the email goes once the decision has committed (its log entry is written on another connection: connGuard.ts)
         const personId = String(a.payload.personId); const company = c.a.company?.name ?? "your company";
-        await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys, company);
-        after = () => mailMfaReset(d, me.tenantId, personId, company).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+        await applyMfaReset(d, personId, keep?.personId === personId && keep.passkeys, `the company admins of ${company}`);
+        after = () => mailMfaReset(d, me.tenantId, personId, `the company admins of ${company}`).catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
         await t.audit("person.mfa.reset", `${a.payload.person}; approved by ${by}${as.onBehalfOf ? ` (${me.name} on behalf of ${as.onBehalfOf}, by delegation)` : ""}; reason: ${a.payload.reason}; ticket ${a.payload.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access", false, behalf);
       } else if (a.kind === RECOVERY_MEMBER) {
         // the link goes once the decision has committed (the email's log entry is written on another connection: connGuard.ts); it is never shown here

@@ -3,6 +3,7 @@ import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon, Ch
 import { useLayer } from "@/hooks/useLayer";
 import { ELEVATE_TEXT, elevationLock, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, LegalHoldNote, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { ResetFacts } from "@/components/kit/ResetFacts";
 import { closeHoldWhy } from "@/lib/retention";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
@@ -52,9 +53,9 @@ export function ApiCustomers({ param }: { param?: string | null }) {
 
 /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
 const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
-const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting" };
+const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting", "mfa-reset-member": "MFA reset", "password-recovery-member": "Password recovery" };
 /** A company with no second admin cannot decide its own invitation or grant of a privileged role, a transfer of its Company Owner role, or
- *  a change of "Single sign-on required" (migration 0043):
+ *  a change of "Single sign-on required" (migration 0043), nor a member's MFA reset or password recovery that nobody else there could approve (0052):
  *  an elevated super admin decides it here, with a reason, after checking with the company outside Selvara. The request only, never the
  *  company's workspace. */
 function Assisted({ s }: { s: ElevationState }) {
@@ -83,7 +84,7 @@ function Assisted({ s }: { s: ElevationState }) {
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading assisted requests…</p>;
   return (
     <>
-      <p className="field help" style={{ marginTop: 0 }}>People decisions of companies with no second admin who could decide them: a privileged invitation or grant, or a Company Owner transfer. Confirm with the company through a channel outside Selvara before you decide. Both logs record the decision, and the requester is told. Once the company has a second admin, it decides its own requests.</p>
+      <p className="field help" style={{ marginTop: 0 }}>People decisions of companies with no second admin who could decide them: a privileged invitation or grant, a Company Owner transfer, or the MFA reset or password recovery of a member whom nobody else there could approve. Confirm with the company through a channel outside Selvara before you decide. Both logs record the decision, and the requester is told. Once the company has somebody who could decide, it decides its own requests.</p>
       {rows.length ? <DataTable<svc.AssistedRequest> id="assisted-requests-api" label="Assisted requests" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.title} ${a.requester}`} />
         : <Empty compact icon="check" title="No assisted requests">Requests from companies with a single admin appear here.</Empty>}
     </>
@@ -95,13 +96,14 @@ function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve
   const go = async () => {
     if (busy) return; const short = reasonBlock(reason); if (short) { setErr(short); return; }
     setBusy(true);
-    try { await svc.decideAssisted(a.id, approve ? "approve" : "reject", reason.trim()); close(); bumpData(); L.toast(approve ? "Approved and applied in the company" : "Request rejected"); }
+    try { const x = await svc.decideAssisted(a.id, approve ? "approve" : "reject", reason.trim()); close(); bumpData(); L.toast(!approve ? "Request rejected" : x.warning ? `Approved. ${x.warning}` : "Approved and applied in the company"); }
     catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
   };
   return (
     <>
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>{a.company} ({a.ref}), requested by {a.requester} on {utcMin(a.createdAt)}.</p>
+      {a.review ? <div style={{ margin: "0 0 12px" }}><ResetFacts r={a.review} /></div> : null}
       <div className="field"><label htmlFor="as-reason">Reason, with how you confirmed it with the company (at least {REASON_MIN} characters)</label>
         <textarea className="input" id="as-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "as-err" : undefined} /></div>
       <p className="field help errmsg" id="as-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>

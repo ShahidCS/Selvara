@@ -14,6 +14,8 @@ import { approvals, requestApproval } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import { billingBlock, BY_COMPANY_ADMIN, checksText, confirmationOf, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { PLATFORM_STAFF } from "@/lib/assistedReset";
+import { isAssisted } from "@/lib/rules";
 import { wsLog } from "@/lib/audit";
 import { assertElevated } from "@/lib/elevation";
 import { nowStamp } from "@/lib/format";
@@ -49,16 +51,17 @@ export interface ResetFields {
   /** A company's only admin (lib/soleAdmin.ts): the contact on record who confirmed it, in place of the sponsor. */ confirmation?: ConfirmationInput;
 }
 export interface ResetClean { reason: string; reasonText: string; ticket: string; approver: string }
-/** Shared by admin-level and member-level requests. Throws SodError with the first problem. */
-export function validateResetFields(i: ResetFields, eligible: string[], reasons: readonly string[] = MFA_REASONS): ResetClean {
+/** Shared by admin-level and member-level requests. `eligible` is null when Selvara decides, so no approver is named (lib/assistedReset.ts).
+ *  Throws SodError with the first problem. */
+export function validateResetFields(i: ResetFields, eligible: string[] | null, reasons: readonly string[] = MFA_REASONS): ResetClean {
   if (!i || !i.checks || i.checks.callback !== true || (i.checks.sponsor !== true && !i.confirmation) || i.checks.idCheck !== true) throw new SodError("Confirm all three identity checks before submitting.");
   if (!reasons.includes(i.reason)) throw new SodError("Choose a valid reason.");
   const reasonText = clampText(i.reasonText, 300);
   if (reasonText.length < 10) throw new SodError("Describe the reason in at least 10 characters.");
   const ticket = clampText(i.ticket, 20);
   if (!TICKET_RE.test(ticket)) throw new SodError("Enter a ticket reference like SEC-1234.");
-  const approver = eligible.find((n) => isSamePerson(n, i.approver));
-  if (!approver) throw new SodError("Choose a named approver from the eligible people.");
+  const approver = eligible ? eligible.find((n) => isSamePerson(n, i.approver)) : "";
+  if (approver === undefined) throw new SodError("Choose a named approver from the eligible people.");
   return { reason: i.reason, reasonText, ticket, approver };
 }
 type TenantAdmin = { id: string; name: string; email: string; custId: string };
@@ -185,11 +188,18 @@ export function requestReset(input: ResetFields & { adminId: string }): Promise<
 export function linkUntil(a: Approval): number | null {
   const at = (a as Approval & { linkUntil?: number }).linkUntil ?? a.payload.linkUntil; return a.status === "Approved" && typeof at === "number" && at > Date.now() ? at : null;
 }
+/** Demonstration: who the company's log names for a member's request that Selvara decided, and the platform's own entry with the reason. */
+export const staffOr = (a: Approval, names: string): string => (isAssisted(a.approverRoles) ? PLATFORM_STAFF : names);
+export const actorOf = (a: Approval): string | undefined => (isAssisted(a.approverRoles) && ["Approved", "Rejected"].includes(a.status) ? PLATFORM_STAFF : endedBy(a));
+export function logAssisted(a: Approval): void {
+  if (!isAssisted(a.approverRoles) || !["Approved", "Rejected"].includes(a.status)) return;
+  adminLog(`platform.assist.${a.status.toLowerCase()}`, `${a.title} (${a.id})`, { after: `reason: ${a.approvals.at(-1)?.reason ?? a.decidedReason ?? ""}`, categories: ["Approval", "Authentication"] });
+}
 const isRecovery = (a: Approval) => a.kind === RECOVERY_MEMBER || a.kind === RECOVERY_ADMIN;
 /** Demonstration: a newer request, or leaving the company, ends the person's unused link. */
 export const endRecoveryLinks = (kind: string, subject: string) => { for (const a of approvals.get().list) if (a.kind === kind && isSamePerson(a.subject, subject)) delete a.payload.linkUntil; };
 export const linkSent = (a: Approval) => { a.payload.linkUntil = Date.now() + RECOVERY.LINK_MS; };
-const recoveryLog = (a: Approval, what: string, detail: string) => (a.kind === RECOVERY_MEMBER ? wsLog(`person.password.recovery${what === "approved" ? "" : `.${what}`}`, `${a.subject}; ${detail}`, "Access", endedBy(a))
+const recoveryLog = (a: Approval, what: string, detail: string) => (a.kind === RECOVERY_MEMBER ? wsLog(`person.password.recovery${what === "approved" ? "" : `.${what}`}`, `${a.subject}; ${detail}`, "Access", actorOf(a))
   : adminLog(`password.recovery.${what}`, `${a.subject}, ${custName(String(a.payload.custId))}`, { tenant: String(a.payload.custId), after: detail, actor: endedBy(a), categories: ["Authentication", "Identity"] }));
 /** Demonstration: the requester withdraws an approved recovery while its link is unused. */
 export function withdrawRecoveryLink(id: string): void {
@@ -201,12 +211,15 @@ export function withdrawRecoveryLink(id: string): void {
 export const recoveryStale: Record<string, (a: Approval) => string | null> = {
   [RECOVERY_ADMIN]: (a) => { const x = TENANT_ADMINS.find((y) => y.id === a.payload.adminId); return !x ? "This person is not an active member of the company." : x.mfa !== "Not enrolled" ? RECOVERY_HAS_APP : contactStale(a.payload); },
 };
+/** Why it can be neither approved nor rejected now (services/people.ts). */
+export const recoveryBlock: Record<string, (a: Approval) => string | null> = {};
 for (const kind of [RECOVERY_MEMBER, RECOVERY_ADMIN]) registerKind(kind, {
   withdrawUnelevated: true,
   stale: (a) => recoveryStale[kind]?.(a) ?? null,
   describe: (a) => `Ticket ${a.ticket}`,
-  apply: (a) => { linkSent(a); recoveryLog(a, "approved", `approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
-  closed: (a) => recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`),
+  block: (a) => recoveryBlock[kind]?.(a) ?? null,
+  apply: (a) => { linkSent(a); logAssisted(a); recoveryLog(a, "approved", `approved by ${staffOr(a, a.approvals.map((x) => x.by).join(", "))}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
+  closed: (a) => { logAssisted(a); recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`); },
 });
 /** Platform staff ask to restore a company's admin (the server also takes members of more than one company). Throws SodError. */
 export function requestAdminRecovery(input: ResetFields & { adminId: string }): Promise<MfaResult> {

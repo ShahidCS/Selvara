@@ -8,6 +8,7 @@ import { useElevation } from "@/lib/elevation";
 import { hasRole } from "@/lib/sod";
 import * as svc from "@/services/mfa";
 import { RECOVERY_ADMIN } from "@/lib/passwordRecovery";
+import { ASSISTED_RESETS } from "@/lib/assistedReset";
 import { AdminRecoveryForm, ResetRequestForm } from "./ResetRequestForm";
 import { PendingApprovals } from "./PendingApprovals";
 import { API_ON } from "@/lib/rbac";
@@ -35,6 +36,7 @@ function DemoMfa() {
           {needsElev ? <ElevateGateBanner /> : null}
           {!can ? <p className="field help" role="status" style={{ margin: 0 }}>Read-only: your role cannot raise or decide MFA resets.</p> : null}
           <PendingApprovals kinds={[svc.KIND_ADMIN, RECOVERY_ADMIN]} title="Pending approval" subjectLabel="Admin" />
+          <PendingApprovals kinds={[...ASSISTED_RESETS]} title="Members whose company has nobody else to approve" subjectLabel="Member" assisted />
           <div className="card" data-tour="mfa-admins">
             <div className="c-head"><h2>Customer admins</h2><div className="r"><span className="tag">{TENANT_ADMINS.length} admins</span></div></div>
             <div className="c-body flush" style={{ padding: 0 }}>

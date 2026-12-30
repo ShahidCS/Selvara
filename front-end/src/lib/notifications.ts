@@ -14,6 +14,7 @@ import { currentAccount } from "./session";
 import { approvals, type Approval } from "./approvals";
 import { mayDecide } from "./approvalFlow";
 import { decisionsFor } from "./approvalsWaiting";
+import { isAssistedReset } from "./assistedReset";
 import { overdueIssues, vendorsDue } from "./metrics";
 import { getActor } from "./sod";
 import { scoped } from "@/services/audits";
@@ -44,7 +45,7 @@ type Space = "ws" | "admin";
 const ADMIN_HOMES: { kind: (k: string) => boolean; mod: string; icon: string; path: (a: Approval) => string }[] = [
   { kind: (k) => k.startsWith("billing."), mod: "billing", icon: "billing", path: (a) => { const cid = String(a.subject || "").split("/")[0]; return cid ? `/admin/billing/${encodeURIComponent(cid)}` : "/admin/billing"; } },
   { kind: (k) => k.startsWith("rates."), mod: "rates", icon: "rates", path: () => "/admin/rates" },
-  { kind: (k) => k === "mfa-reset-admin" || k === "password-recovery-admin", mod: "mfa", icon: "access", path: () => "/admin/mfa" },
+  { kind: (k) => ["mfa-reset-admin", "password-recovery-admin"].includes(k) || isAssistedReset(k), mod: "mfa", icon: "access", path: () => "/admin/mfa" },
 ];
 
 /** Admin Console requests this person can decide: write-offs and other finance changes, held rates and rate overrides, MFA resets. Deciding still

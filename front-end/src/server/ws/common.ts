@@ -3,7 +3,8 @@
 import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
-import { approvalBlock } from "@/lib/rules";
+import { approvalBlock, isAssisted } from "@/lib/rules";
+import { PLATFORM_STAFF } from "@/lib/assistedReset";
 import { dutyReads, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
@@ -145,13 +146,13 @@ export const STEP_UP = "Confirm your password first.";
 export const needsOf = (a: { needs: number; payload: Record<string, unknown> }): number => {
   const n = a.payload?.needsTotal; return typeof n === "number" && Number.isInteger(n) && n > a.needs && n <= 5 ? n : a.needs;
 };
-/** Four-eyes requests as the browser's engine shows them (names, not ids). `block`: why the reader cannot decide a pending one now, by the
+/** Four-eyes requests as the browser's engine shows them (names, not ids; a request Selvara decided names no person there). `block`: why the reader cannot decide a pending one now, by the
  *  decision's own rule (their id, role, duties and plan tier), or null; the decision buttons follow it (lib/decisionWhy.ts). `rejecter`: also
  *  who rejected one, for a list that only the company's admins read. */
 export async function approvalsView(t: WsTx, kinds: string[], names: Map<string, string>, rejecter = false) {
   return (await t.approvals(kinds)).map((x) => ({
     id: x.id, kind: x.kind, title: x.title, subject: x.subject ?? undefined, requestedBy: x.requestedByName, requestedById: x.requestedBy, requestedByRole: "", payload: x.payload,
-    needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
+    needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: isAssisted(x.approverRoles) ? PLATFORM_STAFF : v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
     status: x.status === "Pending" && x.expiresAt <= t.now ? "Expired" : x.status, createdAt: x.createdAt, expiresAt: x.expiresAt, decidedReason: x.decidedReason, ...(rejecter && x.rejectedBy ? { rejectedBy: x.rejectedBy } : {}), domain: "ws" as const,
     ...(x.status === "Pending" ? { block: approvalBlock({ key: t.actor.id, base: baseOf(t.actor, x) }, { status: x.status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, t.now) } : {}),
   }));

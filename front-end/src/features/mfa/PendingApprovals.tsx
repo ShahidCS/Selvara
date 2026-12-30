@@ -11,6 +11,9 @@ import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
 import { READ_ONLY_TEXT } from "@/components/kit/admin/ElevateGate";
 import { API_ON } from "@/lib/rbac";
 import { baseRole } from "@/lib/sod";
+import { isAssisted } from "@/lib/rules";
+import { PLATFORM_STAFF } from "@/lib/assistedReset";
+import { assistedText } from "@/services/people";
 import { requestReason } from "@/lib/requestReason";
 import { SERVER_KINDS } from "@/lib/rulesWs";
 import { demoDecision } from "@/services/identity";
@@ -35,16 +38,19 @@ export function DecisionForm({ title, verb, onSubmit, close, record, given }: { 
   );
 }
 
-/** Four-eyes inbox for the approval kinds a module owns. Requester sees Withdraw only; others see Approve/Reject (disabled with the reason text). */
-export function PendingApprovals({ kinds, title = "Pending approval", subjectLabel = "Subject" }: { kinds: string[]; title?: string; subjectLabel?: string }) {
+/** The votes as they are shown: a company's request that Selvara decided names no person there. */
+const votesOf = (a: Approval) => (isAssisted(a.approverRoles) ? a.approvals.map((v) => ({ ...v, by: PLATFORM_STAFF })) : a.approvals);
+/** Four-eyes inbox for the approval kinds a module owns. Requester sees Withdraw only; others see Approve/Reject (disabled with the reason text).
+ *  `assisted`: only what a company sent to Selvara (the Admin Console). */
+export function PendingApprovals({ kinds, title = "Pending approval", subjectLabel = "Subject", assisted = false }: { kinds: string[]; title?: string; subjectLabel?: string; assisted?: boolean }) {
   useData(); const role = useApp((s) => baseRole(s.role));
   const L = useLayer(); const elev = useElevation();
   useEffect(() => { settle(); const iv = setInterval(settle, 30_000); return () => clearInterval(iv); }, []);
-  const all = approvals.get().list.filter((a) => kinds.includes(a.kind));
+  const all = approvals.get().list.filter((a) => kinds.includes(a.kind) && (!assisted || isAssisted(a.approverRoles)));
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").filter((a, i) => i < 5 || linkUntil(a)); // an unused recovery link stays listed: it can be withdrawn
   const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
-    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close} given={<>{RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : <ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} />}<ApproverReasons votes={a.approvals} /></>}
+    <DecisionForm record={a.title} title={ok ? "Your approval is recorded in the audit log with this reason." : "The request ends as rejected."} verb={ok ? "Approve" : "Reject"} close={close} given={<>{RESET_REVIEW_KINDS.includes(a.kind) ? <ResetFacts r={resetReview(a.payload, a.ticket)} /> : <ReasonGiven by={a.requestedBy} reason={requestReason(a.payload)} />}<ApproverReasons votes={votesOf(a)} /></>}
       onSubmit={async (reason) => {
         try {
           if (API_ON && SERVER_KINDS.includes(a.kind)) { // production: the server decides and applies it
@@ -70,6 +76,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
           {pending.concat(recent).map((a) => {
             const mine = myRequest(a); const live = a.status === "Pending";
             const link = linkUntil(a); const why = live ? whyCannotDecide(a) : null; const adminLocked = withdrawNeedsElevation(a) && !elev.active;
+            const theirs = !assisted && live && isAssisted(a.approverRoles); // Selvara decides it: no Approve or Reject here
             const named = a.payload.approver ? String(a.payload.approver) : "";
             return (
               <tr key={a.id}>
@@ -77,13 +84,13 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{handlerFor(a.kind)?.describe(a) || a.title}<ReasonGiven by={a.requestedBy} reason={requestReason(withoutNotes(a.kind, a.payload, a.approverRoles.includes(role) || mine))} /></td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.requestedBy}</td>
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
-                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={a.approvals} label="" /></td>
+                <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={votesOf(a)} label="" /></td>
                 {anyNamed ? <td style={{ fontSize: "var(--type-caption-size)" }}>{named || "—"}</td> : null}
-                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}</td>
+                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}{theirs ? <p className="help" style={{ margin: "4px 0 0", fontSize: "var(--type-caption-size)" }}>{assistedText(a)}</p> : null}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live || (link && mine) ? (mine ? (
                     <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? (elev.canElevate ? "Elevate to make changes" : READ_ONLY_TEXT) : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>
-                  ) : (
+                  ) : theirs ? null : (
                     <>
                       <button className="btn btn-ghost sm" disabled={!!why} title={why || undefined} aria-label={`Approve ${a.id}`} onClick={() => decide(a, true)}><Icon name="check" />Approve</button>
                       <button className="btn btn-ghost sm" disabled={!!why} title={why || undefined} aria-label={`Reject ${a.id}`} onClick={() => decide(a, false)}><Icon name="x" />Reject</button>

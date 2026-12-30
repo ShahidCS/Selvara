@@ -13,6 +13,8 @@ import { actsAs, onBehalfOf } from "./delegation";
 import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
 import { notifyDemo } from "./demoNotices";
+import { PLATFORM_STAFF } from "./assistedReset";
+import { isAssisted } from "./rules";
 import { decisionReasonBlock } from "./soleAdmin";
 import { bumpData } from "./store";
 
@@ -23,6 +25,8 @@ export interface KindHandler {
   apply: (a: Approval) => void;
   /** Why the request can no longer be approved (what it is about changed since it was made), or null. It can still be rejected. */
   stale?: (a: Approval) => string | null;
+  /** Why it can be neither approved nor rejected here now, or null (the company can decide what it sent to Selvara). */
+  block?: (a: Approval) => string | null;
   /** Runs once when the request ends without approval. */
   closed?: (a: Approval) => void;
   /** The requester may withdraw an admin-domain request of this kind without an elevation (the safe direction; production does the same,
@@ -41,10 +45,11 @@ export const knownKind = (kind: string) => handlers.has(kind);
  *  for one they withdrew. A workspace request is told in one place too (lib/demoTell.ts). */
 function tellRequester(a: Approval): void {
   if (a.domain !== "admin" || a.status === "Withdrawn") return;
-  const page = a.kind.startsWith("billing") ? "/admin/billing" : a.kind.startsWith("rate") ? "/admin/rates" : /mfa|recovery/.test(a.kind) ? "/admin/mfa" : "/admin/customers";
+  const assisted = isAssisted(a.approverRoles); // a company's own request that Selvara decides (lib/assistedReset.ts): it names no person there
+  const page = assisted ? "/ws/people" : a.kind.startsWith("billing") ? "/admin/billing" : a.kind.startsWith("rate") ? "/admin/rates" : /mfa|recovery/.test(a.kind) ? "/admin/mfa" : "/admin/customers";
   const by = a.approvals.at(-1); const title = a.title.slice(0, 140);
   notifyDemo(a.requestedBy, a.status === "Expired" ? `Your request ran out before anybody decided it: ${title}. Ask again if it is still needed.`
-    : a.status === "Approved" ? `${by?.by ?? "A second person"} approved your request: ${title}. Reason: ${by?.reason ?? ""}` : `Your request was rejected: ${title}. Reason: ${a.decidedReason ?? ""}`, page);
+    : a.status === "Approved" ? `${assisted ? PLATFORM_STAFF : by?.by ?? "A second person"} approved your request: ${title}. Reason: ${by?.reason ?? ""}` : `Your request was rejected: ${title}. Reason: ${a.decidedReason ?? ""}`, page);
 }
 /** Applies/cleans up every request that reached a final state since the last call (also sweeps expiry). Idempotent. */
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
@@ -76,12 +81,12 @@ function namedApproverBlock(a: Approval): string | null {
 export function whyCannotDecide(a: Approval): string | null {
   const base = whyCannotApprove(a); if (base) return base;
   if (a.domain === "admin" && !elevationActive()) return "Elevate to make changes";
-  return namedApproverBlock(a);
+  return handlers.get(a.kind)?.block?.(a) ?? namedApproverBlock(a);
 }
 /** Whether the signed-in person is someone who may decide this request: the same rules as whyCannotDecide (role, never their own request or one
  *  about them, the named approver), leaving aside an elevation they can still start. For notifications and counts only; deciding checks again.
  *  Pure: no expiry sweep and no audit entry, so it is safe while rendering. */
-export const mayDecide = (a: Approval): boolean => !whyCannotApprove(a) && !namedApproverBlock(a);
+export const mayDecide = (a: Approval): boolean => !whyCannotApprove(a) && !handlers.get(a.kind)?.block?.(a) && !namedApproverBlock(a);
 export const myRequest = (a: Approval) => isSamePerson(getActor().name, a.requestedBy);
 
 export function decideApproval(id: string, ok: boolean, reason: string): Approval {
