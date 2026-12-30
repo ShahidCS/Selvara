@@ -24,7 +24,7 @@ export function LogShareSection({ L, a, editable }: { L: LayerApi; a: any; edita
   const why = from && to ? logPeriodBlock(from, to, isoDay()) : "Choose the first and last day of the period.";
   const same = !!p && p.from === from && p.to === to;
   const share = () => attempt(L, async () => { await svc.setLogShare(a.id, { from, to }); L.toast(`Audit log ${from} to ${to} shared with the auditor`); fromSaved(); toSaved(); bumpData(); });
-  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); fromSaved(); toSaved(); bumpData(); });
+  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); fromSaved(""); toSaved(""); bumpData(); });
   return (
     <section aria-labelledby="sh-h-log" style={{ marginBottom: 18 }}>
       <div className="sectitle" id="sh-h-log" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>Audit log {periodChip(p)}</div>

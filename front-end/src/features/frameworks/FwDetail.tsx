@@ -199,7 +199,7 @@ function ReqRow({ fwId, r }: { fwId: string; r: string[] }) {
     const c = DATA.controls.find((x) => x.id === ctrlId); if (!c) return;
     fw.toggleRequirementControl(fwId, id, ctrlId).then((res) => {
       L.toast(res === "unmapped" ? ctrlId + " unmapped from " + id : ctrlId + " mapped to " + id);
-      setPick((p) => { const n = { ...p }; delete n[id]; return n; }); setE(id, null);
+      setPick((p) => { if (p[id] !== ctrlId) return p; const n = { ...p }; delete n[id]; return n; }); setE(id, null); // another control chosen meanwhile stays
     }).catch((e) => setE(id, uiMessage(e)));
   };
   const doMap = () => { const cid = pick[id]; if (!cid) { setE(id, "Choose a control first."); return; } mapCtrl(cid); };

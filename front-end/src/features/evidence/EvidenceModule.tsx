@@ -154,7 +154,7 @@ function OverdueSetting() {
   const save = async (v: string) => {
     if (!erOverdueAtOf(v)) { setErr("Enter a time from 00:00 to 23:59."); return; }
     setErr("");
-    try { const r = await setOverdueAt(v); modeSaved(); timeSaved(); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
+    try { const r = await setOverdueAt(v); modeSaved(v === "end-of-day" ? v : "time"); timeSaved(); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
     catch (e) { setErr(apiMessage(e, "Could not save the setting.")); }
   };
   const pick = (m: "end-of-day" | "time") => { setMode(m); if (m === "end-of-day") void save("end-of-day"); };

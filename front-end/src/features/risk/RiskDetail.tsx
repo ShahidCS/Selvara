@@ -1,7 +1,7 @@
 /* Risk detail / lifecycle panel (source renderRiskDetail + riskSetScore..riskClose, lines 2606-2707).
  * Authority actions (submit / approve / accept) are gated by riskCanEdit / riskCanApprove exactly as in the source; the services re-check
  * the role, but the real API must enforce it and must also enforce segregation of duties (see docs/guides/checklist/risk.md). */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHeldVersion } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
@@ -196,6 +196,9 @@ export default function RiskDetail({ id }: { id: string }) {
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
   // what is chosen or typed for one risk is not carried to the next one opened
   const [forId, setForId] = useState(id); if (forId !== id) { setForId(id); setMapSel(""); setRevNote(""); setCloseWhy(""); }
+  const openId = useRef(id); useEffect(() => { openId.current = id; }, [id]);
+  /** Clears what was sent from its field, only while the panel still shows this risk: what is chosen or typed for another one stays. */
+  const sent = (set: (f: (now: string) => string) => void, text: string) => { if (openId.current === id) set(unlessTyped(text, "")); };
   const r = riskFindR(id);
   /* the score draft belongs to one risk: opening another risk starts clean */
   const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores>; from?: RiskScores; version?: number | null }>({ id, s: {} });
@@ -249,7 +252,11 @@ export default function RiskDetail({ id }: { id: string }) {
     if (!res.ok) throw refusal(res.msg);
     wsLog("risk.scored", r.id + " " + (res.changed || []).map((f) => f + "=" + (nx as any)[f]).join(", "), "Risk");
     // a score chosen while the others were being saved stays, now starting from the saved ones
-    setDraft((now) => (now === draft ? { id, s: {} } : now.id !== id ? now : { ...now, from: nx, s: Object.fromEntries(Object.entries(now.s).filter(([f, v]) => v !== nx[f as keyof RiskScores])) })); bumpData();
+    setDraft((now) => {
+      if (now.id !== id) return now;
+      const s = now === draft ? {} : Object.fromEntries(Object.entries(now.s).filter(([f, v]) => v !== nx[f as keyof RiskScores]));
+      return Object.keys(s).length ? { ...now, from: nx, s } : { id, s };
+    }); bumpData();
     return res;
   };
   const saveScores = () => {
@@ -272,7 +279,7 @@ export default function RiskDetail({ id }: { id: string }) {
       L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ".") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
     });
   };
-  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(unlessTyped(mapSel, "")); }); };
+  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); sent(setMapSel, mapSel); }); };
   const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), (res) => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); });
   const toggle = (ai: number) => run(() => svc.toggleAction(r.id, ai), (res) => wsLog("risk.action." + (res.done ? "done" : "reopened"), r.id + ": " + res.text, "Risk"));
   const submit = () => run(() => svc.submitRisk(r.id), () => { wsLog("risk.submitted", r.id, "Risk"); L.toast("Submitted for approval"); });
@@ -282,9 +289,9 @@ export default function RiskDetail({ id }: { id: string }) {
   const closeBlock = svc.closeBlock(r);
   const openActs = riskOpenActions(r);
   const acState = riskAcceptState(r);
-  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); setRevNote(unlessTyped(revNote, "")); });
+  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); sent(setRevNote, revNote); });
   const reopen = () => run(() => svc.reopenRisk(r.id), () => { wsLog("risk.reopened", r.id, "Risk"); L.toast("Risk " + r.id + " reopened"); });
-  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(unlessTyped(closeWhy, "")); });
+  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); sent(setCloseWhy, closeWhy); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
   const ownerBlock = svc.ownerChangeBlock(r);
   /* BP-024: refused while the review or an acceptance waits for a decision (the button says why) */

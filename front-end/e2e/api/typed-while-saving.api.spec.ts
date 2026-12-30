@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
-import { ApiServer, settle } from "./apiServer";
+import { ApiServer, PW, settle } from "./apiServer";
+import { COOKIE } from "@/server/core";
 import { VCOOKIE } from "@/server/visitor";
 import { MemoryHelpDesk } from "@/server/helpdesk";
 import type { MailMessage } from "@/server/mail";
@@ -7,8 +8,8 @@ import { totpAt } from "@/lib/totp";
 import { onePagePdf } from "../../tests/unit/pdfFixture";
 
 /* The production screens against the real server code over the in-memory stand-ins (apiServer.ts): a field that stays open while its text is
-   saved is cleared of what was sent, and keeps what was typed since (lib/unlessTyped.ts). Every test holds back the answer of a save that is
-   already stored, types, and then lets the answer go. Synthetic people and companies only. */
+   saved is cleared of what was sent, and keeps what was typed since (lib/unlessTyped.ts, lib/typedField.ts). The tests hold back the answer of a
+   save that is already stored, type, and then let the answer go. Synthetic people and companies only. */
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const ok = async (api: ApiServer, method: string, path: string, body: Record<string, unknown>, cookie: string) => {
   const r = await api.call(method, path, body, cookie); expect(r.status, JSON.stringify(r.body)).toBeLessThan(300); return r.body as Record<string, unknown>;
@@ -72,10 +73,14 @@ test("settings that show the saved value again: domains, lockout numbers and a t
   await page.getByRole("radio", { name: "Custom" }).click(); const att = page.locator("#alk-att"), mins = page.locator("#alk-min");
   await att.fill("7"); await mins.fill("45"); await h.press(page.getByRole("button", { name: "Save", exact: true }), "team/settings"); await mins.fill("60"); h.answer();
   await expect(toast).toContainText("Account lockout saved"); await expect(att).toHaveValue("7"); await expect(mins).toHaveValue("60");
+  const custom = page.getByRole("radio", { name: "Custom" }), pci = page.getByRole("radio", { name: "PCI DSS v4" }); // the choice itself, too
+  await h.press(pci, "team/settings"); await custom.click(); h.answer(); await expect(toast).toContainText("Account lockout: PCI DSS v4"); await expect(custom).toBeChecked(); await expect(mins).toHaveValue("60");
 
   await push(page, "/auth/profile"); const zone = page.locator("#my-tz"); await expect(zone).toBeVisible({ timeout: 60_000 });
   await zone.selectOption("Europe/Paris"); await h.press(page.getByRole("button", { name: "Save time zone" }), "me/time-zone"); await zone.selectOption("Asia/Tokyo"); h.answer();
   await expect(toast).toContainText("Your time zone: Europe/Paris"); await expect(zone).toHaveValue("Asia/Tokyo");
+  await h.press(page.getByRole("button", { name: "Save time zone" }), "me/time-zone"); await zone.selectOption("Europe/Paris"); h.answer(); // the zone saved before, chosen again
+  await expect(toast).toContainText("Your time zone: Asia/Tokyo"); await expect(zone).toHaveValue("Europe/Paris"); await page.getByRole("button", { name: "Save time zone" }).click(); await expect(toast).toContainText("Your time zone: Europe/Paris"); await expect(zone).toHaveValue("Europe/Paris");
   expect(errors).toEqual([]); await page.context().close();
 });
 
@@ -83,12 +88,16 @@ test("a risk's score chosen while the scores are being saved stays, and can be s
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); const h = holdBack(api);
   await ok(api, "POST", "ws/risks", { title: "Storage array out of support", desc: "", ownerId: jo.id, treat: "Mitigate", l: 3, i: 3, rl: 2, ri: 3 }, jo.cookie);
-  const stored = async () => { const r = ((await api.call("GET", "ws/data/risk", {}, jo.cookie)).body as { risks: { cl: number; ci: number }[] }).risks[0]; return [r.cl, r.ci]; };
+  await ok(api, "POST", "ws/risks", { title: "Badge reader offline", desc: "", ownerId: jo.id, treat: "Mitigate", l: 2, i: 2, rl: 1, ri: 2 }, jo.cookie); await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: jo.id }, jo.cookie);
+  const stored = async () => { const r = ((await api.call("GET", "ws/data/risk", {}, jo.cookie)).body as { risks: { title: string; cl: number; ci: number }[] }).risks.find((x) => x.title.startsWith("Storage"))!; return [r.cl, r.ci]; };
   const { page, errors } = await open(browser, api, jo.cookie, "/ws/risk"); await page.getByRole("tab", { name: "Register" }).click(); await page.getByRole("row", { name: /Storage array/ }).click();
   const panel = page.locator("#riskDetail"), save = panel.getByRole("button", { name: "Save scores" }); const l = panel.locator("select[id$='-cl']"), i = panel.locator("select[id$='-ci']");
   await l.selectOption("4"); await h.press(save, "/scores"); await i.selectOption("5"); h.answer();
   await expect(page.locator("#toast")).toContainText("Scores saved"); expect(await stored()).toEqual([4, 3]); await expect(l).toHaveValue("4"); await expect(i).toHaveValue("5");
   await save.click(); await expect.poll(stored).toEqual([4, 5]); await expect(save).toHaveCount(0);
+  // another risk opened while a control is being mapped: what is chosen there stays, also when it is the same control
+  const pick = panel.getByRole("combobox", { name: "Map a control" }); await pick.selectOption("GOV-1"); await h.press(panel.getByRole("button", { name: "Map control" }), "/controls"); await page.getByRole("row", { name: /Badge reader/ }).click();
+  await expect(panel).toContainText("Badge reader offline"); await expect(pick).toHaveValue(""); await pick.selectOption("GOV-1"); h.answer(); await expect(page.locator("#toast")).toContainText("GOV-1 mapped"); await expect(pick).toHaveValue("GOV-1");
   expect(errors).toEqual([]); await page.context().close();
 });
 
@@ -118,4 +127,43 @@ test("vendor portal: a newer code and another colleague's address typed while th
   await email.fill("ana@vendor.example"); await h.press(add, "collaborators"); await email.fill("ben@vendor.example"); h.answer();
   await expect(helping.getByRole("listitem")).toHaveText([/ana@vendor/]); await expect(email).toHaveValue("ben@vendor.example");
   await add.click(); await expect(helping.getByRole("listitem")).toHaveCount(2); await expect(email).toHaveValue("");
+});
+
+test("fields of a record: text put back while other text is saved stays, and days chosen while sharing is stopped can be shared next", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"), mo = await api.member("morgan@auditfirm.example", "auditor", "Morgan Blake"); const h = holdBack(api); const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const issue = String((await ok(api, "POST", "ws/issues", { title: "Backups not restored since June", sev: "Low", ownerId: jo.id, due: "2027-03-01" }, jo.cookie)).id); await ok(api, "POST", `ws/issues/${issue}/rca`, { rootCause: "The job had no owner", corrective: "" }, jo.cookie);
+  const stored = async () => ((await api.call("GET", "ws/data/issues", {}, jo.cookie)).body as { issues: { id: string; rootCause: string }[] }).issues.find((x) => x.id === issue)!.rootCause;
+  const { page, errors } = await open(browser, api, jo.cookie, `/ws/issues/${issue}`); const toast = page.locator("#toast");
+  const cause = page.getByLabel("Root cause", { exact: true }), save = page.getByRole("button", { name: "Save root cause" }); await cause.fill("The job was switched off"); await h.press(save, "/rca"); await cause.fill("The job had no owner"); h.answer();
+  await expect(toast).toContainText("Root cause saved"); expect(await stored()).toBe("The job was switched off"); await expect(cause).toHaveValue("The job had no owner"); await save.click(); await expect.poll(stored).toBe("The job had no owner");
+
+  const id = String((await ok(api, "POST", "ws/audits", { name: "ISO 27001 surveillance", fw: "ISO 27001" }, jo.cookie)).id); await ok(api, "POST", `ws/audits/${id}/auditor-access`, { auditorId: mo.id, until: day(30) }, jo.cookie); await ok(api, "POST", `ws/audits/${id}/log-share`, { from: day(-7), to: day(0) }, jo.cookie);
+  await page.reload(); await settle(page); await push(page, `/ws/audits/${id}`); await page.getByRole("tab", { name: "Shared with the auditor" }).click();
+  const from = page.getByLabel("First day"), to = page.getByLabel("Last day"); await expect(from).toHaveValue(day(-7), { timeout: 30_000 });
+  await h.press(page.getByRole("button", { name: "Stop sharing" }), "/log-share"); await from.fill(day(-3)); h.answer(); await expect(toast).toContainText("no longer shared"); await expect(from).toHaveValue(day(-3)); await expect(to).toHaveValue("");
+  await to.fill(day(-1)); await page.getByRole("button", { name: "Share audit log" }).click(); await expect(page.getByText(`Shared: ${day(-3)} to ${day(-1)}`)).toBeVisible({ timeout: 30_000 });
+
+  // a choice that saves at once: the one made while the other is being saved stays
+  await ok(api, "POST", "ws/evidence-request-settings", { overdueAt: "17:00" }, jo.cookie); await page.reload(); await settle(page); await push(page, "/ws/evidence"); await page.getByRole("tab", { name: /Requests/ }).click();
+  const box = page.getByTestId("er-overdue"), end = box.getByRole("radio", { name: "End of the due day" }), at = box.getByRole("radio", { name: "At a set time" }); await expect(at).toBeChecked({ timeout: 30_000 });
+  await h.press(end, "evidence-request-settings"); await at.click(); h.answer(); await expect(toast).toContainText("Overdue from the end of the due day"); await expect(at).toBeChecked(); await box.getByRole("button", { name: "Save time" }).click(); await expect(toast).toContainText("Overdue from 17:00"); await expect(at).toBeChecked();
+  expect(errors).toEqual([]); await page.context().close();
+});
+
+test("what a change did not send stays: a control chosen while another is removed, and an answer typed before the question is closed", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); api.d.help = new MemoryHelpDesk(api.store); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1", "IAM-1"], ownerId: jo.id }, jo.cookie);
+  const a = await open(browser, api, jo.cookie, "/ws/frameworks/iso27001"); const row = a.page.locator(".fwreq").first(); await row.locator(".fwreq-head").click({ timeout: 30_000 });
+  const pick = row.getByRole("combobox", { name: "Add or remove a control mapping" }); const on = async (id: string) => { if (!(await row.getByRole("button", { name: `Remove ${id} from` }).count())) { await pick.selectOption(id); await row.getByRole("button", { name: "Map control" }).click(); } await expect(row.getByRole("button", { name: `Remove ${id} from` })).toBeVisible(); await expect(pick).toHaveValue(""); };
+  await on("GOV-1"); await pick.selectOption("IAM-1"); await row.getByRole("button", { name: "Remove GOV-1 from" }).click(); await expect(a.page.locator("#toast")).toContainText("GOV-1 unmapped"); await expect(pick).toHaveValue("IAM-1");
+  expect(a.errors).toEqual([]); await a.page.context().close();
+
+  await ok(api, "POST", "help/questions", { subject: "How do I map a control?", body: "I want one control for two frameworks.", topic: "controls-evidence" }, jo.cookie);
+  const email = "sam@platform.example", staff = await api.auth.createUser(email, PW, "Sam Hayes"); await api.auth.confirmUser(staff); await api.store.insertProfile({ id: staff, email, person: "Sam Hayes", status: "Active", requestedAt: Date.now() }); api.dir.staff.set(staff, "support");
+  const ticket = ((await api.call("POST", "auth/sign-in", { email, password: PW })).body as { ticket: string }).ticket; const cookie = (await api.call("POST", "auth/sign-in/verify", { ticket, code: await api.code(email) })).cookies![0].match(new RegExp(`${COOKIE}=([^;]*)`))![1];
+  const page = await (await browser.newContext()).newPage(); await api.serve(page, cookie); await page.goto("/admin/customers"); await settle(page); await page.getByRole("tab", { name: "Support questions" }).click({ timeout: 60_000 }); await page.getByRole("button", { name: /^View / }).click();
+  const answer = page.getByLabel("Answer", { exact: true }); await answer.fill("Open the control and choose Map"); await page.getByRole("button", { name: "Close question" }).click(); await expect(page.locator("#toast")).toContainText("closed"); await expect(answer).toHaveValue("Open the control and choose Map");
+  await page.getByRole("button", { name: "Reopen" }).click(); await expect(page.locator("#toast")).toContainText("reopened"); await expect(answer).toHaveValue("Open the control and choose Map");
+  await page.getByRole("button", { name: "Send answer" }).click(); await expect(page.getByRole("list", { name: /^Messages on / })).toContainText("Open the control and choose Map"); await expect(answer).toHaveValue(""); await page.context().close();
 });

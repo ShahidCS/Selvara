@@ -54,7 +54,8 @@ export function SupportQuestions() {
 
 function Thread({ q, onDone, onClose, L }: { q: svc.HelpQ; onDone: () => void; onClose: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(unlessTyped(text, "")); L.toast(done); onDone(); } catch (e) { setErr(message(e, "That did not work. Try again.")); onDone(); } finally { setBusy(false); } };
+  /** `sent`: the change sends the answer; closing and reopening do not, so an answer that is not sent stays. */
+  const run = async (f: () => Promise<unknown>, done: string, sent = false) => { setBusy(true); setErr(""); try { await f(); if (sent) setText(unlessTyped(text, "")); L.toast(done); onDone(); } catch (e) { setErr(message(e, "That did not work. Try again.")); onDone(); } finally { setBusy(false); } };
   return (
     <section className="card" aria-labelledby={`sq-${q.id}`}>
       <div className="c-head"><h2 id={`sq-${q.id}`}>{q.ref}: {q.subject}</h2><StatusChip s={q.status} /><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" />Hide</button></div>
@@ -63,7 +64,7 @@ function Thread({ q, onDone, onClose, L }: { q: svc.HelpQ; onDone: () => void; o
         <ol className="help-thread" aria-label={`Messages on ${q.ref}`}>
           {q.messages.map((m, i) => <li key={i} className={m.staff ? "staff" : undefined}><span className="cell-sub"><span className="strong">{m.staff ? `${m.by} · Selvara support` : m.by}</span> · {when(m.at)}</span><p>{m.text}</p></li>)}
         </ol>
-        <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.answer(q.id, text, q.updatedAt), `Answer sent on ${q.ref}`); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.answer(q.id, text, q.updatedAt), `Answer sent on ${q.ref}`, true); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <label htmlFor={`sa-${q.id}`} className="strong">Answer</label>
           <textarea id={`sa-${q.id}`} className="input" rows={4} maxLength={svc.BODY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
           <div className="btngrp">

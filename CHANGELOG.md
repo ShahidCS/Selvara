@@ -219,6 +219,7 @@ Security and control fixes from end-to-end testing of every role: signing in and
 ### Fixed
 - A page opened from an invitation, sign-in, reset or recovery link stays on screen when the browser remembers a sign-in.
 - What you type or choose in a field while a save is still running stays on the page and can be saved next: replies, notes, forms that stay open, settings, risk scores and sign-in codes.
+- Closing or reopening a support question, or removing a control from a requirement, keeps what you typed or chose there and have not sent.
 
 ### Before approving the production release
 1. **v0.7.2 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first: run migration 0050 on `selvara-staging`, then on `selvara-production`, and its check query in [SUPABASE.md](docs/guides/SUPABASE.md), which returns `true` and `true` after the version. The query in step 2 does not look at 0050.

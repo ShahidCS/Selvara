@@ -172,7 +172,8 @@ function MyQuestions({ asked }: { asked: string | null }) {
 function QuestionCard({ q, open, again, onChange, L }: { q: svc.HelpQ; open: boolean; /** Changes when the link to this question is opened again. */ again: number; onChange: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const card = useRef<HTMLDetailsElement>(null); useEffect(() => { if (again && card.current) card.current.open = true; }, [again]);
-  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(unlessTyped(text, "")); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
+  /** `sent`: the change sends the reply; closing the question does not, so a reply that is not sent stays. */
+  const run = async (f: () => Promise<unknown>, done: string, sent = false) => { setBusy(true); setErr(""); try { await f(); if (sent) setText(unlessTyped(text, "")); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
   return (
     <details ref={card} className="card help-q" open={open}>
       <summary className="c-head"><span className="help-q-h"><span className="strong">{q.subject}</span><span className="cell-sub">{q.ref} · {svc.topicName(q.topic)} · updated {when(q.updatedAt)}</span></span><StatusChip s={q.status === "Answered" ? "Answered" : q.status} /></summary>
@@ -181,7 +182,7 @@ function QuestionCard({ q, open, again, onChange, L }: { q: svc.HelpQ; open: boo
           {q.messages.map((m, i) => <li key={i} className={m.staff ? "staff" : undefined}><span className="cell-sub"><span className="strong">{m.staff ? `${m.by} · Selvara support` : m.by}</span> · {when(m.at)}</span><p>{m.text}</p></li>)}
         </ol>
         {q.status !== "Closed" ? (
-          <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.followUp(q.id, text), "Reply sent"); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.followUp(q.id, text), "Reply sent", true); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label className="vh" htmlFor={`hf-${q.id}`}>Reply to {q.ref}</label>
             <textarea id={`hf-${q.id}`} className="input" rows={2} maxLength={svc.BODY_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a reply" />
             <div className="btngrp"><button className="btn btn-secondary sm" type="submit" disabled={busy || !text.trim()}>Send reply</button>

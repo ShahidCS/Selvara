@@ -296,15 +296,15 @@ function SignIn() {
   const L = useLayer();
   const [cur, setCur] = useState<svc.Lockout | null>(null); const [shown, setShown] = useState<LockoutPreset>("standard");
   const [att, setAtt] = useState(String(CUSTOM_BOUNDS.attempts[0] + 2)); const [mins, setMins] = useState("30"); const [cerr, setCerr] = useState(""); const [err, setErr] = useState("");
-  const load = (sent?: { att: string; mins: string }) => svc.getLockout().then((l) => { setCur(l); setShown(l.preset as LockoutPreset); if (l.custom) { const a = String(l.custom.attempts), m = String(l.custom.minutes); setAtt(sent ? unlessTyped(sent.att, a) : a); setMins(sent ? unlessTyped(sent.mins, m) : m); } setErr(""); }, (e) => setErr(why(e, "Could not load the setting")));
+  const load = (sent?: { att: string; mins: string; shown: LockoutPreset }) => svc.getLockout().then((l) => { const p = l.preset as LockoutPreset; setCur(l); setShown(sent ? unlessTyped(sent.shown, p) : p); if (l.custom) { const a = String(l.custom.attempts), m = String(l.custom.minutes); setAtt(sent ? unlessTyped(sent.att, a) : a); setMins(sent ? unlessTyped(sent.mins, m) : m); } setErr(""); }, (e) => setErr(why(e, "Could not load the setting")));
   useEffect(() => { void load(); }, []);
   const pick = async (p: LockoutPreset) => {
     setShown(p); setCerr(""); if (p === "custom") return; // Custom applies on Save
-    try { await svc.setLockoutPreset(p); await load({ att, mins }); L.toast("Account lockout: " + LOCKOUT[p as keyof typeof LOCKOUT].label); } catch (e) { L.toast(why(e, "Could not change the lockout"), false); await load({ att, mins }); }
+    try { await svc.setLockoutPreset(p); await load({ att, mins, shown: p }); L.toast("Account lockout: " + LOCKOUT[p as keyof typeof LOCKOUT].label); } catch (e) { L.toast(why(e, "Could not change the lockout"), false); await load({ att, mins, shown: p }); }
   };
   const saveCustom = async (e: React.FormEvent) => {
     e.preventDefault(); setCerr("");
-    try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load({ att, mins }); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
+    try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load({ att, mins, shown: "custom" }); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
   };
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;

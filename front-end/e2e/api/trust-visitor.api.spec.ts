@@ -30,9 +30,11 @@ test("the public page: a request typed before the session ended is still there, 
     if (out.bytes) await route.fulfill({ status: out.status, headers: out.headers, body: Buffer.from(out.bytes) }); else await route.fulfill({ status: out.status, headers: { "content-type": "application/json" }, body: JSON.stringify(out.body ?? {}) });
   });
   const verify = async (again = true) => {
-    await page.getByLabel("Work email").fill("bea@customer.example"); await page.getByRole("button", { name: "Send code" }).click(); await expect(page.getByLabel("Code", { exact: true })).toBeVisible();
+    // the code belongs to the address it was sent to, also when the field is changed while it is sent
+    let go = () => {}; const until = new Promise<void>((r) => { go = r; }); if (again) await page.route(/\/code$/, async (route) => { await until; await route.fallback(); }, { times: 1 });
+    await page.getByLabel("Work email").fill("bea@customer.example"); await page.getByRole("button", { name: "Send code" }).click(); if (again) await page.getByLabel("Work email").fill("olaf@customer.example"); go(); await expect(page.getByLabel("Code", { exact: true })).toBeVisible();
     if (again) { await page.getByRole("button", { name: "Send a new code" }).click(); await expect(page.getByText("We sent a new code.")).toBeVisible(); }
-    await page.getByLabel("Code", { exact: true }).fill(/is (\d{6})/.exec(c.sent[c.sent.length - 1].text)![1]); await page.getByRole("button", { name: "Confirm", exact: true }).click(); await expect(page.getByText("Verified as")).toBeVisible();
+    await page.getByLabel("Code", { exact: true }).fill(/is (\d{6})/.exec(c.sent[c.sent.length - 1].text)![1]); await page.getByRole("button", { name: "Confirm", exact: true }).click(); await expect(page.getByText("Verified as")).toContainText("Verified as b•••@");
   };
   await page.goto("/trust/northwind"); await expect(page.getByRole("heading", { name: "Documents" })).toBeVisible({ timeout: 60_000 }); await verify();
   await page.getByRole("button", { name: "Request documents under NDA" }).click(); const form = page.getByRole("form", { name: "Request documents under NDA" });
