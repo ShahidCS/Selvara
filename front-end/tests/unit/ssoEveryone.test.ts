@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { body, error, world } from "./identityHarness";
+import { body, error, PW, world } from "./identityHarness";
 import { sha256Hex } from "@/server/crypto";
 import { domainRecheck } from "@/server/domains";
 
@@ -73,7 +73,7 @@ describe("while single sign-on is required for everyone", () => {
     expect(error(await x.call("POST", `team/invitations/${id}/link`, {}, x.jordan.cookie))).toMatch(later);
     expect(error(await x.decide(ask, x.casey.cookie))).toMatch(later);
     const open = await x.call("POST", "auth/invitations/context", { token }); expect(open.status).toBe(409); expect(error(open)).toMatch(/Ask a company admin of Northwind Test/);
-    expect((await x.call("POST", "auth/join-requests", { invite: token, name: "Sam Auditor", email: "sam@auditfirm.example", password: "Meadow-kettle-Prism-48" })).status).toBe(202);
+    expect((await x.call("POST", "auth/join-requests", { invite: token, name: "Sam Auditor", email: "sam@auditfirm.example", password: PW })).status).toBe(202);
     expect(await x.store.profileByEmail("sam@auditfirm.example")).toBeNull();
     await x.setting(x.NORTH, "sso.enforce", "domain"); // the invitation is still open, and works again
     expect(await x.dir.invitationByToken(await sha256Hex(token))).not.toBeNull(); expect((await x.call("POST", "auth/invitations/context", { token })).status).toBe(200);
