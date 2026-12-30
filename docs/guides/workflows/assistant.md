@@ -161,6 +161,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Turning AI off, back to blocking, pausing, lowering and revoking MCP grants are immediate (safe direction).
 - GAP-068 (owner decision 13): a Company Admin asks for every change (creating, enabling, running, raising, recertifying or deleting an agent, an MCP grant, the AI settings, asking the AI); an Owner opens the module for decisions only (approving or rejecting the assistant's requests, deciding a run, rejecting an applied change, lowering, pausing one agent, pausing all).
 - Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed.
+- Turning AI on, masking personal data, a new agent, enabling, raising or recertifying one and an MCP grant are refused when they are asked for while nobody active could approve them (two people for a service account), saying who is missing (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 

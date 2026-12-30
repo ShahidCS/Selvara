@@ -154,6 +154,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Only the requester can reveal the approved key or the webhook signing secret, once, within 60 minutes of approval.
 - Read keys, revocation, pausing, deleting, custom tests and test events are single-admin and audited.
 - A key acts as its creator: it stops working as soon as the creator is no longer an active Company Admin.
+- A Read/Write key or a webhook that no other active Company Admin could approve is refused when it is asked for, saying to resume or invite one (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 

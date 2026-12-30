@@ -15,12 +15,13 @@ import { approvals, requestApproval } from "@/lib/approvals";
 import { teamAskedText } from "@/lib/requestPath";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
-import { grantNeedsSecondAdmin, NEED_SECOND_ADMIN, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
+import { grantNeedsSecondAdmin, HOLD_NOBODY, isAssistKind, NEED_SECOND_ADMIN, NEED_SECOND_ADMIN_SETTING, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { assertRole, getActor, hasRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import { endDelegationsOf } from "./delegation";
+import { assertDeciders } from "./deciders";
 import { eligibleApprovers, endRecoveryLinks } from "./mfa";
 import { RECOVERY_MEMBER } from "@/lib/passwordRecovery";
 import { apiFetch, viaApi } from "./http";
@@ -99,8 +100,10 @@ export function removeApprover(i: number) {
   }, () => apiFetch<string | null>(`/team/approvers/${i}`, { method: "DELETE" }));
 }
 
-/** Demonstration: a Team request for another company admin, and the notice to those who may decide it (server/teamOutcome.ts teamAsked). */
+/** Demonstration: a Team request for another company admin, and the notice to those who may decide it (server/teamOutcome.ts teamAsked). One
+ *  that no other active admin could approve is refused, as on the server, except an invitation or a role change (Selvara staff decide those there). */
 export function requestTeamApproval(input: Parameters<typeof requestApproval>[0]) {
+  if (!isAssistKind(input.kind)) assertDeciders(["admin"], input.forbid ?? [], input.kind === "team-hold" ? HOLD_NOBODY : input.kind === "team-resume" ? NEED_SECOND_ADMIN : NEED_SECOND_ADMIN_SETTING);
   const ap = requestApproval(input);
   for (const name of eligibleApprovers(["admin"], ...(input.forbid ?? []))) notifyDemo(name, teamAskedText(ap.requestedBy, ap.title), "/ws/team/members");
   return ap;

@@ -14,12 +14,11 @@ import { reasonBlock } from "@/lib/rules";
 import { approvals, requestApproval, sweepExpired, type Approval } from "@/lib/approvals";
 import { decideApproval, registerKind, settle, whyCannotDecide, withdrawApproval } from "@/lib/approvalFlow";
 import { wsLog } from "@/lib/audit";
-import { DATA } from "@/lib/data";
 import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { appStore, bumpData } from "@/lib/store";
-import { ADMIN_ROLE, memberRole } from "@/lib/teamRoles";
 import { apiFetch, viaApi } from "./http";
 import { demoDecision } from "./identity";
+import { assertDeciders } from "./deciders";
 
 export interface PolicyWindowRequest {
   id: string; title: string; hours: number; from: number; reason: string; requestedBy: string; status: string; createdAt: number; expiresAt: number;
@@ -77,7 +76,7 @@ export function setPolicyWindow(hours: number, reason = ""): Promise<{ hours: nu
     if (hours === from) throw new SodError(SAME_TEXT(from));
     if (hours < from) { demoWrite(hours, ` by ${me.name}`); return { hours, pending: null }; } // stricter: at once
     const why = String(reason ?? "").trim().slice(0, 300); const short = reasonBlock(why); if (short) throw new SodError(short);
-    if (!DATA.people.some((p: { name: string }) => memberRole(p) === ADMIN_ROLE && !isSamePerson(p.name, me.name))) throw new SodError(POLICY_WINDOW_NO_SECOND);
+    assertDeciders(["admin"], [], POLICY_WINDOW_NO_SECOND);
     sweepExpired();
     if (approvals.get().list.some((a) => a.kind === POLICY_WINDOW_KIND && a.status === "Pending")) throw new SodError(POLICY_WINDOW_WAITING);
     const a = requestApproval({ kind: POLICY_WINDOW_KIND, title: policyWindowTitle(from, hours), subject: "policy-approval-window", payload: { hours, from, reason: why },

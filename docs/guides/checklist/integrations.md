@@ -40,3 +40,5 @@ UI gate only: `intCanManage` hides actions. The real API must authorize connect/
 **Disconnecting and control status (owner decision of 2026-12-29)**: the dialog says that a control passing only on this integration's checks falls to Needs evidence and that its owner is told; the rule is in the controls checklist.
 
 **Asking again (production)**: the sign-in at GitHub, Microsoft or Google that confirms the organisation counts for an hour. When a connection request was rejected, expired or withdrawn, the sign-in is offered again, and one older than an hour shows **Confirm again**. Nothing is offered while a request waits for approval.
+
+**Nobody to approve it (owner decision of 2026-12-30; draft for compliance review)**: a connection is refused, before the provider is asked, while no other active Company Admin could approve it.

@@ -21,6 +21,8 @@ import { viaApi } from "@/services/http";
 import { wsDelete, wsPost } from "@/services/ws";
 import { API_ON } from "@/lib/rbac";
 import { G6 } from "@/lib/g6";
+import { NO_OTHER_ADMIN } from "@/lib/requestPath";
+import { assertDeciders } from "@/services/deciders";
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 /** status: Active | Revoked | "Pending approval" (write scope, no secret yet) | "Not approved" (rejected, withdrawn or expired). */
@@ -99,6 +101,7 @@ export function createKey(input: { label: string; scope: string; days?: number }
       API.keys.unshift({ id, label: input.label, prefix, created: nowStamp().slice(0, 10), lastUsed: "never", scope, status: "Active", requestedBy: me });
       return { id, full, pending: false };
     }
+    assertDeciders(APPROVERS, [], NO_OTHER_ADMIN);
     const ap = requestApproval({ kind: "api.key", title: `Create write-scope API key "${input.label.slice(0, 60)}"`, subject: id, payload: { id }, needs: 1, approverRoles: APPROVERS });
     API.keys.unshift({ id, label: input.label, prefix: "—", created: nowStamp().slice(0, 10), lastUsed: "never", scope, status: "Pending approval", approvalId: ap.id, requestedBy: me });
     return { id, pending: true };
@@ -133,6 +136,7 @@ export function addWebhook(input: { url: string; events: string[] }) {
     const bad = webhookUrlBlock(input.url); if (bad) throw new SodError(bad);
     const events = input.events.filter((e) => WH_EVENTS.includes(e));
     const id = uid("W", API.hooks);
+    assertDeciders(APPROVERS, [], NO_OTHER_ADMIN);
     const ap = requestApproval({ kind: "api.webhook", title: `Add webhook ${logSafe(input.url).slice(0, 120)}`, subject: id, payload: { id }, needs: 1, approverRoles: APPROVERS });
     const w: Webhook = { id, url: input.url, events: events.length ? events : ["control.failed"], status: "Pending approval", lastDelivery: "—", approvalId: ap.id };
     API.hooks.unshift(w); return w;

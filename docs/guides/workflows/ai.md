@@ -131,6 +131,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Review completion: not the registrant, not the system owner and not anyone who owned the system during that review.
 - Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).
 - The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved.
+- A guardrail change or an archiving is refused when it is asked for while no other active admin or owner, apart from the system's owner, could approve it (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 

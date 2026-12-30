@@ -164,7 +164,8 @@
     "A Waiting run is decided by a Company Admin or Owner other than the admin who ran it; any Company Admin or Owner, including the runner, can reject a change an acting agent applied, which lowers the agent at once.",
     "Turning AI off, back to blocking, pausing, lowering and revoking MCP grants are immediate (safe direction).",
     "GAP-068 (owner decision 13): a Company Admin asks for every change (creating, enabling, running, raising, recertifying or deleting an agent, an MCP grant, the AI settings, asking the AI); an Owner opens the module for decisions only (approving or rejecting the assistant's requests, deciding a run, rejecting an applied change, lowering, pausing one agent, pausing all).",
-    "Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed."
+    "Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed.",
+    "Turning AI on, masking personal data, a new agent, enabling, raising or recertifying one and an MCP grant are refused when they are asked for while nobody active could approve them (two people for a service account), saying who is missing (owner decision 2026-12-30; draft for compliance review)."
   ],
   "deletion": [
     "Deleting an agent is a soft delete; its pending requests are withdrawn (audited) and its runs stay. There is no restore.",
@@ -536,12 +537,12 @@
         },
         {
           "file": "front-end/src/server/ws/assistant.ts",
-          "find": "forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : []",
+          "find": "const agentForbid = (a: Agent, me: Actor): string[] =>",
           "what": "creator excluded"
         },
         {
           "file": "front-end/src/server/ws/assistant.ts",
-          "find": "const approversFor = (a: Agent): 1 | 2 =>",
+          "find": "const approvalsNeeded = (a: Agent): 1 | 2 =>",
           "what": "two approvers for a service account"
         },
         {

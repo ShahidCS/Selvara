@@ -22,6 +22,8 @@ import { notifyDemo } from "@/lib/demoNotices";
 import { ADMIN_ROLE, memberRole } from "@/lib/teamRoles";
 import { AGENTS_PAGE, certDueSoon, certDueText, certEndedText } from "@/lib/agentCerts";
 import { G6, g6Settings } from "@/lib/g6";
+import { NO_AGENT_DECIDER, NO_OTHER_ADMIN_OR_OWNER } from "@/lib/requestPath";
+import { assertDeciders } from "@/services/deciders";
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 export interface Agent { id: string; name: string; trigger: string; runsAs: string; autonomy: string; last: string; status: string; createdBy?: string; pendingApproval?: string; pendingAutonomy?: string;
@@ -162,6 +164,7 @@ export function toggleAgent(id: string) {
     if (a.status === "Active") { gateDecide("pausing an agent"); a.status = "Paused"; return { agent: a, pending: false }; } // the safe direction
     gate("asking to enable an agent");
     if (stillPending(a.pendingApproval)) throw new SodError("Enabling is already awaiting approval.");
+    assertDeciders(APPROVERS, [a.createdBy], NO_AGENT_DECIDER);
     const ap = requestApproval({ kind: "assistant.agent.enable", title: `Enable agent ${clampText(a.name, 80)} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: APPROVERS, forbid: [a.createdBy].filter(Boolean) });
     a.pendingApproval = ap.id; return { agent: a, pending: true };
   }, () => post<{ agent: Agent; pending: boolean } | null>(`/assistant/agents/${enc(id)}/toggle`, {}));
@@ -195,6 +198,7 @@ export function createAgent(input: { name: string; trigger: string; autonomy?: s
       runsAs: AGENT_RUNS_AS.includes(input.runsAs) ? input.runsAs : AGENT_RUNS_AS[0],
       autonomy: LADDER[0], last: "never", status: "Pending approval", createdBy: getActor().name,
     };
+    assertDeciders(APPROVERS, [], NO_OTHER_ADMIN_OR_OWNER);
     const ap = requestApproval({ kind: "assistant.agent.enable", title: `Enable new agent ${clampText(a.name, 80)} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: APPROVERS, forbid: [a.createdBy] });
     a.pendingApproval = ap.id; ASST.agents.unshift(a); return a;
   }, () => post<Agent>("/assistant/agents", input));
@@ -223,6 +227,7 @@ export function toggleMcp(i: number) {
     const s = ASST.mcp[i]; if (!s) return null;
     if (s.status === "Granted") { s.status = "Revoked"; return { grant: s, pending: false }; }
     if (stillPending(s.pendingApproval)) throw new SodError("This grant is already awaiting approval.");
+    assertDeciders(APPROVERS, [], NO_OTHER_ADMIN_OR_OWNER);
     const ap = requestApproval({ kind: "assistant.mcp.grant", title: `Grant MCP access: ${clampText(s.server, 60)} (${clampText(s.tools, 80)}; ${clampText(s.access, 60)})`, subject: s.server, payload: { server: s.server }, needs: 1, approverRoles: APPROVERS });
     s.pendingApproval = ap.id; return { grant: s, pending: true };
   }, () => post<{ grant: McpGrant; pending: boolean } | null>(`/assistant/mcp/${enc(ASST.mcp[i]?.id ?? String(i))}/toggle`, {}));
@@ -257,6 +262,7 @@ export function requestRaise(id: string, reason: string) {
     const why = raiseBlockReason(a); if (why) throw new SodError(why);
     const r = clampText(reason, 300); if (r.length < AUTONOMY.REASON_MIN) throw new SodError(`Give a reason of at least ${AUTONOMY.REASON_MIN} characters.`);
     const to = nextRung(a.autonomy) as string;
+    assertDeciders(APPROVERS, [a.createdBy], NO_AGENT_DECIDER, raiseApprovers(a));
     const ap = requestApproval({ kind: "assistant.agent.autonomy", title: `Raise agent ${clampText(a.name, 80)} to ${to} (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, from: a.autonomy, to, reason: r }, needs: raiseApprovers(a), approverRoles: APPROVERS, forbid: [a.createdBy].filter(Boolean) });
     a.pendingAutonomy = ap.id;
     wsLog("assistant.agent.autonomy_requested", `${a.name}: ${a.autonomy} → ${to} (${ap.id}; reason: ${r})`, "System");
@@ -339,6 +345,7 @@ export function requestRecertify(id: string, reason: string) {
     const a = findAgent(id); if (!a) return null;
     const why = recertBlockReason(a); if (why) throw new SodError(why);
     const r = clampText(reason, 300); if (r.length < AUTONOMY.REASON_MIN) throw new SodError(`Give a reason of at least ${AUTONOMY.REASON_MIN} characters.`);
+    assertDeciders(APPROVERS, [a.createdBy], NO_AGENT_DECIDER, raiseApprovers(a));
     const ap = requestApproval({ kind: "assistant.agent.recertify", title: `Recertify agent ${clampText(a.name, 80)} to keep acting (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, reason: r }, needs: raiseApprovers(a), approverRoles: APPROVERS, forbid: [a.createdBy].filter(Boolean) });
     a.pendingRecert = ap.id;
     wsLog("assistant.agent.recertify_requested", `${a.name} (${ap.id}; reason: ${r})`, "System");

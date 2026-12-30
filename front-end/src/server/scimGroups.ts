@@ -20,7 +20,7 @@
 import { randomUUID } from "node:crypto";
 import { effectiveAll, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { ROLE_LABEL } from "@/lib/rules";
-import { TEAM_SCIM } from "@/lib/requestPath";
+import { TEAM_SCIM, NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { canHoldDuties, DUTY_HELP, DUTY_LABEL, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, type Duty } from "@/lib/duties";
 import { recordedForAll } from "@/lib/dutyEffect";
 import {
@@ -33,7 +33,7 @@ import type { Deps } from "./types";
 import { tellDuties, tellRoleChanged } from "./memberNotices";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
-import { invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
+import { approversFor, assertApprovers, invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
@@ -217,11 +217,13 @@ export function scimGroupAdminRoutes(h: WsHelpers) {
     const duties = Array.isArray(r.body.duties) ? r.body.duties.slice(0, 20).map((x) => str(x, 40)) : [];
     const tier = (await d.dir.governanceOf(c.actor.tenantId, c.actor.id)).platform.tier;
     const badDuty = mappingDutiesBlock(role, duties, tier); if (badDuty) invalid(badDuty);
+    const able = await approversFor(d, c.actor, "team", { kind: SCIM_MAPPING_KIND, approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return d.ws.tx(c.actor, d.now(), async (t) => {
       const g = (await t.get<ScimGroup>("scim-group", str(r.path[2], 60))) ?? missing("Group"); const cur = await mapOf(t, g!.id);
       const same = (cur?.data.role ?? "") === role && [...(cur?.data.duties ?? [])].sort().join() === [...duties].sort().join();
       if (same) invalid(role || duties.length ? `This group already maps to ${mapText(role, duties)}.` : "This group is not mapped.");
       if ((await pendingOf(t, [SCIM_MAPPING_KIND])).some((x) => x.subject === g!.id)) invalid("A change to this group's mapping is already waiting for approval.");
+      assertApprovers(c.actor, able, { kind: SCIM_MAPPING_KIND, forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const title = role || duties.length ? `Map group "${g!.data.displayName.slice(0, 80)}" to ${mapText(role, duties)}` : `Remove the mapping of group "${g!.data.displayName.slice(0, 80)}"`;
       await t.request({ kind: SCIM_MAPPING_KIND, title, subject: g!.id, payload: { groupId: g!.id, role, duties }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 24 * 3600_000 });
       const reviewed = [...((SCIM_MAP_REVIEWED as readonly string[]).includes(role) ? [label(role)] : []), ...duties.filter((x) => isDuty(x) && dutyNeedsSecondAdmin(x)).map(dutyLabel)];

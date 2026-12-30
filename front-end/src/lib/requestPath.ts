@@ -37,6 +37,11 @@ export const evidenceRejectedText = (by: string, e: { id: string; name: string }
 export const vendorBlockedText = (by: string, vendor: string, reason: string): string => `${by} blocked vendor ${vendor.slice(0, 80)}, so your request to approve it was withdrawn: ${reason.slice(0, 120)}`;
 /** A request only a company admin decides, in a company with no other active one. */
 export const NO_OTHER_ADMIN = "No other company admin can approve this. Resume or invite one in Team & Rules first.";
+/** The same for a change to the workspace's configuration that an owner may decide too, and for one about an agent or an AI system, which the
+ *  agent's creator or the system's owner never decides. */
+export const NO_OTHER_ADMIN_OR_OWNER = "No other company admin or owner can approve this. Resume or invite one in Team & Rules first.";
+export const NO_AGENT_DECIDER = "Nobody else could approve this: it needs an admin or owner other than you and the person who created the agent. Resume or invite one in Team & Rules first.";
+export const NO_AI_DECIDER = "Nobody else could approve this: it needs an admin or owner other than you and the owner of the AI system. Resume or invite one in Team & Rules first.";
 /** The person who asked, when the approver it names can no longer decide it. */
 export const approverGoneText = (name: string, title: string): string => `${name} can no longer decide "${title.slice(0, 120)}". Withdraw it and ask again, naming someone else.`;
 /** A policy version's review: its owner names another approver on its page. */

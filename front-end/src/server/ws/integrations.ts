@@ -25,10 +25,11 @@ import { budget, httpsNet, newKeyPair, ProviderError } from "../integrations/net
 import { integrationEnv, PROVIDERS, providerOf, type Account, type Check, type Config, type IntegrationEnv, type SyncOut } from "../integrations/providers";
 import type { Deps } from "../types";
 import { checksRemoved, controlsUsed, failedHook, followTests, type Control, type Test } from "./assurance";
-import { approvalsView, invalid, membersOf, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, nameTakenIn, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { assertNotFrozen, frozenIn } from "./audits";
 import { archivedControlBlock, disconnectOwnerBlock, textBlock, unlinkCheckBlock, UNLINK_CHECK_REASON } from "@/lib/rulesWs";
+import { NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { seal, unseal } from "./webhooks";
 
@@ -257,7 +258,8 @@ export function integrationRoutes(h: WsHelpers) {
   const connect = route(async (d, r, c) => {
     const x = await tx(d, c, async (t) => (await load(t, r.path[2])).data);
     if (x.status !== "Setting up" && x.status !== "Pending approval") invalid("This connection is not being set up.");
-    const p = providerOf(x.provider)!; refuse(p.ready(envOf(d)));
+    // before the provider is asked anything: nobody could approve the connection
+    const p = providerOf(x.provider)!; refuse(p.ready(envOf(d))); assertApprovers(c.actor, await approversFor(d, c.actor, "integrations", { kind: KIND, approverRoles: ["admin"] }), { kind: KIND, forbid: [], needs: 1, none: NO_OTHER_ADMIN });
     const cfg: Config = { ...x.config }; const typed = (r.body.fields ?? {}) as Record<string, unknown>;
     for (const f of p.fields) { const v = txt(typed[f.key], 200); if (!f.pattern.test(v)) invalid(`${f.label}: enter a value like ${f.example}.`); cfg[f.key] = v; }
     if (p.verify) { // only what the provider said after a sign-in by one of the tenant's people, within the hour

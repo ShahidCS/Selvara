@@ -22,13 +22,14 @@ import { AiUnavailable, type AiClient } from "../claude";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { addAssistantSignal, assistantSystem, ensureAssistantSystem } from "./ai";
-import { approvalsView, asMember, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, asMember, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { CONTRACTOR_LEFT, currentMembers, OFFBOARD_RUN } from "./people";
 import { NDA_RECORD } from "./trust";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Where } from "./fields";
 import { AGENTS_PAGE, CERT, certEndedText } from "@/lib/agentCerts";
+import { NO_AGENT_DECIDER, NO_OTHER_ADMIN, NO_OTHER_ADMIN_OR_OWNER } from "@/lib/requestPath";
 
 export const SETTINGS_KINDS = ["ai.enable", "ai.mask"];
 export const AGENT_KINDS = ["assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"];
@@ -187,7 +188,11 @@ async function recordBlock(t: WsTx, a: Agent, n: number): Promise<string | null>
 }
 const cleanBlock = async (t: WsTx, a: Agent, n: number) => ((await trackRecord(t, a.id, n || 3)).recentRejection ? `A person rejected one of its last ${n || 3} changes. Lower it and let it earn its way back.` : null);
 const AGENT_OWNER_SUSPENDED = "This agent belongs to a person whose membership is suspended, so it cannot run. Resume the person, or create the agent again under your own name.";
-const approversFor = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
+const approvalsNeeded = (a: Agent): 1 | 2 => (a.runsAs === "Service account" ? 2 : 1);
+/** Who could decide such a request now; read before the unit of work (connGuard.ts). */
+const decidersFor = (d: Deps, me: Actor, kind: string, approverRoles = ["admin", "owner"]) => approversFor(d, me, "assistant", { kind, approverRoles });
+/** The agent's creator decides none of its requests. */
+const agentForbid = (a: Agent, me: Actor): string[] => (a.createdById && a.createdById !== me.id ? [a.createdById] : []);
 /** Drops every acting agent whose certification lapsed to "Suggests only", once each, as System. Paging phase 1b: only the agents that act
  *  on their own are read (every one: the register has no cap), at most SWEEP_MAX lowered a request; the next continues. The company
  *  admins (`admins`) get one notice for the agents lowered together. Also run daily (reviewJobs.ts agentCertification). */
@@ -309,7 +314,7 @@ export function assistantRoutes(h: WsHelpers) {
   /* settings: on needs a second admin, off is immediate; "mask then send" needs a second admin, back to blocking is immediate */
   const setAi = wsRoute(h, "assistant", async (d, r, c) => {
     admin(c.actor, "the company's AI setting");
-    const on = r.body.on === true;
+    const on = r.body.on === true; const able = on ? await decidersFor(d, c.actor, "ai.enable", ["admin"]) : [];
     return tx(d, c, async (t) => {
       const s = await aiSettings(t);
       if (!on) {
@@ -320,6 +325,7 @@ export function assistantRoutes(h: WsHelpers) {
       if (!d.ai) invalid("AI is not set up on this deployment yet: the platform operator adds the AI provider's key on the server.");
       if (s.enabled) invalid("AI is already on.");
       if ((await pendingOf(t, ["ai.enable"])).length) invalid("Turning AI on is already awaiting approval.");
+      assertApprovers(c.actor, able, { kind: "ai.enable", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       await t.request({ kind: "ai.enable", title: "Turn on AI for the company (AI Assistant and agents)", subject: "company", payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: TTL });
       return ok({ pending: true });
     });
@@ -327,6 +333,7 @@ export function assistantRoutes(h: WsHelpers) {
   const setMode = wsRoute(h, "assistant", async (d, r, c) => {
     admin(c.actor, "how personal data is handled");
     const mode = str(r.body.mode, 10); if (mode !== "block" && mode !== "mask") invalid("Choose block or mask.");
+    const able = mode === "mask" ? await decidersFor(d, c.actor, "ai.mask", ["admin"]) : [];
     return tx(d, c, async (t) => {
       const s = await aiSettings(t); if (s.mode === mode) invalid("That is already the setting.");
       if (mode === "block") {
@@ -334,6 +341,7 @@ export function assistantRoutes(h: WsHelpers) {
         return ok({ mode });
       }
       if ((await pendingOf(t, ["ai.mask"])).length) invalid("This change is already awaiting approval.");
+      assertApprovers(c.actor, able, { kind: "ai.mask", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       await t.request({ kind: "ai.mask", title: "Mask personal data and send, instead of blocking the request", subject: "company", payload: {}, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: TTL });
       return ok({ pending: true });
     });
@@ -451,7 +459,9 @@ export function assistantRoutes(h: WsHelpers) {
   const create = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "creating an agent"));
     const name = txt(r.body.name, 80); if (!name) invalid("Agent name is required.");
+    const able = await decidersFor(d, c.actor, "assistant.agent.enable");
     return tx(d, c, async (t) => {
+      assertApprovers(c.actor, able, { kind: "assistant.agent.enable", forbid: [], needs: 1, none: NO_OTHER_ADMIN_OR_OWNER });
       const id = `AG-${await t.next("agent", 0)}`;
       const a: Agent = { id, name, trigger: AGENT_TRIGGERS.includes(String(r.body.trigger)) ? String(r.body.trigger) : AGENT_TRIGGERS[0], runsAs: AGENT_RUNS_AS.includes(String(r.body.runsAs)) ? String(r.body.runsAs) : AGENT_RUNS_AS[0], autonomy: LADDER[0], status: "Paused", createdBy: c.actor.name, createdById: c.actor.id, createdAt: t.now };
       await t.insert("agent", id, a); await t.audit("assistant.agent.created", `${name} (${id}; pending approval)`, "System");
@@ -459,16 +469,17 @@ export function assistantRoutes(h: WsHelpers) {
       return ok({ ...a, status: "Pending approval" });
     });
   });
-  const toggle = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+  const toggle = wsRoute(h, "assistant", async (d, r, c) => { const able = await decidersFor(d, c.actor, "assistant.agent.enable"); return tx(d, c, async (t) => {
     const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
     // GAP-068: pausing is the safe direction, so an Owner may (as Pause all); asking to enable stays with a Company Admin
     refuse(a.status === "Active" ? assistantDecideBlock(c.actor.role, "pausing an agent") : assistantUseBlock(c.actor.role, "asking to enable an agent"));
     if (a.status === "Active") { a.status = "Paused"; await t.update("agent", rec!.id, a, rec!.version); await t.audit("assistant.agent.paused", a.name, "System"); return ok({ agent: a, pending: false }); }
     if ((await pendingOf(t, ["assistant.agent.enable"])).some((x) => x.subject === a.id)) invalid("Enabling is already awaiting approval.");
-    await t.request({ kind: "assistant.agent.enable", title: `Enable agent ${a.name} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
+    assertApprovers(c.actor, able, { kind: "assistant.agent.enable", forbid: agentForbid(a, c.actor), needs: 1, none: NO_AGENT_DECIDER });
+    await t.request({ kind: "assistant.agent.enable", title: `Enable agent ${a.name} (${a.autonomy}, runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: agentForbid(a, c.actor), ttlMs: TTL });
     await t.audit("assistant.agent.enable_requested", a.name, "System", false, { record: { kind: "agent", id: a.id } });
     return ok({ agent: a, pending: true });
-  }));
+  }); });
   /** R33: stop every agent at once (the safe direction, so immediate), with a reason in the audit log. Pending requests to enable an agent are
    *  withdrawn, so an approval given later cannot restart one; each agent is resumed on its own through the usual enable request (a second admin). */
   const pauseAll = wsRoute(h, "assistant", async (d, r, c) => {
@@ -591,7 +602,7 @@ export function assistantRoutes(h: WsHelpers) {
   const raise = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "asking to raise an agent's autonomy"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-    const told = adminIds(await membersOf(d, c.actor)); // read before the unit of work (connGuard.ts)
+    const told = adminIds(await membersOf(d, c.actor)); const able = await decidersFor(d, c.actor, "assistant.agent.autonomy"); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepCerts(t, told);
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data; const to = LADDER[rungOf(a.autonomy) + 1];
@@ -600,7 +611,8 @@ export function assistantRoutes(h: WsHelpers) {
       if (pend.some((x) => x.kind === "assistant.agent.enable" && x.subject === a.id)) invalid("Enable the agent first.");
       if (pend.some((x) => x.kind === "assistant.agent.autonomy" && x.subject === a.id)) invalid("Raising is already awaiting approval.");
       const s = await aiSettings(t); refuse(await recordBlock(t, a, s.trackRecord));
-      const ap = await t.request({ kind: "assistant.agent.autonomy", title: `Raise agent ${a.name} to ${to} (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, from: a.autonomy, to, reason }, needs: approversFor(a), approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
+      assertApprovers(c.actor, able, { kind: "assistant.agent.autonomy", forbid: agentForbid(a, c.actor), needs: approvalsNeeded(a), none: NO_AGENT_DECIDER });
+      const ap = await t.request({ kind: "assistant.agent.autonomy", title: `Raise agent ${a.name} to ${to} (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, from: a.autonomy, to, reason }, needs: approvalsNeeded(a), approverRoles: ["admin", "owner"], forbid: agentForbid(a, c.actor), ttlMs: TTL });
       await t.audit("assistant.agent.autonomy_requested", `${a.name}: ${a.autonomy} → ${to} (${ap.id}; reason: ${reason})`, "System", false, { record: { kind: "agent", id: a.id } });
       return ok({ agent: a, approvalId: ap.id });
     });
@@ -618,19 +630,20 @@ export function assistantRoutes(h: WsHelpers) {
   const recertify = wsRoute(h, "assistant", async (d, r, c) => {
     refuse(assistantUseBlock(c.actor.role, "asking to recertify an agent"));
     const reason = txt(r.body.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
-    const told = adminIds(await membersOf(d, c.actor));
+    const told = adminIds(await membersOf(d, c.actor)); const able = await decidersFor(d, c.actor, "assistant.agent.recertify");
     return tx(d, c, async (t) => {
       await sweepCerts(t, told);
       const rec = await loadAgent(t, r.path[3]); const a = rec!.data;
       if (rungOf(a.autonomy) <= 0) invalid("Only an agent that acts on its own is certified.");
       if ((await pendingOf(t, ["assistant.agent.recertify"])).some((x) => x.subject === a.id)) invalid("Recertification is already awaiting approval.");
       const s = await aiSettings(t); refuse(await cleanBlock(t, a, s.trackRecord));
-      const ap = await t.request({ kind: "assistant.agent.recertify", title: `Recertify agent ${a.name} to keep acting (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, reason }, needs: approversFor(a), approverRoles: ["admin", "owner"], forbid: a.createdById && a.createdById !== c.actor.id ? [a.createdById] : [], ttlMs: TTL });
+      assertApprovers(c.actor, able, { kind: "assistant.agent.recertify", forbid: agentForbid(a, c.actor), needs: approvalsNeeded(a), none: NO_AGENT_DECIDER });
+      const ap = await t.request({ kind: "assistant.agent.recertify", title: `Recertify agent ${a.name} to keep acting (runs as ${a.runsAs})`, subject: a.id, payload: { id: a.id, reason }, needs: approvalsNeeded(a), approverRoles: ["admin", "owner"], forbid: agentForbid(a, c.actor), ttlMs: TTL });
       await t.audit("assistant.agent.recertify_requested", `${a.name} (${ap.id}; reason: ${reason})`, "System");
       return ok({ agent: a, approvalId: ap.id });
     });
   });
-  const mcp = wsRoute(h, "assistant", async (d, r, c) => tx(d, c, async (t) => {
+  const mcp = wsRoute(h, "assistant", async (d, r, c) => { const able = await decidersFor(d, c.actor, "assistant.mcp.grant"); return tx(d, c, async (t) => {
     refuse(assistantUseBlock(c.actor.role, "changing an MCP grant"));
     const s = MCP_SERVERS.find((x) => x.id === str(r.path[3], 30)) ?? missing("Server"); const rec = await t.get<{ status: string }>("mcp-grant", s!.id);
     if (rec?.data.status === "Granted") {
@@ -638,10 +651,11 @@ export function assistantRoutes(h: WsHelpers) {
       return ok({ grant: { ...s, status: "Revoked" }, pending: false });
     }
     if ((await pendingOf(t, ["assistant.mcp.grant"])).some((x) => x.subject === s!.id)) invalid("This grant is already awaiting approval.");
+    assertApprovers(c.actor, able, { kind: "assistant.mcp.grant", forbid: [], needs: 1, none: NO_OTHER_ADMIN_OR_OWNER });
     await t.request({ kind: "assistant.mcp.grant", title: `Grant MCP access: ${s!.server} (${s!.tools}; ${s!.access})`, subject: s!.id, payload: { server: s!.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: [], ttlMs: TTL });
     await t.audit("assistant.mcp.grant_requested", `${s!.server} (${s!.tools})`, "System");
     return ok({ grant: { ...s, status: "Revoked" }, pending: true });
-  }));
+  }); });
   return {
     "GET ws/data/assistant": data, "POST ws/assistant/ai": setAi, "POST ws/assistant/pii-mode": setMode, "POST ws/assistant/track-record": setTrack,
     "POST ws/assistant/ask": ask, "POST ws/assistant/prefill": prefill, "POST ws/assistant/drafts/:id/reviewed": reviewed,

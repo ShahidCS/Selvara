@@ -31,6 +31,8 @@ import roles from "@/data/roles.json";
 import { appStore, bumpData, createStore } from "@/lib/store";
 import { API_BASE, API_MODE, ApiError, apiFetch, netFetch, viaApi } from "@/services/http";
 import { demoDecision } from "./identity";
+import { assertDeciders } from "./deciders";
+import { POLICY_WINDOW_NO_SECOND } from "@/lib/rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface ExportAccess { datasets: Record<string, { allowed: boolean; sensitive: boolean }>; stepUp: { totp: boolean; passkey: boolean } }
@@ -241,6 +243,7 @@ export function liftFlagBlock(scope: "person" | "company", userId: string | null
     if (scope === "person" && isSamePerson(userId, a.name)) throw new SodError("You cannot ask to lift a block on your own exports: another company admin asks, and a third approves.");
     if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
     if (scope === "company" ? !demoBlocks.company : !userId || !demoBlocks.people[userId]) throw new SodError("There is no such block.");
+    assertDeciders(["admin"], [scope === "person" ? userId : null].filter(Boolean), POLICY_WINDOW_NO_SECOND);
     if (pendingUnblock(scope === "company" ? "company" : `person:${userId}`)) throw new SodError("A request to lift this block is already waiting.");
     const pending = `EXU-${String(demoRequests.length + 1).padStart(3, "0")}`;
     demoRequests.push({ id: pending, kind: "unblock", module: "team", added: [], scope, ...(scope === "person" ? { person: userId! } : {}), requestedBy: a.name, at: Date.now(), reason: reason.trim(), status: "Pending" });
@@ -283,6 +286,7 @@ export function setExportRoles(module: string, roles: string[], reason = ""): Pr
     if (!EXPORT_MODULE_IDS.includes(module)) throw new SodError("Unknown module.");
     const want = exportRolesInput(roles, module)!; const from = exportRolesOf(demoSettings, module); const { added, removed } = exportChange(from, want);
     if (!added.length && !removed.length) throw new SodError("Nothing changed.");
+    if (added.length) assertDeciders(["admin"], [], POLICY_WINDOW_NO_SECOND); // before anything is written
     let now = from; let held: string[] = [];
     if (removed.length) {
       const heldNow = () => SCHED_PACKS.filter((p) => p.by && p.byRole && demoScheduleHold(p.name, { name: p.by, role: p.byRole })).map((p) => p.name); const before = heldNow();
@@ -340,6 +344,7 @@ export function setStepUpList(datasets: string[], reason = ""): Promise<{ stepUp
     if (!added.length && !removed.length) throw new SodError("Nothing changed.");
     if (removed.length) {
       if (reason.trim().length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
+      assertDeciders(["admin"], [], POLICY_WINDOW_NO_SECOND);
       if (demoRequests.some((x) => x.kind === "relax" && x.status === "Pending")) throw new SodError("A request to take exports off the step-up list is already waiting.");
     }
     let now = from;

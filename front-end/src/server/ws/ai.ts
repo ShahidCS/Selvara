@@ -19,10 +19,11 @@
 import { aiAssessmentDecideBlock, aiConfirmBlock, aiReviewBlock, serverPerson } from "@/lib/workItems";
 import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewAgain, aiReviewEvidenceBlock, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { aiDescribeStale } from "@/lib/actionable";
+import { NO_AI_DECIDER } from "@/lib/requestPath";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import { createRiskIn, workOwner, workOwnerIn } from "./risk";
 import { STALE_COPY, WsConflict, type Actor, type Rec, type WsTx } from "./store";
@@ -191,9 +192,10 @@ export function aiRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const load = async (t: WsTx, id: unknown) => (await t.get<AiSystem>("ai-system", str(id, 20))) ?? missing("AI system");
   /** A change to one system by someone who may manage it; archived systems are read-only. */
-  /** `members`: the change picks a member, so the company's members are read before the unit of work and passed in (connGuard.ts). */
-  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor, members: Member[]) => Promise<unknown>, opts: { archived?: boolean; members?: boolean } = {}) => wsRoute(h, "ai", async (d, r, c) => {
-    const members = opts.members ? await membersOf(d, c.actor) : [];
+  /** `members`: the change picks a member, so the company's members are read before the unit of work and passed in (connGuard.ts); with `asks`,
+   *  the kind of the request it makes, those who could decide that request. */
+  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor, members: Member[]) => Promise<unknown>, opts: { archived?: boolean; members?: boolean; asks?: string } = {}) => wsRoute(h, "ai", async (d, r, c) => {
+    const members = opts.asks ? await approversFor(d, c.actor, "ai", { kind: opts.asks, approverRoles: ["admin", "owner"] }) : opts.members ? await membersOf(d, c.actor) : [];
     return tx(d, c, async (t) => {
       const rec = await load(t, r.path[3]); refuse(manageBlock(c.actor, rec.data));
       if (!opts.archived && rec.data.status === "Archived") invalid("This AI system is archived and read-only.");
@@ -271,23 +273,25 @@ export function aiRoutes(h: WsHelpers) {
     a.status = "In review"; delete a.formerOwnerIds; await save(t, rec); await t.audit("ai.review.started", `${a.id} ${a.name}: ${reason}`, CAT);
     return { name: a.name, completed: false };
   });
-  const archive = edit(async (_d, t, rec, _b, _p, me) => {
+  const archive = edit(async (_d, t, rec, _b, _p, me, able) => {
     const a = rec.data;
     if ((await pendingOf(t, ["ai.archive"])).some((x) => x.subject === a.id)) invalid("Archiving is already awaiting approval.");
-    await t.request({ kind: "ai.archive", title: `Archive AI system ${a.name.slice(0, 80)} (${a.id})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: forbidOf(a).filter((x) => x !== me.id), ttlMs: TTL });
+    const forbid = forbidOf(a).filter((x) => x !== me.id); assertApprovers(me, able, { kind: "ai.archive", forbid, needs: 1, none: NO_AI_DECIDER });
+    await t.request({ kind: "ai.archive", title: `Archive AI system ${a.name.slice(0, 80)} (${a.id})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: TTL });
     await t.audit("ai.archive.requested", `${a.id} ${a.name}`, CAT);
     return { name: a.name, pending: true };
-  });
-  const guardrail = edit(async (_d, t, rec, b, _p, me) => {
+  }, { asks: "ai.archive" });
+  const guardrail = edit(async (_d, t, rec, b, _p, me, able) => {
     const a = rec.data; const g = String(b.guardrail);
     if (!GUARDRAILS.includes(g)) invalid("Choose a guardrail tier from the list.");
     if (g === a.guardrail) invalid("That is already the guardrail tier.");
     refuse(guardrailBlock(a.euClass, g));
     if ((await pendingOf(t, ["ai.guardrail"])).some((x) => x.subject === a.id)) invalid("A guardrail change is already awaiting approval.");
-    await t.request({ kind: "ai.guardrail", title: `Change guardrail of ${a.name.slice(0, 80)}: ${a.guardrail} → ${g}`, subject: a.id, payload: { id: a.id, from: a.guardrail, to: g }, needs: 1, approverRoles: ["admin", "owner"], forbid: forbidOf(a).filter((x) => x !== me.id), ttlMs: TTL });
+    const forbid = forbidOf(a).filter((x) => x !== me.id); assertApprovers(me, able, { kind: "ai.guardrail", forbid, needs: 1, none: NO_AI_DECIDER });
+    await t.request({ kind: "ai.guardrail", title: `Change guardrail of ${a.name.slice(0, 80)}: ${a.guardrail} → ${g}`, subject: a.id, payload: { id: a.id, from: a.guardrail, to: g }, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: TTL });
     await t.audit("ai.guardrail.change_requested", `${a.id} ${a.name}: ${a.guardrail} → ${g}`, CAT);
     return { guardrail: g, pending: true };
-  });
+  }, { asks: "ai.guardrail" });
   const euDraft = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const r = classify({ prohibited: b.prohibited === true, high: b.high === true, transparency: b.transparency === true, area: str(b.area, 80), role: str(b.role, 20) });
     a.euDraft = r; // the class in force (and its confirmer) stay until confirmed; a re-draft keeps the owners of the draft it replaces

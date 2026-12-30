@@ -19,7 +19,7 @@ import { webhookApprovalBlock, webhookUrlBlock } from "@/lib/webhookUrl";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
@@ -27,6 +27,7 @@ import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhoo
 import { companyClosing, NOT_AVAILABLE } from "../closing";
 import { logFailure } from "../errors";
 import { CREATOR_LEFT } from "@/lib/apiKeys";
+import { NO_OTHER_ADMIN } from "@/lib/requestPath";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
 export const KEY_DAYS = [30, 90, 365];
@@ -174,7 +175,9 @@ export function apiRoutes(h: WsHelpers) {
   const createKey = route(async (d, r, c) => {
     const label = txt(r.body.label, 80); if (!label) invalid("Label is required.");
     const scope = KEY_SCOPES.includes(String(r.body.scope)) ? String(r.body.scope) : "Read"; const days = KEY_DAYS.includes(Number(r.body.days)) ? Number(r.body.days) : 90;
+    const able = scope === "Read" ? [] : await approversFor(d, c.actor, "api", { kind: "api.key", approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
+      if (scope !== "Read") assertApprovers(c.actor, able, { kind: "api.key", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const id = `K${await t.next("api-key", 0)}`;
       const base: ApiKey = { id, label, scope, days, status: "Requested", prefix: "", createdAt: t.now, createdBy: c.actor.name, createdById: c.actor.id, uses: 0 };
       if (scope === "Read") {
@@ -215,7 +218,9 @@ export function apiRoutes(h: WsHelpers) {
     const url = str(r.body.url, 2048).trim(); const bad = webhookUrlBlock(url); if (bad) invalid(bad);
     const events = (Array.isArray(r.body.events) ? r.body.events : []).map(String).filter((e) => WEBHOOK_EVENTS.includes(e));
     if (!events.length) invalid("Choose at least one event.");
+    const able = await approversFor(d, c.actor, "api", { kind: "api.webhook", approverRoles: ["admin"] });
     return tx(d, c, async (t) => {
+      assertApprovers(c.actor, able, { kind: "api.webhook", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const open = await pendingOf(t, ["api.webhook"]);
       if ((await t.list<Webhook>("webhook")).filter((x) => x.data.approved || open.some((p) => p.subject === x.id)).length >= 20) invalid("A company can have at most 20 webhooks.");
       const id = `WH-${await t.next("webhook", 0)}`;

@@ -18,7 +18,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { isPrivilegedRole, NEED_SECOND_ADMIN, ROLE_LABEL, roleName, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
-import { TEAM_SCIM } from "@/lib/requestPath";
+import { TEAM_SCIM, NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { DUTY_LABEL, dutyChangeBlock, isDuty } from "@/lib/duties";
 import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
@@ -33,7 +33,7 @@ import { ownerNow } from "./adminsLeft";
 import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
-import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
+import { approvalsView, approversFor, assertApprovers, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
@@ -125,6 +125,7 @@ export function scimAdminRoutes(h: WsHelpers) {
     const label = txt(r.body.label, 100); const days = Number(r.body.days);
     const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 50).trim()).filter(Boolean);
     const bad = tokenRequestBlock(label, days, ips); if (bad) invalid(bad);
+    assertApprovers(c.actor, await approversFor(d, c.actor, "team", { kind: SCIM_KIND, approverRoles: ["admin"] }), { kind: SCIM_KIND, forbid: [], needs: 1, none: NO_OTHER_ADMIN });
     return tx(d, c.actor, async (t) => {
       await sweepTokens(t);
       const open = (await pendingOf(t, [SCIM_KIND])).length;

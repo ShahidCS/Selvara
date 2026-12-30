@@ -108,6 +108,8 @@ export const ASSISTED_NOTE = "Your company has no second admin who could approve
 export const NEED_SECOND_ADMIN = "No other company admin can approve this. Invite a second admin first (Team & Rules › Invitations). While you have none, Selvara platform staff approve the invitation.";
 /** The same for a company setting (governance, retention, legal hold, trusted network): platform staff never decide it (section 24). */
 export const NEED_SECOND_ADMIN_SETTING = `${NEED_SECOND_ADMIN} Settings are never decided by Selvara staff, except single sign-on required.`;
+/** A legal hold that nobody could release: whoever placed it does not decide its release. */
+export const HOLD_NOBODY = "No company admin other than you and the one who placed the hold can approve this. Resume or invite one in Team & Rules first.";
 /** Why the actor cannot appoint (or clear, with `target` null) the deputy, or null. Only the Company Owner; the deputy is another active admin. */
 export function deputyBlock(c: { actorIsOwner: boolean; target: { activeAdmin: boolean; isOwner: boolean; isDeputy: boolean } | null; hasDeputy: boolean }): string | null {
   if (!c.actorIsOwner) return "Only the Company Owner appoints or removes the deputy.";

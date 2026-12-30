@@ -25,7 +25,7 @@ import { approvalSeatRefusal, seatRefusal } from "./seats";
 import { seatCounts } from "@/lib/seats";
 import { accessSuspended, SUSPENDED_INVITE_MSG } from "@/lib/suspension";
 import { TEAM_REQUESTS } from "@/lib/requestPath";
-import { approvalBlock, ASSIST_NOW_YOURS, assistNowYours, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, roleName, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, NEED_SECOND_ADMIN_SETTING } from "@/lib/rules";
+import { approvalBlock, ASSIST_NOW_YOURS, assistNowYours, normaliseName, INVITE_TTL_H, grantNeedsSecondAdmin, isAssignableRole, nameBlock, reasonBlock, roleName, ROLE_LABEL, ROLE_REQUEST_TTL_H, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock, deputyBlock, transferBlock, OWNER_KEEPS_ADMIN, PLATFORM_APPROVER, isAssisted, isAssistedSetting, DESIGNATION_LABEL, HOLD_NOBODY, NEED_SECOND_ADMIN_SETTING } from "@/lib/rules";
 import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { domainAllowed, parseJoinDomains } from "@/lib/emailDomains";
@@ -1109,7 +1109,7 @@ const retentionHold = admin(async (d, r, { p: me, a, company }) => {
   }
   if (!row.hold) return err(409, "There is no legal hold.");
   if (await d.dir.pendingApproval(company.id, me.id, "team-hold", id, d.now())) return err(409, "Releasing this hold is already awaiting approval.");
-  if (!(await secondAdmin(d, company.id, me.id, [row.hold.byId]))) return err(409, "No company admin other than you and the one who placed the hold can approve this.");
+  if (!(await secondAdmin(d, company.id, me.id, [row.hold.byId]))) return err(409, HOLD_NOBODY);
   const title = `Release the legal hold on ${row.label.toLowerCase()}`;
   const ap = await d.dir.requestApproval(company.id, me.id, { kind: "team-hold", title, subject: id, payload: { id, reason: why }, needs: 1, approverRoles: ["admin"], forbid: [row.hold.byId], ttlMs: 72 * HOUR },
     d.now(), entry(d, r, actorOf(me, a), "approval.team-hold.requested", `${title}; reason: ${why}`));
@@ -1487,7 +1487,7 @@ const dutyChange = admin(async (d, r, c) => {
   const needsSecond = on && dutyNeedsSecondAdmin(duty as never);
   if (needsSecond) {
     const short = reasonBlock(reason); if (short) return err(400, short);
-    if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none. Duties are never decided by Selvara staff.`);
+    if (!(await secondAdmin(d, company.id, me.id, [id]))) return err(409, `Adding ${label} needs a second Company Admin to approve it, and your company has none who may. Resume or invite one in Team & Rules first. Duties are never decided by Selvara staff.`);
   }
   const confirm = await confirmGate(d, r, c, dutyPurpose(id, duty, on), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
