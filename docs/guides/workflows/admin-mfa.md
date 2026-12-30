@@ -161,7 +161,7 @@ On approval: the person's authenticators (Supabase), passkeys and recovery codes
 
 **Can company admins reset MFA?**
 
-Not in this module. Members of one company are reset by it in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session.
+Not in this module. Members of one company are reset by it in the People module (company admin requests, three checks, a named admin or owner approves, two approvers for a privileged member; for an ordinary member whom nobody else there could approve for, an elevated super admin decides under Customers, Assisted requests). Company roles cannot open the Admin Console: every admin/mfa route refuses a company session.
 
 ## In the demonstration build
 
