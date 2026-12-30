@@ -6,6 +6,7 @@
    a session belongs to one company and the person's role comes from their membership there (or from platform staff), checked again on every
    request; join requests, lockout settings and the member list are per company. Handlers take a plain request and return a plain response,
    so they are tested without a network. */
+import { PLATFORM_STAFF } from "@/lib/assistedReset";
 import { scalarText } from "@/server/text";
 import { NOT_YOU, sendMail } from "./mail";
 import { supportContact } from "./supportContact";
@@ -1258,9 +1259,9 @@ const approvalList = admin(async (d, _r, { p: me, a, company }) => {
   return ok((await d.dir.approvals(company.id, me.id)).filter((x) => x.kind.startsWith("team-")).map((x) => {
     const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
     const block = status === "Pending" ? nowYours(x, admins, me.id) ?? approvalBlock({ key: me.id, base: a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
-    const rejectedBy = status !== "Rejected" ? undefined : x.rejectedBy || (isAssisted(x.approverRoles) ? "Selvara platform staff" : undefined);
+    const rejectedBy = status !== "Rejected" ? undefined : x.rejectedBy || (isAssisted(x.approverRoles) ? PLATFORM_STAFF : undefined);
     return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, ...(rejectedBy ? { rejectedBy } : {}), asked: requestReason(x.payload), assisted: isAssisted(x.approverRoles),
-      votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
+      votes: x.votes.map((v) => ({ by: isAssisted(x.approverRoles) ? PLATFORM_STAFF : v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === me.id, block };
   }));
 });
 const approvalDecide = admin(async (d, r, c) => {

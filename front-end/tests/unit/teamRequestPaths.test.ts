@@ -73,4 +73,9 @@ describe("a request sent to Selvara that the company can now decide", () => {
     const again = body<{ id: string; assisted: boolean }>(await post(casey, "team/owner-transfer", { userId: alex.id, ...REASON })); expect(again.assisted).toBe(false);
     expect((await post(sam, `team/approvals/${again.id}/approve`, REASON)).status).toBe(200);
   });
+  it("names no person at Selvara once it is approved", async () => {
+    const zed = await x.staff("zed@platform.example", "Zed Moss", "super"); const { id } = body<{ id: string }>(await post(casey, "team/owner-transfer", { userId: alex.id, ...REASON }));
+    expect((await post(zed, `admin/assisted-requests/${id}/approve`, REASON)).status).toBe(200); const list = await x.call("GET", "team/approvals", {}, casey.cookie);
+    expect(body<{ id: string; votes: { by: string }[] }[]>(list).find((r) => r.id === id)!.votes.map((v) => v.by)).toEqual(["Selvara platform staff"]); expect(JSON.stringify(list.body)).not.toContain("Zed");
+  });
 });
