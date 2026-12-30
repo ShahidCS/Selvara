@@ -139,3 +139,10 @@ Open questions (WS6):
 | A stored "Active" reads as Approved; new writes say Approved | server `GET ws/data/policies`, the v1 API (`apikeys.ts`) and My Work's data (`policyBaseStatus`); demonstration `polInit`; `data/seed.json` | Done | No SQL migration: a record written before keeps "Active" until its next change and is read as Approved |
 
 Open questions (A and F): (1) The Overview has no Policies card yet (SPEC_BOARDS gap 1.G6), so there was nothing to rename there. (2) A request to lengthen the window lasts 72 hours, like the other Team & Rules requests. (3) In the demonstration the window lives in the browser tab, like the other demonstration settings, and "another company admin" is looked up in the synthetic people list.
+
+**Emergency changes and the next version (owner decisions of 2026-12-30; draft for compliance review)**
+
+| Rule | Where | State | Notes |
+|---|---|---|---|
+| An emergency change nobody could decide now is accepted, and the admin is told | `lib/policyEmergency.ts` `emergencyNobodyText` (shared); server `policies.ts` `emergencyFacts` and the emergency action; demonstration `lib/policyApprovals.ts` `emergencyNotesOf` | Done | In the dialog before publishing, in the confirmation, and on the policy's card while it waits. The audit entry says it too |
+| Who published or wrote an undecided emergency change does not approve the next version, unless nobody else could | `nextApprovalOf` (shared); server `nextRule`, `nextBlock`; demonstration `nextReason`, `nextSole` | Done | Checked when the approver is named, renamed or changed, and at the approval. The submit dialog names who is not offered and why; the approval window says when somebody may only because nobody else could |

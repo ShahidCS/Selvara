@@ -30,7 +30,7 @@ import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type 
 import { packCheck, packDone } from "./packs";
 import { ownAccessRequests } from "@/lib/accessRequests";
 import { decidesVendorRequest, ownVendorRequests, VENDOR_REQUESTS_PATH, vendorRequestNotice, vendorRequestTask } from "@/lib/vendorRequests";
-import { governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
+import { asMember, governanceIn, invalid, membersOf, modAllowed, nameTakenIn, ok, opensRequest, readsModule, refuse, txt, wsRoute, type WsHelpers, baseOf } from "./common";
 import { pendingClosureOf, type Issue, type ProgressNote } from "./issues";
 import { acceptanceDecision, isAcceptanceKind, type Risk } from "./risk";
 import type { AccessRequest } from "./access";
@@ -43,7 +43,7 @@ import { requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
 import { actsAs } from "./delegation";
 import { fourEyesKinds, fourEyesMod, pendingOf } from "./foureyes";
 import { requestView } from "./requestFacts";
-import { acknowledgesPolicies, policyWorkOf } from "./policies";
+import { acknowledgesPolicies, policyDeciders, policyWorkOf } from "./policies";
 import { EXPORT_FLAG_KIND, type ExportFlag } from "@/lib/exportFlags";
 import { FLAGS_PAGE } from "./exportFlags";
 
@@ -59,8 +59,8 @@ const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map(
  *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. `active`: the
  *  ids of the active members, read then too, for a company admin (empty for anyone else). `gov`: the company's governance settings, read then
  *  too, which a risk acceptance is decided by. `managers`: the active members who manage audits, who record an audit's item as received.
- *  `joins`: the people who asked to join, read then too, for a company admin. */
-export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>, managers: ReadonlySet<string>, joins: readonly { id: string; name: string; requestedAt: number }[] = []): Promise<Actionable> {
+ *  `policyIds`: who approves policies (policies.ts policyDeciders). `joins`: the people who asked to join, read then too, for a company admin. */
+export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>, managers: ReadonlySet<string>, policyIds: readonly string[], joins: readonly { id: string; name: string; requestedAt: number }[] = []): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
   // GAP-028/GAP-045: what the person owns in a module their role cannot open, for the owner path from My Work (only what it needs)
@@ -163,7 +163,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   // policy versions to approve or publish (by delegation too), and the policies to acknowledge (a separate count). Owner decision 2026-12-06
   // (item 7): a version's approval is its request in the approvals queue, listed as that request (due the day it expires); one in review
   // without a request (from before) is listed from the version, as before
-  const pol = await policyWorkOf(t, me);
+  const pol = await policyWorkOf(t, me, policyIds);
   for (const x of pol.decide) tasks.push({ id: x.requestId ? `approval:${x.requestId}` : `policy-${x.kind}:${x.id}`, kind: x.kind === "approve" ? "policy-approve" : "policy-publish", title: `${x.kind === "approve" ? "Approve" : "Publish"} ${x.name} v${x.ver}`,
     detail: x.kind === "approve" ? `You are the named approver${x.onBehalfOf ? ` (on behalf of ${x.onBehalfOf}, by delegation)` : ""}.${x.expiresAt ? " Open it, read it and decide before the request expires." : ""}` : "Approved and ready to publish.",
     path: `/ws/policies/${x.id}`, due: x.expiresAt ? dayOfMs(x.expiresAt - 1, me.tz) : null, decision: true, sev: "Medium" });
@@ -254,10 +254,10 @@ export function insightRoutes(h: WsHelpers) {
    *  replaces GET ws/data/work and the tasks of GET ws/data/me, which disagreed). */
   const actionableData = wsRoute(h, "work", async (d, _r, c) => {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
-    const members = await membersOf(d, c.actor); const active = new Set(c.actor.role === "admin" ? members.map((m) => m.id) : []); const managers = new Set(members.filter((m) => !manageAuditBlock(m.role)).map((m) => m.id));
+    const rows = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const members = rows.map(asMember); const active = new Set(c.actor.role === "admin" ? members.map((m) => m.id) : []); const managers = new Set(members.filter((m) => !manageAuditBlock(m.role)).map((m) => m.id));
     const gov = await governanceIn(d, c.actor); // risk acceptances are decided by it, and it sets how often a risk is reviewed
     const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).slice(0, MEMBER_LIST_MAX).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
-    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, joins)));
+    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, policyDeciders(rows, c.actor), joins)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));

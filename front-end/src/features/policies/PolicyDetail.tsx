@@ -19,7 +19,7 @@ import * as svc from "@/features/policies/services/policies";
 import { openEmergencyReview } from "./emergencyReview";
 import { ChangeApproverForm, ReassignForm, SubmitForm, VER_ICON, VER_TONE, Why, openMapControl, reasonModal } from "./PolicyLayers";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
-import { reviewRequestOf } from "@/lib/policyApprovals";
+import { emergencyNotesOf, nextReason, reviewRequestOf } from "@/lib/policyApprovals";
 import { inForceUntil, startedText, waitsForOwner } from "@/lib/policyEmergency";
 import { stampsOf } from "@/services/activity";
 import { sentence } from "@/lib/format";
@@ -100,6 +100,9 @@ export function PolicyDetail({ id }: { id: string }) {
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
   const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p), rejWhy = svc.whyCannotReject(p);
+  const notes = emergencyNotesOf(p); // an emergency change nobody could decide now: said before it is published and while it waits
+  const nextWhy = work?.status === "In review" ? nextReason(p, work.approver) : null; // the named approver published or wrote an undecided emergency change
+  const shownWhy = editWhy || (work?.status === "In review" ? apprWhy || svc.whyNoApproval(p) : work?.status === "Approved" ? pubWhy : submitWhy);
   const repeatWhy = svc.whyNoRepeat(p); // one emergency change waits for its decision, or a rejected or lapsed one for a normal approval
   /* WS6: every decision is taken in the policy viewer, on the version the server served (its content hash); the service refuses it otherwise */
   const decide = async (r: PolicyReading, d: Decision): Promise<string> => {
@@ -142,6 +145,7 @@ export function PolicyDetail({ id }: { id: string }) {
                 {btn("Approve retrospectively", "check", why, () => retro(x, "approve"), "btn-primary")}
                 {btn("Reject", "x", why, () => retro(x, "reject"))}
               </div>
+              <Why t={notes.waiting[x.id] ?? null} />
               <Why t={why} />
             </div></div>
           );
@@ -178,10 +182,11 @@ export function PolicyDetail({ id }: { id: string }) {
                       { label: "Approve", icon: "check", why: apprWhy || svc.whyNoApproval(p), cls: "btn-primary", run: () => review("approve") },
                       { label: "Publish", icon: "ext", why: pubWhy, run: () => review(), cls: "btn-primary" },
                       { label: !work && live ? "New draft version" : "Edit", icon: "edit", why: editWhy, ix: true, run: () => go(`/ws/policies/${encodeURIComponent(id)}/edit`) },
-                      { label: "Request changes", icon: "back", why: apprWhy, ix: true, run: () => review("changes") },
+                      { label: "Request changes", icon: "back", why: rejWhy ? apprWhy : null, ix: true, run: () => review("changes") },
                       ...(work?.status === "In review" ? [{ label: "Reject", icon: "x", why: rejWhy, run: () => review("reject") }] : []),
                       ...(work?.status === "In review" ? [{ label: "Withdraw", icon: "back", why: svc.isPolicyOwner(p) ? null : "Only the policy owner can withdraw.", run: () => reasonModal(L, "Withdraw from review", { label: "Reason", min: 10, confirm: "Withdraw", run: async (r) => { await svc.returnToDraft(id, r); return "Withdrawn to draft"; } }) }] : []),
-                      { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}`; } }) },
+                      { label: "Emergency publish", icon: "alert", why: emWhy, cls: "btn-danger", run: () => reasonModal(L, "Emergency change", { label: "Emergency justification", min: 20, confirm: "Publish now (creates exception)", danger: true, intro: notes.publish ? <span role="note"><Icon name="alert" /> {notes.publish}</span> : undefined,
+                        run: async (r) => { const x = await svc.emergencyPublish(id, r); return `Published. Retrospective approval due by ${x.dueBy}${x.warning ? ". Nobody in your company can decide it now: this page says what to do" : ""}`; } }) },
                       ...(work?.status === "Approved" ? [{ label: "Change approver", icon: "user", why: svc.whyCannotChangeApprover(p), ix: true, run: () => L.openModal("Change approver", <ChangeApproverForm id={id} L={L} />) }] : []),
                       { label: "Reassign owner", icon: "user", why: svc.whyCannotReassign(p), ix: true, run: () => L.openModal("Reassign owner", <ReassignForm id={id} L={L} />) },
                     ];
@@ -198,7 +203,8 @@ export function PolicyDetail({ id }: { id: string }) {
                       </>
                     );
                   })()}
-                  <Why t={editWhy || (work?.status === "In review" ? apprWhy || svc.whyNoApproval(p) : work?.status === "Approved" ? pubWhy : submitWhy)} />
+                  <Why t={shownWhy} />
+                  {nextWhy && nextWhy !== shownWhy ? <Why t={`${work?.approver}, the named approver, cannot approve v${work?.ver}. ${nextWhy}`} /> : null}
                   {me.base === "admin" && (work?.status === "Draft" || work?.status === "In review") ? <Why t={repeatWhy} /> : null}
                 </>
               ) : <p className="field help" role="note">Read-only for your role. Members read and acknowledge policies; auditors have read access.</p>}

@@ -12,10 +12,13 @@ import { decisionWhy } from "./decisionWhy";
 import { actsAs, onBehalfOf } from "./delegation";
 import { baseRole, getActor, personKey } from "./sod";
 import { approvalBlock } from "./rules";
-import { modAllowed } from "./rbac";
-import { iAm, roleReason, samePerson, selfReason } from "./grcSod";
-import { POLICY_APPROVE_KIND, policyPublisherBlock, policyReviewExpired, requestWindowH } from "./rulesWs";
-import type { EmergencyPublisher } from "./policyEmergency";
+import { API_ON, modAllowed } from "./rbac";
+import { addBusinessDays, eligiblePeople, iAm, isoDay, roleReason, samePerson, selfReason } from "./grcSod";
+import { POLICY_APPROVE_KIND, POLICY_EMERGENCY_DAYS, policyEmergencyBlock, policyPublisherBlock, policyReviewExpired, requestWindowH } from "./rulesWs";
+import { demoSuspended } from "./teamRoles";
+import {
+  emergencyName, emergencyNobodyText, emergencyWaitingBlock, nextApprovalOf, nextApprovalText, versionsOf, type EmergencyException, type EmergencyNotes, type EmergencyPublisher, type EmergencyVersion, type NextApproval,
+} from "./policyEmergency";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** A working version as far as its review goes. */
@@ -30,6 +33,33 @@ export const isPublisher = (w: ReviewVersion, name: string | undefined) => !!nam
  *  the version's text as an emergency change, on the normal approval of that text. */
 export const ownerReason = (p: any, w: ReviewVersion, what: string): string | null => (iAm(p.owner) || (w.approver && samePerson(w.approver, p.owner))
   ? `Segregation of duties: the policy owner cannot ${what} their own policy. Return it to draft and name a different approver.` : policyPublisherBlock(isPublisher(w, getActor().name) || isPublisher(w, w.approver)));
+/* ---------- owner decision 2026-12-30: an undecided emergency change (lib/policyEmergency.ts, as server/ws/policies.ts) ----------
+   Production: the server sends both answers with the policy (GET ws/data/policies) and the screens show them. */
+type Published = EmergencyVersion & ReviewVersion; type Undecided = EmergencyException & { by: string };
+const involvedIn = (x: Undecided, vs: Published[]) => [x.by, ...vs.flatMap(excludedFrom)];
+/** The active admins and owners (the demonstration's deciders of a policy request). */
+const deciders = () => eligiblePeople("admin", "owner").map((x) => x.name).filter((n) => !demoSuspended(n));
+/** The rule of the policy's next version while an emergency change of it is undecided (null: none is). */
+export function nextApprovalFor(p: any): NextApproval | null {
+  if (API_ON) return p?.nextApproval ?? null;
+  const w = workOf(p); return nextApprovalOf((p?.versions || []) as Published[], (p?.exceptions || []) as Undecided[], involvedIn, deciders(), [p.owner, ...(w ? excludedFrom(w) : [])], samePerson);
+}
+const isIn = (r: NextApproval, name: string | undefined) => !!name && r.people.some((x) => samePerson(x, name));
+/** Why these people (the named approver, and whoever acts for them) cannot approve the working version (null: they may). */
+export function nextReason(p: any, ...names: (string | undefined)[]): string | null { const r = nextApprovalFor(p); return r && !r.sole && names.some((n) => isIn(r, n)) ? nextApprovalText(r.change) : null; }
+/** Which of them may only because nobody else in the company could (null: neither needs it). */
+export function nextSole(p: any, ...names: (string | undefined)[]): { name: string; change: string } | null {
+  const r = nextApprovalFor(p); const name = r?.sole ? names.find((n) => isIn(r, n)) : undefined; return name ? { name, change: r!.change } : null;
+}
+/** The emergency changes nobody could decide now: before the signed-in admin publishes one, and while one waits. */
+export function emergencyNotesOf(p: any): EmergencyNotes {
+  if (API_ON) return p?.emergencyNotes ?? { publish: null, waiting: {} };
+  const vs = (p?.versions || []) as Published[], xs = (p?.exceptions || []) as Undecided[]; const w = workOf(p); const me = getActor(); const waiting: Record<string, string> = {};
+  const nobody = (out: string[]) => !deciders().some((n) => !out.some((y) => samePerson(y, n)));
+  for (const x of xs) if (x.id && x.status === "Pending" && nobody(involvedIn(x, versionsOf(vs, x, xs)))) waiting[x.id] = emergencyNobodyText({ dueBy: x.dueBy ?? "", regulated: false, change: emergencyName(x) });
+  const publish = w && !policyEmergencyBlock(me.base, w.status, emergencyWaitingBlock(xs)) && nobody([me.name, ...excludedFrom(w)]) ? emergencyNobodyText({ dueBy: isoDay(addBusinessDays(new Date(), POLICY_EMERGENCY_DAYS)), regulated: false }) : null;
+  return { publish, waiting };
+}
 /** The approval request of a version in review (undefined: it has none). */
 export const reviewRequestOf = (w: ReviewVersion | undefined): Approval | undefined => (w?.status === "In review" && w.requestId ? getApproval(w.requestId) : undefined);
 const expired = (a: Approval, now: number) => a.status === "Expired" || (a.status === "Pending" && a.expiresAt <= now);
@@ -56,6 +86,7 @@ export function approveReason(p: any): string | null {
     || (w.approver ? null : "No approver has been named yet.")
     || selfReason("the author or a last editor cannot approve their own policy", ...editorsOf(w))
     || ownerReason(p, w, "approve")
+    || nextReason(p, w.approver, getActor().name)
     || (actsAs(w.approver!, reviewRequestOf(w)) ? null : `Only the named approver (${w.approver}) can do this.`)
     || queueReason(w);
 }

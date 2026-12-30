@@ -62,6 +62,8 @@ export interface PolicyReading {
   /** the person's own remarks and concerns on this policy (every version), newest first */ feedback: PolicyFeedback[];
   /** review: the person's private draft remarks (Save and decide later); `stale` when the text changed since */ draft?: { remarks: string; at: string; stale: boolean } | null;
   /** review: whether the person decides as the named approver, and for whom by delegation */ actsAsApprover?: boolean; onBehalfOf?: string | null;
+  /** review, while an emergency change of the policy is undecided (lib/policyEmergency.ts): why the named approver or the person cannot approve this
+   *  version, though they may still send it back; or that they may, because nobody else could */ approveWhy?: string; nextNote?: string;
   /** review: an approved version whose text no longer matches what was approved (publishing returns it to review) */ bindingBroken?: boolean;
   /** review of an emergency change for its retrospective decision: the exception it was published under (`actsAsApprover`: the person may
    *  decide it, as a different admin or owner) */ exception?: { id: string; by: string; at: string; reason: string; dueBy: string } | null;

@@ -280,7 +280,9 @@
     "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
     "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.",
     "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve.",
-    "On the Regulated plan a version names a Process Owner (the Owner role) or a Company Admin who holds the Compliance Lead duty as its approver; a Company Admin without the duty is refused when named. An emergency change and a longer approval window may be decided by a Compliance Lead, whatever their company role, in My Work when their role does not open Policies; the emergency version is read in the policy viewer first (BP-003, SOD_MATRIX section 25)."
+    "On the Regulated plan a version names a Process Owner (the Owner role) or a Company Admin who holds the Compliance Lead duty as its approver; a Company Admin without the duty is refused when named. An emergency change and a longer approval window may be decided by a Compliance Lead, whatever their company role, in My Work when their role does not open Policies; the emergency version is read in the policy viewer first (BP-003, SOD_MATRIX section 25).",
+    "Emergency change nobody could decide now (owner decision 2026-12-30; draft for compliance review): accepted, with a warning before it is published and on the policy while it waits (who could decide, until when, what it blocks, what to do), and noted in the audit log.",
+    "The next version while an emergency change is undecided (owner decision 2026-12-30; draft for compliance review): who published that change or wrote its text is neither named as the approver nor approves it, also as a delegate, unless nobody else active in the company could; then the approval window, the change log and the audit log say so. Checked when the approver is named or changed, and again at the approval. They may still request changes or reject."
   ],
   "deletion": [
     "No delete, archive or restore of policies or versions (no route). Superseded versions stay in the version history.",
@@ -752,7 +754,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. Owner decision 2026-12-06: also the approvals queue's checks on the version's request (open, not expired, not the requester or a forbidden person, an admin or owner); the approver's vote approves it, and it is their item in My Work.",
+        "admin": "Only the named approver or their live delegate, version in review, not an author or editor and never the policy owner; reason of at least 10 characters and an effective date. WS6: only on the version the server served to them (label and content hash); the approval is bound to that hash. Owner decision 2026-12-06: also the approvals queue's checks on the version's request (open, not expired, not the requester or a forbidden person, an admin or owner); the approver's vote approves it, and it is their item in My Work. Not who published or wrote an emergency change of the policy that is still undecided, unless nobody else could approve.",
         "owner": "Same as admin."
       },
       "sources": [
@@ -785,6 +787,11 @@
           "file": "front-end/src/server/ws/policies.ts",
           "find": "await decideReview(t, p, w!, a, \"Approved\", reason, as.onBehalfOfId);",
           "what": "the approver's vote approves the request; the version keeps the outcome"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "nextBlock(next, w?.approverId, me.id), queueBlock(t, me, w, a));",
+          "what": "the next version while an emergency change is undecided"
         }
       ]
     },
@@ -1222,13 +1229,18 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters, no earlier emergency change of the policy waiting for its decision; creates a retrospective approval request."
+        "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters, no earlier emergency change of the policy waiting for its decision; creates a retrospective approval request. Accepted with a warning when nobody could decide it now."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/policies.ts",
           "find": "refuse(policyEmergencyBlock(me.role, w?.status ?? null, emergencyWaitingBlock(p.exceptions)), emergencyRepeatBlock(p.versions, p.exceptions));",
           "what": "admin, draft or in review, none waiting"
+        },
+        {
+          "file": "front-end/src/server/ws/policies.ts",
+          "find": "const none = !policyDeciders(rows, me, EMG[0])",
+          "what": "the warning when nobody could decide it now"
         }
       ],
       "extra": true
@@ -1746,7 +1758,7 @@
         },
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "log(t, p, w!.ver, \"Approved (immutable)\", as.onBehalfOf",
+          "find": "log(t, p, w!.ver, \"Approved (immutable)\", (as.onBehalfOf",
           "what": "approval reason written to the change log"
         }
       ],

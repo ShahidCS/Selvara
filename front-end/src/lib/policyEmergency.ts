@@ -15,6 +15,9 @@
    published do not count.
    Owner decision 2026-12-29: one emergency change of a policy waits for its retrospective approval at a time. While one waits, in force or
    already replaced, another emergency publication of that policy is refused.
+   Owner decision 2026-12-30: while an emergency change is undecided, who published it and who wrote its text neither are named as the approver of
+   the policy's next version nor approve it, unless nobody else in the company could (nextApprovalOf). An emergency change that nobody could
+   decide now is accepted, and the person is told before and after (emergencyNobodyText).
    Shared by the server (server/ws/policies.ts) and the demonstration build. Pure: it changes the versions it is given and says what it did;
    the caller saves, logs and tells the owner. */
 
@@ -175,3 +178,38 @@ export const inForceUntil = (s: UnapprovedInForce<{ ver: string }>): string => {
 };
 /** The started draft waits for the policy's owner to submit it. */
 export const waitsForOwner = (s: UnapprovedInForce<EmergencyVersion> | null): boolean => !!s?.started && s.working!.status === "Draft";
+
+/* ---------- the next version while an emergency change is undecided, and an emergency change nobody could decide now ---------- */
+/** The versions an emergency change can have published: the one it is matched to, else every one that can be meant (deny by default). */
+export function versionsOf<V extends EmergencyVersion>(versions: V[], x: EmergencyException, exceptions: EmergencyException[]): V[] {
+  const v = emergencyVersionOf(versions, x, exceptions); return v ? [v] : versions.filter((y) => y.emergency && (y.exceptionId === x.id || y.ver === x.ver));
+}
+/** The rule of the policy's next version while an emergency change of it is undecided. `people`: who published it or wrote its text. `sole`: nobody
+ *  else in the company could approve the version, so they may. */
+export interface NextApproval { change: string; people: string[]; sole: boolean }
+/** Null: no emergency change is undecided. People are compared by `same` (the server: member ids; the demonstration: names). `involved`: who
+ *  published an emergency change or wrote its text. `eligible`: the active people whose role or duty approves policies. `never`: those who never
+ *  approve this version (its author and editors, the policy's owner, who submitted it). Recorded nowhere: it is read at every step, so it ends when
+ *  the emergency change is decided. */
+export function nextApprovalOf<V extends EmergencyVersion, X extends EmergencyException>(versions: V[], exceptions: X[], involved: (x: X, vs: V[]) => string[], eligible: readonly string[], never: readonly string[],
+  same: (a: string, b: string) => boolean = (a, b) => a === b): NextApproval | null {
+  const open = exceptions.filter((x) => x.status === "Pending"); if (!open.length) return null;
+  const has = (list: readonly string[], k: string) => list.some((y) => same(y, k)); const people: string[] = [];
+  for (const x of open) for (const k of involved(x, versionsOf(versions, x, exceptions))) if (k && !has(people, k)) people.push(k);
+  return { change: open.map(nameOf).join(", "), people, sole: !eligible.some((k) => !has(never, k) && !has(people, k)) };
+}
+export const nextApprovalText = (change: string): string =>
+  `Segregation of duties: emergency change ${change} of this policy is not decided yet, so the person who published it and the people who wrote its text cannot approve the next version. Name another approver (a version in review goes back to draft first), or wait until the change is decided.`;
+/** What the approval window says when they may, because nobody else could; and what the audit log and the change log say. */
+export const nextApprovalNote = (name: string, change: string): string =>
+  `${name} published or wrote emergency change ${change} of this policy, which is not decided yet. They may approve this version because nobody else in the company could. The audit log records this.`;
+export const nextApprovalLog = (name: string, change: string): string => `${name} published or wrote emergency change ${change}, not decided yet: allowed because nobody else in the company could approve this version`;
+/** An emergency change of a policy that nobody could decide now: before it is published (no `change`), and while it waits. */
+export function emergencyNobodyText(x: { dueBy: string; regulated: boolean; change?: string }): string {
+  const who = x.regulated ? "owner or Compliance Lead" : "company admin or owner";
+  return `Nobody in your company can decide ${x.change ? `emergency change ${x.change}` : "this emergency change"} now. It needs an active ${who} who did not write, edit or publish it. ${x.change ? "It" : "You can still publish it: it"} waits for a decision until the end of ${x.dueBy}. Until then this policy cannot have another emergency change, and a change nobody decides in time is taken out of force. ${x.regulated ? "Resume or invite an owner, or give a colleague the Compliance Lead duty, in Team & Rules." : "Resume or invite an admin or owner in Team & Rules."}`;
+}
+export const emergencyNobodyLog = (dueBy: string): string => `; nobody in the company can decide it now, so it waits until ${dueBy}`;
+export { nameOf as emergencyName };
+/** What the screens show of it: `publish`, for a Company Admin before they publish the working version as an emergency change; `waiting`, by exception. */
+export interface EmergencyNotes { publish: string | null; waiting: Record<string, string> }
