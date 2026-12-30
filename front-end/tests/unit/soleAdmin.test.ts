@@ -74,7 +74,7 @@ describe("on the server", () => {
     expect(error(await x.ask({ checks: ["call-back", "contact"] }))).toMatch(/all three identity checks/); expect(error(await x.ask({ details: "Reached on 0300 555 0100" }))).toMatch(/Do not write a phone number/);
     expect(error(await x.ask({ confirmation: { ...SIGNED, name: "Robin Vale" } }))).toMatch(/cannot be the person/); expect(x.mails(x.robin.email)).toHaveLength(0);
     const r = await x.ask(); expect(r.status).toBe(202); const id = body<{ id: string }>(r).id;
-    expect(x.mails(x.robin.email)).toEqual([expect.stringMatching(/asked to reset/i)]);
+    expect(x.mails(x.robin.email)).toEqual([expect.stringMatching(/asked to reset/i)]); expect(x.outbox.find((m) => m.to === x.robin.email)!.text).toMatch(/has no other active Company Admin, so a contact on record confirmed the request/);
     const row = body<{ id: string; review: ResetReview }[]>(await x.call("GET", "admin/approvals", {}, x.ravi.cookie)).find((a) => a.id === id)!;
     expect(row.review.checks).toHaveLength(3); expect(row.review.contact).toEqual({ who: "Morgan Ellis, signatory of the contract", record: "MSA-2026-0142, dated 2026-03-02" });
     expect((await x.say(id, "approve", x.drew)).status).toBe(403); expect((await x.say(id)).status).toBe(200); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(false);
