@@ -13,12 +13,12 @@ import { runTick } from "@/server/scheduler";
 import { sweepPlatformAll } from "@/server/expiry";
 import { body, error, world, type Who } from "./identityHarness";
 
-/* A reset or a password recovery of a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4): with no other active admin or
-   owner to confirm it, a contact on record does. Synthetic people, companies and records only. */
+/* A reset or a password recovery of a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4): with no other active Company
+   Admin to confirm it, a contact on record does. A Process Owner does not count (owner decision 2026-12-30). Synthetic people, companies and records only. */
 const DAY = 86_400_000; const NOW = Date.UTC(2027, 0, 15, 8);
 const SIGNED = { kind: "signatory", name: "Morgan Ellis", reference: "MSA-2026-0142", recordDate: "2026-03-02", calledOnRecord: true, notThePerson: true };
 
-describe("who may confirm in place of an admin or owner", () => {
+describe("who may confirm in place of a Company Admin", () => {
   const billing: BillingOnRecord = { name: "Taylor Quinn", email: "accounts@north.example", since: NOW - 90 * DAY, left: false, reference: "Billing account NW-1" };
   const facts = (over: Partial<ConfirmationFacts> = {}): ConfirmationFacts => ({ person: { name: "Robin Vale", email: "robin@north.example" }, staff: ["Drew Hale", "Ravi Shah"], ended: [], billing, now: NOW, ...over });
   const why = (i: Record<string, unknown>, over: Partial<ConfirmationFacts> = {}) => { const c = confirmationOf({ ...SIGNED, ...i } as never, facts(over)); return "error" in c ? c.error : null; };
@@ -70,7 +70,7 @@ describe("on the server", () => {
     return { ...x, robin, sam, drew, ravi, ask, say, account, mails };
   }
   it("a contact on record confirms the reset of the only admin; the approver reads who, and the logs keep no name", async () => {
-    const x = await setup(); expect(error(await x.ask({ checks: ["call-back", "sponsor", "id"], confirmation: undefined }))).toMatch(/no other active admin or owner/);
+    const x = await setup(); expect(error(await x.ask({ checks: ["call-back", "sponsor", "id"], confirmation: undefined }))).toMatch(/no other active Company Admin/);
     expect(error(await x.ask({ checks: ["call-back", "contact"] }))).toMatch(/all three identity checks/); expect(error(await x.ask({ details: "Reached on 0300 555 0100" }))).toMatch(/Do not write a phone number/);
     expect(error(await x.ask({ confirmation: { ...SIGNED, name: "Robin Vale" } }))).toMatch(/cannot be the person/); expect(x.mails(x.robin.email)).toHaveLength(0);
     const r = await x.ask(); expect(r.status).toBe(202); const id = body<{ id: string }>(r).id;
@@ -92,27 +92,44 @@ describe("on the server", () => {
     x.w.clock += 12 * 3_600_000; await sweepPlatformAll(x.d); expect(all(x.drew)).toEqual([expect.anything(), expect.stringMatching(/ran out before anybody decided it/)]);
     expect(JSON.stringify([x.store.notices, x.outbox, x.store.auditLog.map((e) => e.target)])).not.toMatch(/Morgan|Ellis/);
   });
-  it("is refused while the company has another active admin or owner; a suspended one does not count", async () => {
-    const x = await setup(); const casey = await x.person("casey@north.example", "Casey Moss", [x.NORTH, "owner"]);
-    expect(error(await x.ask())).toMatch(/has another active admin or owner/); const m = x.dir.memberships.find((y) => y.userId === casey && y.tenantId === x.NORTH)!;
+  it("is refused while the company has another active Company Admin; a suspended one does not count", async () => {
+    const x = await setup(); const casey = await x.person("casey@north.example", "Casey Moss", [x.NORTH, "admin"]);
+    expect(error(await x.ask())).toMatch(/has another active Company Admin/); const m = x.dir.memberships.find((y) => y.userId === casey && y.tenantId === x.NORTH)!;
     expect(body<{ admins: { userId: string; sponsor: boolean }[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).admins.find((a) => a.userId === x.robin.id)!.sponsor).toBe(true);
     m.status = "Suspended"; expect(body<{ admins: { userId: string; sponsor: boolean }[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).admins.find((a) => a.userId === x.robin.id)!.sponsor).toBe(false);
     const id = body<{ id: string }>(await x.ask()).id; m.status = "Active";
-    const late = await x.say(id); expect(late.status).toBe(409); expect(error(late)).toMatch(/another active admin or owner now.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true); expect((await x.say(id, "reject")).status).toBe(200);
+    const late = await x.say(id); expect(late.status).toBe(409); expect(error(late)).toMatch(/another active Company Admin now.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true); expect((await x.say(id, "reject")).status).toBe(200);
     const usual = await x.ask({ checks: ["call-back", "sponsor", "id"], confirmation: undefined }); expect(usual.status).toBe(202); expect(x.mails(x.robin.email)).toHaveLength(1); // told by email only when nobody else in the company is
   });
-  it("a colleague's word counts only while the company has another active admin or owner: checked again at the decision", async () => {
+  it("a Process Owner does not count as that colleague: when it is asked for, and for a request that is already waiting", async () => {
+    const usual = { checks: ["call-back", "sponsor", "id"], confirmation: undefined };
+    for (const over of [{}, { recovery: true, reason: RECOVERY_REASONS[0] }]) {
+      const x = await setup(); const [userId, tenantId] = "recovery" in over ? [x.sam, x.CONTOSO] : [x.robin.id, x.NORTH]; await x.person("casey@north.example", "Casey Moss", [tenantId, "owner"]);
+      expect(body<{ admins: { userId: string; sponsor: boolean }[] }>(await x.call("GET", "admin/mfa", {}, x.drew.cookie)).admins.find((a) => a.userId === userId)!.sponsor).toBe(false);
+      expect(error(await x.ask({ ...usual, ...over, userId, tenantId }))).toMatch(/no other active Company Admin.*contact on record/);
+      const kai = await x.person("kai@north.example", "Kai Doyle", [tenantId, "admin"]); const id = body<{ id: string }>(await x.ask({ ...usual, ...over, userId, tenantId })).id;
+      const row = body<{ id: string; review: ResetReview }[]>(await x.call("GET", "admin/approvals", {}, x.ravi.cookie)).find((a) => a.id === id)!; expect(row.review.checks[1]).toBe("Another active Company Admin confirmed the request");
+      x.dir.memberships.find((m) => m.userId === kai && m.tenantId === tenantId)!.role = "owner"; // only Process Owners are left beside the person
+      const late = await x.say(id); expect(late.status).toBe(409); expect(error(late)).toMatch(/no other active Company Admin now.*Process Owner cannot confirm.*contact on record.*Reject this request/); expect((await x.say(id, "reject")).status).toBe(200);
+      expect((await x.ask({ ...over, userId, tenantId })).status).toBe(202); // a contact on record confirms it, beside a Process Owner
+    }
+  });
+  it("a request that does not say it was a Company Admin asks the approver to check", () => {
+    const p = { userId: "u", tenantId: "t", checks: ["call-back", "sponsor", "id"] }; expect(resetReview(p).checks[1]).toMatch(/admin or owner of the company confirmed.*Check with the requester that it was a Company Admin/);
+    expect(resetReview({ personId: "u", checks: [true, true, true] }).checks[1]).toBe("An admin or owner of the company confirmed the request");
+  });
+  it("a colleague's word counts only while the company has another active Company Admin: checked again at the decision", async () => {
     const x = await setup(); const usual = { checks: ["call-back", "sponsor", "id"], confirmation: undefined }; const late = async (over: Record<string, unknown>, userId: string, tenantId: string) => {
       const casey = await x.person(over.recovery ? "casey.moss@north.example" : "casey@north.example", "Casey Moss", [tenantId, "admin"]); const r = await x.ask({ ...usual, userId, tenantId, ...over }); expect(r.status, error(r)).toBe(202);
       const m = x.dir.memberships.find((y) => y.userId === casey)!; m.status = "Suspended"; const no = await x.say(body<{ id: string }>(r).id); m.status = "Active"; return { no, id: body<{ id: string }>(r).id };
     };
-    const reset = await late({}, x.robin.id, x.NORTH); expect(reset.no.status).toBe(409); expect(error(reset.no)).toMatch(/no other active admin or owner now.*contact on record.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true);
-    const back = await late({ recovery: true, reason: RECOVERY_REASONS[0] }, x.sam, x.CONTOSO); expect(back.no.status).toBe(409); expect(error(back.no)).toMatch(/no other active admin or owner now/); expect(x.mails("sam@north.example")).toHaveLength(0);
+    const reset = await late({}, x.robin.id, x.NORTH); expect(reset.no.status).toBe(409); expect(error(reset.no)).toMatch(/no other active Company Admin now.*contact on record.*Reject this request/); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(true);
+    const back = await late({ recovery: true, reason: RECOVERY_REASONS[0] }, x.sam, x.CONTOSO); expect(back.no.status).toBe(409); expect(error(back.no)).toMatch(/no other active Company Admin now/); expect(x.mails("sam@north.example")).toHaveLength(0);
     expect((await x.say(reset.id)).status).toBe(200); expect(await x.auth.mfaEnrolled(x.robin.id)).toBe(false); // the colleague is active again
   });
   it("applies to a password recovery too, and the person is told when it is asked for", async () => {
     const x = await setup(); const over = { recovery: true, userId: x.sam, tenantId: x.CONTOSO, reason: RECOVERY_REASONS[0] };
-    expect(error(await x.ask({ ...over, checks: ["call-back", "sponsor", "id"], confirmation: undefined }))).toMatch(/no other active admin or owner/);
+    expect(error(await x.ask({ ...over, checks: ["call-back", "sponsor", "id"], confirmation: undefined }))).toMatch(/no other active Company Admin/);
     const r = await x.ask({ ...over, confirmation: { ...SIGNED, kind: "nominated" } }); expect(r.status).toBe(202); expect(x.mails("sam@north.example")).toEqual([expect.stringMatching(/asked to restore/i)]);
     expect((await x.say(body<{ id: string }>(r).id)).status).toBe(200); expect(x.log("password.recovery.approved").find((e) => e.tenantId === x.CONTOSO)!.target).toMatch(/contact the company officially nominated/); expect(x.mails("sam@north.example")).toHaveLength(2);
   });
@@ -162,24 +179,25 @@ describe("in the demonstration", () => {
   beforeEach(() => { approvals.set({ list: [] }); appStore.set({ role: "support" }); for (const a of TENANT_ADMINS) if (a.mfa === "Reset pending") a.mfa = "Enrolled"; });
   it("the only admin needs a contact on record, and an admin with a colleague does not", async () => {
     const reason = "Lost authenticator device"; const usual = { ...f, checks: { ...f.checks, sponsor: true }, confirmation: undefined };
-    await expect(requestReset({ ...usual, reason, adminId: only().id })).rejects.toThrow(/no other active admin or owner/);
-    await expect(requestReset({ ...f, reason, adminId: "TA-01" })).rejects.toThrow(/has another active admin or owner/);
+    await expect(requestReset({ ...usual, reason, adminId: only().id })).rejects.toThrow(/no other active Company Admin/);
+    await expect(requestReset({ ...f, reason, adminId: "TA-02" })).rejects.toThrow(/has another active Company Admin/);
+    expect(TENANT_ADMINS.filter((a) => a.custId === "cust-101").map((a) => a.role)).toEqual(["Company Admin", "Owner"]); await expect(requestReset({ ...usual, reason, adminId: "TA-01" })).rejects.toThrow(/no other active Company Admin/); // a Process Owner does not count
     await expect(requestReset({ ...f, reason, adminId: only().id, confirmation: { ...SIGNED, kind: "billing" } as never })).rejects.toThrow(/is the person who is locked out/); expect(CUSTOMERS[only().custId].contact.name).toBe(only().name);
     await requestReset({ ...f, reason, adminId: only().id }); const review = resetReview(last().payload, last().ticket); expect(review.checks).toHaveLength(3); expect(review.contact?.who).toMatch(/^Morgan Ellis/);
     const rows = JSON.stringify(ADMIN_AUDIT.filter((x) => x.action === "mfa.reset.requested")); expect(rows).toMatch(/signatory of the contract/); expect(rows).not.toMatch(/Morgan/);
     TENANT_ADMINS.push({ ...only(), id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); // a colleague became an admin meanwhile
-    try { appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, false, "Morgan Ellis did not answer")).toThrow(/Leave the contact's name out/); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/another active admin or owner now/); } finally { TENANT_ADMINS.pop(); endElevation("ended"); }
+    try { appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, false, "Morgan Ellis did not answer")).toThrow(/Leave the contact's name out/); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/another active Company Admin now/); } finally { TENANT_ADMINS.pop(); endElevation("ended"); }
   });
   it("a colleague's word no longer counts once the company has no other admin", async () => {
     const a = TENANT_ADMINS.find((y) => y.id === "TA-04")!; TENANT_ADMINS.push({ ...a, id: "TA-99", name: "Casey Moss", email: "casey@liffey.example" }); let there = true; const leave = () => { if (there) TENANT_ADMINS.pop(); there = false; };
     try {
       await requestReset({ ...f, checks: { ...f.checks, sponsor: true }, confirmation: undefined, reason: "Lost authenticator device", adminId: a.id }); leave();
-      appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/no other active admin or owner now/);
+      appStore.set({ role: "super" }); expect(startElevation("super", "Reset asked for by a customer", 15, "OPS-77")).toMatchObject({ ok: true }); expect(() => decideApproval(last().id, true, "Read the request and the checks")).toThrow(/no other active Company Admin now/);
     } finally { leave(); endElevation("ended"); }
   });
   it("so does a password recovery", async () => {
     const a = TENANT_ADMINS.find((x) => x.id === "TA-05")!; const reason = RECOVERY_REASONS[0];
-    await expect(requestAdminRecovery({ ...f, reason, adminId: a.id, checks: { ...f.checks, sponsor: true }, confirmation: undefined })).rejects.toThrow(/no other active admin or owner/);
+    await expect(requestAdminRecovery({ ...f, reason, adminId: a.id, checks: { ...f.checks, sponsor: true }, confirmation: undefined })).rejects.toThrow(/no other active Company Admin/);
     await requestAdminRecovery({ ...f, reason, adminId: a.id }); expect(resetReview(last().payload).contact?.record).toBe("MSA-2026-0142, dated 2026-03-02");
   });
 });

@@ -1,7 +1,8 @@
-/* Resetting a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4). An admin or owner of the same company confirms an MFA reset
-   or a password recovery that Selvara staff ask for. When the company has no other active one, one of three contacts confirms it instead, called
-   on a phone number already on record: the signatory of the contract, a contact the company officially nominated, or its billing contact. A named
-   second person at Selvara decides, as for every reset. Shared by the server and the demonstration, which decide whether an admin or owner exists.
+/* Resetting a company's only admin (owner decision 2026-12-29; SOD_MATRIX section 4). Another active Company Admin of the same company confirms
+   an MFA reset or a password recovery that Selvara staff ask for; a Process Owner does not count (owner decision 2026-12-30), and the Company Owner
+   is always one of the admins. When the company has no other active Company Admin, one of three contacts confirms it instead, called on a phone
+   number already on record: the signatory of the contract, a contact the company officially nominated, or its billing contact. A named second
+   person at Selvara decides, as for every reset. Shared by the server and the demonstration, which decide whether another Company Admin exists.
    A phone number is never kept here: only that the one on record was called. */
 import { isSamePerson } from "./sod";
 import { sameMailbox } from "./billingContact";
@@ -12,13 +13,15 @@ export const CONTACT_LABEL: Record<ContactKind, string> = { signatory: "Signator
 /** A billing contact changed more recently than this cannot confirm. */
 export const BILLING_CONTACT_DAYS = 30;
 const DAY = 86_400_000;
+/** Kept in the payload of a request that another active Company Admin confirmed; one without it names an admin or owner (lib/resetReview.ts). */
+export const BY_COMPANY_ADMIN = { sponsorRole: "admin" } as const;
 /** The checks in place of `MFA_CHECKS` (server) when a contact confirms. */
 export const CONTACT_CHECKS = ["call-back", "contact", "id"];
-export const NEEDS_CONTACT = "This company has no other active admin or owner to confirm the request. Choose the contact on record who confirmed it.";
-export const HAS_SPONSOR = "This company has another active admin or owner. They confirm the request, not a contact on record.";
+export const NEEDS_CONTACT = "This company has no other active Company Admin to confirm the request. Choose the contact on record who confirmed it.";
+export const HAS_SPONSOR = "This company has another active Company Admin. They confirm the request, not a contact on record.";
 export const CONTACT_ENDED = "The contact's access to the company is suspended or ended, so they cannot confirm the request.";
-export const SPONSOR_SINCE = "The company has another active admin or owner now, who confirms a reset.";
-export const SPONSOR_GONE = "The company has no other active admin or owner now, so a contact on record confirms a reset.";
+export const SPONSOR_SINCE = "The company has another active Company Admin now, who confirms a reset.";
+export const SPONSOR_GONE = "The company has no other active Company Admin now, and a Process Owner cannot confirm a reset: a contact on record does.";
 export const CONFIRM_CALLED = "I called this contact on the phone number already in Selvara's records, not one given in this request.";
 export const CONFIRM_OTHER = "This contact is not the person who is locked out.";
 
@@ -84,7 +87,7 @@ export function confirmationOf(i: ConfirmationInput | null | undefined, f: Confi
   if (i.notThePerson !== true) return no("Confirm that the contact is not the person who is locked out.");
   return c;
 }
-/** As kept in a request's payload; null in a request that an admin or owner confirmed, and in every older one. */
+/** As kept in a request's payload; null in a request that a colleague confirmed, and in every older one. */
 export function keptConfirmation(p: Record<string, unknown>): Confirmation | null {
   const c = p.confirmation as Partial<Confirmation> | undefined; const kind = CONTACT_KINDS.find((k) => k === c?.kind);
   return c && kind ? { kind, name: String(c.name ?? ""), reference: String(c.reference ?? ""), recordDate: String(c.recordDate ?? "") } : null;

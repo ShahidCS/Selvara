@@ -17,7 +17,7 @@ const CHECKS_MSG = "Confirm every identity check first.";
 function ResetFormBody({ intro, facts, approvers, submit, close, reasons = svc.MFA_REASONS, effects = svc.MFA_EFFECTS, action = "Request reset", sole }: {
   intro: React.ReactNode; facts: [string, string][]; approvers: string[]; submit: (f: svc.ResetFields) => Promise<string>; close: () => void;
   /** A password recovery asks for the same with its own reasons, effects and button. */ reasons?: readonly string[]; effects?: readonly string[]; action?: string;
-  /** The company has no other admin or owner: a contact on record confirms, and the billing contact is offered or not. */ sole?: BillingOffer;
+  /** The company has no other Company Admin: a contact on record confirms, and the billing contact is offered or not. */ sole?: BillingOffer;
 }) {
   const L = useLayer();
   const [reason, setReason] = useState(reasons[0]); const [text, setText] = useState(""); const [ticket, setTicket] = useState("");

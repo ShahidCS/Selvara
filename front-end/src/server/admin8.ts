@@ -9,8 +9,8 @@
    - An admin-level MFA reset (a company admin or owner who lost their authenticator) is asked by support or an elevated super admin, after
      three identity checks, with a ticket and a named second super admin, who alone decides it. On approval the person's authenticators and
      recovery codes are removed and every session ends; they and the company's log are told.
-   - When the person is the company's only active admin or owner, one of three contacts on record confirms the request in place of a colleague
-     (owner decision 2026-12-29, lib/soleAdmin.ts); the named second person still decides.
+   - Another active Company Admin confirms the request, never a Process Owner. When the company has none, one of three contacts on record does
+     (owner decisions 2026-12-29 and 2026-12-30, lib/soleAdmin.ts); the named second person still decides.
    - Sign-in blocks are listed for staff and lifted by an elevated super admin with a reason.
    Everything is written to the platform's log; billing changes to a company also to the company's own log. */
 import { scalarText } from "@/server/text";
@@ -38,7 +38,7 @@ import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
 import { endRecoveryLink, recoveryEnds, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { billingBlock, BY_COMPANY_ADMIN, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
 import { sameMailbox } from "@/lib/billingContact";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
@@ -67,8 +67,8 @@ const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now),
 
 /* ---------------- a company's only admin (lib/soleAdmin.ts) ---------------- */
 type Resettable = Awaited<ReturnType<Deps["plat"]["mfaResetPeople"]>>;
-/** Whether the company has another active admin or owner, who confirms the request. */
-const hasSponsor = (people: Resettable, tenantId: string, userId: string) => people.some((x) => x.tenantId === tenantId && x.userId !== userId && (x.role === "admin" || x.role === "owner"));
+/** Whether the company has another active Company Admin, who confirms the request (a Process Owner does not count). */
+const hasSponsor = (people: Resettable, tenantId: string, userId: string) => people.some((x) => x.tenantId === tenantId && x.userId !== userId && x.role === "admin");
 /** The names of the company's people whose access is suspended or ended, but for one who has it under another account. */
 async function endedNames(d: Deps, tenantId: string): Promise<string[]> {
   const active = (await d.dir.members(tenantId, "", "Active")).map((m) => m.person); const names = [...(await d.dir.members(tenantId, "", "Suspended")).map((m) => m.person), ...(await d.dir.leavers(tenantId, "")).names];
@@ -549,13 +549,13 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     if (await d.plat.pendingApproval(c.p.id, "mfa-reset-admin", userId, d.now())) return err(409, "A reset is already pending for this person.");
     if (recovery && (await d.plat.pendingApproval(c.p.id, RECOVERY_ADMIN, userId, d.now()))) return err(409, "A password recovery is already pending for this person.");
     const namedName = (await d.store.profileById(named))?.person ?? "";
-    // another active admin or owner confirms it; with none, a contact on record (lib/soleAdmin.ts)
+    // another active Company Admin confirms it; with none, a contact on record (lib/soleAdmin.ts)
     const sponsor = hasSponsor(people, tenantId, userId); if (sponsor === !!confirmation) return err(409, sponsor ? HAS_SPONSOR : NEEDS_CONTACT);
     if (confirmation && holdsPhone(details)) return err(400, NO_PHONE);
     const given = confirmation && confirmationOf({ kind: s(confirmation.kind, 20), name: s(confirmation.name, 80), reference: s(confirmation.reference, 120), recordDate: s(confirmation.recordDate, 10), calledOnRecord: confirmation.calledOnRecord === true, notThePerson: confirmation.notThePerson === true } as ConfirmationInput,
       { person: { name: who.person, email: who.email }, staff: [c.p.person, namedName], ended: await endedNames(d, tenantId), billing: confirmation.kind === "billing" ? await billingOnRecord(d, actorOf(c, r), tenantId) : null, now: d.now() });
     if (given && "error" in given) return err(400, given.error); const kept = given as Confirmation | null;
-    const asked = kept ? { checks: CONTACT_CHECKS, confirmation: kept } : { checks: MFA_CHECKS };
+    const asked = kept ? { checks: CONTACT_CHECKS, confirmation: kept } : { checks: MFA_CHECKS, ...BY_COMPANY_ADMIN };
     // nobody else in the company would be told: the person is, at their own address (a mail that does not go does not stop the request)
     const tell = () => (kept ? sendMail(d, who.email, { t: "reset-asked", recovery, company: who.company, link: `${d.site.origin}/login` }, { tenantId, actor: "Platform", ip: "platform" }).catch(() => undefined) : undefined);
     if (recovery) {

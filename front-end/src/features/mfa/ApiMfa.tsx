@@ -19,14 +19,14 @@ import { RECOVERY_ADMIN, RECOVERY_EFFECTS, RECOVERY_HAS_APP } from "@/lib/passwo
    members of a company are reset by its own admins, except someone who is a member of more than one company: only platform staff reset them,
    since the authenticator protects every company they work in. Someone who forgot their password before adding an authenticator is restored the
    same way with a password recovery (server/passwordRecovery.ts): on approval a link goes to their own address. */
-interface Admin { /** Another active admin or owner of the company can confirm a request. */ sponsor: boolean; tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string; mfa: string; pending: boolean }
+interface Admin { /** Another active Company Admin can confirm a request. */ sponsor: boolean; tenantId: string; ref: string; company: string; userId: string; person: string; email: string; role: string; mfa: string; pending: boolean }
 interface Req { id: string; recovery: boolean; /** When an approved recovery's unused link ends. */ linkUntil?: number; status: string; title: string; requestedBy: string; mine: boolean; named: string; ticket: string; reason: string; person: string; company: string; at: number; expiresAt: number; decided: string | null }
 interface Data { admins: Admin[]; supers: { id: string; name: string }[]; checks: string[]; reasons: string[]; recoveryReasons: string[]; requests: Req[] }
 const roleName = (role: string) => ROLE_LABEL[role] ?? role;
 const CHECK_TEXT: Record<string, string> = {
   "call-back": "Called the person back on the phone number the company already has on record (not one they gave in this request).",
-  sponsor: "An admin or owner of the same company, other than the person, confirmed the request.",
-  contact: "A contact on record confirmed the request, because the company has no other active admin or owner (details below).",
+  sponsor: "Another active Company Admin of the same company confirmed the request. A Process Owner does not count.",
+  contact: "A contact on record confirmed the request, because the company has no other active Company Admin (details below).",
   id: "Checked a government ID or the company's own identity process, without keeping a copy.",
 };
 const EFFECTS = ["Their authenticators, recovery codes and passkeys are removed. Someone who is also a platform super admin keeps their passkeys.", "Every session they have ends, in every company.", "They enrol a new authenticator at their next sign-in.", "They are told, and so are the log and the admins of this company and of every other company they are an admin or owner of."];

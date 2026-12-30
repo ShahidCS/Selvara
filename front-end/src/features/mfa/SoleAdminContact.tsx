@@ -7,7 +7,7 @@ export interface BillingOffer { billing: { name: string } | null; why: string | 
 /** What the form sends; the server decides whether it is enough (lib/soleAdmin.ts). */
 export const useConfirmation = () => useState<ConfirmationInput>({ kind: "signatory", name: "", reference: "", recordDate: "", calledOnRecord: false, notThePerson: false });
 
-/** A company with no other active admin or owner: the contact on record who confirmed the request, in place of the sponsor check. `offer` is null
+/** A company with no other active Company Admin: the contact on record who confirmed the request, in place of the sponsor check. `offer` is null
  *  while it is loading. */
 export function SoleAdminContact({ v, set, offer }: { v: ConfirmationInput; set: (v: ConfirmationInput) => void; offer: BillingOffer | null }) {
   const billing = v.kind === "billing"; const noBilling = offer ? offer.why : "Checking the billing contact.";
@@ -19,7 +19,7 @@ export function SoleAdminContact({ v, set, offer }: { v: ConfirmationInput; set:
   return (
     <fieldset style={{ border: 0, padding: 0, margin: "0 0 14px", minWidth: 0 }}>
       <legend className="sectitle" style={{ padding: 0 }}>Contact who confirmed the request</legend>
-      <p className="field help" style={{ margin: "0 0 8px" }}>This company has no other active admin or owner, so a contact on record confirms the request. Call them on a phone number already in Selvara&apos;s records.</p>
+      <p className="field help" style={{ margin: "0 0 8px" }}>This company has no other active Company Admin, so a contact on record confirms the request. Call them on a phone number already in Selvara&apos;s records.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(200px, 100%), 1fr))", gap: 10 }}>
         <div className="field"><label htmlFor="sa-kind">Contact</label>
           <SelectList className="select" id="sa-kind" value={v.kind} onChange={(e) => set({ ...v, kind: e.target.value as ContactKind })}>{CONTACT_KINDS.map((k) => <option key={k} value={k} disabled={k === "billing" && !!noBilling}>{CONTACT_LABEL[k]}</option>)}</SelectList>

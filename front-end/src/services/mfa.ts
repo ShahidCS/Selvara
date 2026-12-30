@@ -13,7 +13,7 @@ import { endedBy, settle, registerKind, TICKET_RE } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import type { Approval } from "@/lib/approvals";
 import { RECOVERY, RECOVERY_ADMIN, RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
-import { billingBlock, checksText, confirmationOf, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { billingBlock, BY_COMPANY_ADMIN, checksText, confirmationOf, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
 import { wsLog } from "@/lib/audit";
 import { assertElevated } from "@/lib/elevation";
 import { nowStamp } from "@/lib/format";
@@ -61,13 +61,13 @@ export function validateResetFields(i: ResetFields, eligible: string[], reasons:
   if (!approver) throw new SodError("Choose a named approver from the eligible people.");
   return { reason: i.reason, reasonText, ticket, approver };
 }
-/** Whether the company has another admin or owner, who confirms the request (platform staff only; the server: admin8.ts). */
 type TenantAdmin = { id: string; name: string; email: string; custId: string };
-export const hasSponsor = (a: TenantAdmin) => TENANT_ADMINS.some((x) => x.custId === a.custId && x.id !== a.id);
+/** Whether the company has another Company Admin, who confirms the request (platform staff only; the server: admin8.ts). */
+export const hasSponsor = (a: TenantAdmin) => TENANT_ADMINS.some((x) => x.custId === a.custId && x.id !== a.id && x.role === "Company Admin");
 const billingOf = (a: TenantAdmin) => { const c = CUSTOMERS[a.custId]; return c ? { name: String(c.contact.name), email: String(c.contact.email), since: Date.UTC(2026, 0, 5), left: !!c.contact.left, reference: `Billing account ${c.id}` } : null; }; // the demonstration never changes a contact
 /** The billing contact as the form offers it, or why they cannot confirm. */
 export const billingContactFor = (a: TenantAdmin) => { const b = billingOf(a); return { billing: b ? { name: b.name } : null, why: billingBlock(b, a, Date.now()) }; };
-/** The confirmation an admin-level request keeps: null when an admin or owner confirms it. Throws SodError. */
+/** The confirmation an admin-level request keeps: null when another Company Admin confirms it. Throws SodError. */
 function confirmed(i: ResetFields, a: TenantAdmin, approver: string): Confirmation | null {
   const sponsor = hasSponsor(a); if (sponsor === !!i.confirmation) throw new SodError(sponsor ? HAS_SPONSOR : NEEDS_CONTACT);
   if (sponsor) return null; if (holdsPhone(i.reasonText)) throw new SodError(NO_PHONE);
@@ -79,7 +79,7 @@ const contactStale = (p: Record<string, unknown>): string | null => {
   if (!c) return (p.checks as { sponsor?: boolean } | undefined)?.sponsor && !hasSponsor(a) ? SPONSOR_GONE : null;
   return hasSponsor(a) ? SPONSOR_SINCE : c.kind === "billing" ? billingBlock(billingOf(a), a, Date.now()) : null;
 };
-const asked = (c: Confirmation | null) => (c ? { checks: { callback: true, sponsor: false, idCheck: true }, confirmation: c } : { checks: { callback: true, sponsor: true, idCheck: true } });
+const asked = (c: Confirmation | null) => (c ? { checks: { callback: true, sponsor: false, idCheck: true }, confirmation: c } : { checks: { callback: true, sponsor: true, idCheck: true }, ...BY_COMPANY_ADMIN });
 /** People holding one of the base roles, minus the requester and the subject. */
 export function eligibleApprovers(bases: string[], ...exclude: unknown[]): string[] {
   const me = getActor().name; const out: string[] = [];

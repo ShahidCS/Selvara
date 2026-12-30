@@ -5,7 +5,7 @@ import { withdrawApproval, withdrawNeedsElevation } from "@/lib/approvalFlow";
 import { ADMIN_AUDIT } from "@/lib/adminAudit";
 import { elevationActive } from "@/lib/elevation";
 import { MFA_REQUESTS, TENANT_ADMINS } from "@/lib/platform";
-import { KIND_ADMIN, PENDING, requestReset, syncMfa } from "@/services/mfa";
+import { hasSponsor, KIND_ADMIN, PENDING, requestReset, syncMfa } from "@/services/mfa";
 
 /* Demonstration build: the requester of an admin MFA reset (Platform Support included) withdraws their own pending request without an
    elevation, as production does (server/admin8.ts, mfaWithdraw); nobody else can. Synthetic personas only. */
@@ -14,7 +14,7 @@ afterEach(() => as("admin"));
 
 async function supportAsks() {
   as("support"); syncMfa();
-  const adm = TENANT_ADMINS.find((a) => a.mfa !== "Reset pending" && !MFA_REQUESTS.some((r) => r.status === PENDING && r.subject === a.name));
+  const adm = TENANT_ADMINS.find((a) => hasSponsor(a) && a.mfa !== "Reset pending" && !MFA_REQUESTS.some((r) => r.status === PENDING && r.subject === a.name));
   expect(adm).toBeTruthy();
   await requestReset({ adminId: adm.id, reason: "Lost authenticator device", reasonText: "Phone lost while travelling", ticket: "SEC-4242", approver: "Dana Whitfield", checks: { callback: true, sponsor: true, idCheck: true } });
   const a = approvals.get().list.find((x) => x.kind === KIND_ADMIN && x.status === "Pending" && x.subject === adm.name)!;
