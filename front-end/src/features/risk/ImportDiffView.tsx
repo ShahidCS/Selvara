@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Chip, KvCard, Skeleton, When, Icon } from "@/components/ui";
 import { uiMessage } from "@/lib/grcSod";
 import { IMPORT_SINCE_TEXT, unchangedText, type ImportDiff, type ImportDiffChange, type ImportDiffRow } from "@/lib/riskImportDiff";
+import { IMPORT_SCALE_LABEL } from "@/lib/riskImportScale";
 import { riskImportDiff } from "@/features/risk/services/riskImport";
 
 const KIND: Record<ImportDiffRow["kind"], [cls: string, icon: string, label: string]> = {
@@ -56,7 +57,8 @@ export default function ImportDiffView({ id }: { id: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }} data-testid="risk-import-diff">
       <KvCard id={`${base}-sum`} title="Staged import" items={[
         { k: "File", v: d.fileName }, { k: "Staged by", v: d.stagedBy }, { k: "Staged", v: <When at={d.stagedAt} /> }, { k: "Expires", v: <When at={d.expiresAt} /> },
-        { k: "Rows", v: rowsText },
+        { k: "Rows", v: rowsText }, { k: "Score scale of the file", v: d.scale ? IMPORT_SCALE_LABEL[d.scale] : "Not recorded" },
+        { k: "Scores converted", v: d.converted ? <Chip cls="info" icon="refresh">{plural(d.converted, "score")}</Chip> : "None" },
         { k: "Changed since staging", v: c.changedSince ? <Chip cls="warn" icon="alert">{plural(c.changedSince, "risk")}</Chip> : "None" },
       ]} />
       {d.rows.map((r) => <ImportDiffRowCard key={r.n} r={r} base={base} />)}

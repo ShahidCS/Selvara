@@ -117,7 +117,8 @@ export function SharedTab({ L, a, canManage, canRequest = false }: { L: LayerApi
                         {needs && canRequest ? <button className="btn btn-ghost sm" aria-label={`Request evidence for ${x}`} onClick={() => openRequestEvidence(L, { controlId: x, label: `${x} ${k.name(rec)}` }, (rid) => go(requestPath(encodeURIComponent(rid))))}><Icon name="evidence" />Request evidence</button> : null}</div></td> : null}
                       {kind === "evidence" && API_ON ? <td><div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}><VerdictChip v={a.verdicts?.[x]} />
                         {isAuditor && a.stage !== "Complete" ? <button className="btn btn-ghost sm" aria-label={`Verdict on ${x}`} onClick={() => openVerdict(L, a, x)}><Icon name="check" />Verdict</button> : null}</div></td> : null}
-                      {kind === "evidence" && API_ON ? <td style={{ whiteSpace: "normal" }}>{a.verdicts?.[x]?.comment || <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
+                      {kind === "evidence" && API_ON ? <td style={{ whiteSpace: "normal" }}>{a.verdicts?.[x]?.comment || <span style={{ color: "var(--muted)" }}>—</span>}
+                        {(a.verdicts?.[x]?.before ?? []).map((v: any, i: number) => <div key={i} className="field help" style={{ margin: "4px 0 0" }}>Earlier, by {v.by} on {v.at}: {v.verdict} (v{v.ver}){v.comment ? `. ${v.comment}` : ""}</div>)}</td> : null}
                       {open ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${x}`} onClick={() => remove(kind, x)}><Icon name="x" />Remove</button></td> : null}
                     </tr>
                   );

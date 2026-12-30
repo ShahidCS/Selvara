@@ -3,7 +3,7 @@ import { useState } from "react";
 import { DATA } from "@/lib/data";
 import { API_ON } from "@/lib/rbac";
 import { Segmented } from "@/components/ui";
-import { evidenceExpired, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, TEST_FREQUENCIES, TEST_PASS_GRACE_DAYS, TEST_RESULTS, testDueState, testPassUntil } from "@/lib/rulesWs";
+import { evidenceExpired, INTEGRATION_DEACTIVATE_BLOCK, INTEGRATION_RESULT_BLOCK, isIntegrationTest, LAST_CHECK_RULE, TEST_FREQUENCIES, TEST_PASS_GRACE_DAYS, TEST_RESULTS, testDueState, testPassUntil } from "@/lib/rulesWs";
 import { Chip, SelectList } from "@/components/ui";
 import { iAm } from "@/lib/grcSod";
 import { bumpData, useApp, useData } from "@/lib/store";
@@ -13,6 +13,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 import { useGo } from "@/lib/route";
 import { Empty, Icon, Page, RowActions, Table, When } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
+import { askReason } from "@/components/kit/ReasonDialog";
 import * as svc from "@/features/controls/services/controls";
 import { testChip } from "./controlDialogs";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
@@ -31,7 +32,8 @@ export function TestDetail({ id }: { id: string }) {
   const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast("Re-evaluated " + t.id + " from its latest result"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
-  const off = async () => { try { await svc.deactivateTest(id); wsLog("test.deactivated", id, "Control"); L.toast("Test deactivated"); go("/ws/controls"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
+  const off = () => askReason(L, { title: `Deactivate ${t.id}?`, label: "", confirm: "Deactivate", danger: true, focusCancel: true, intro: `The test stops and cannot be brought back. ${t.controls.length ? `The controls it supports then follow their other tests. ${LAST_CHECK_RULE} A control an audit holds frozen keeps its status until that audit is complete.` : ""}`,
+    run: async () => { await svc.deactivateTest(id); wsLog("test.deactivated", id, "Control"); go("/ws/controls"); return "Test deactivated"; } });
 
   return (
     <Page title={t.name} rid={t.id} back={back} acts={<>

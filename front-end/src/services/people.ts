@@ -2,7 +2,7 @@
  * what the caller needs for wsLog / toast; the caller then does wsLog / toast / bumpData.
  * The real API MUST enforce authorization, step-up / four-eyes for MFA reset and offboarding, and write the audit entry itself. */
 import { DATA } from "@/lib/data";
-import { registerKind, settle } from "@/lib/approvalFlow";
+import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { modAllowed } from "@/lib/rbac";
@@ -17,11 +17,13 @@ import { assertNotSelf, assertRole, isSamePerson, SodError, SOD } from "@/lib/so
 import { appStore, bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { apiFetch, viaApi } from "./http";
+import { endDelegationsOf } from "./delegation";
 import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { wsPost } from "./ws";
 import { API_ON } from "@/lib/rbac";
-import { eligibleApprovers, KIND_MEMBER, validateResetFields } from "./mfa";
+import { eligibleApprovers, endRecoveryLinks, KIND_MEMBER, recoveryStale, validateResetFields } from "./mfa";
+import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import type { OffboardLeft } from "@/lib/offboard";
 import type { ResetFields } from "./mfa";
 
@@ -47,7 +49,7 @@ export function initPerson(p: any) {
 }
 
 /** Pending four-eyes requests for People (shown by PendingApprovals). */
-export const KINDS = [KIND_MEMBER, "offboard"];
+export const KINDS = [KIND_MEMBER, RECOVERY_MEMBER, "offboard"];
 export const eligibleMemberApprovers = (subject: string) => eligibleApprovers(["admin", "owner"], subject);
 export const isPrivilegedPerson = (p: any): boolean => holdsPrivilegedAccess(p.name) || isPrivilegedRoleName(memberRole(p));
 const pendingFor = (kind: string, subject: string) => approvals.get().list.some((a) => a.status === "Pending" && a.kind === kind && isSamePerson(a.subject, subject));
@@ -72,18 +74,46 @@ export function requestMemberMfaReset(input: ResetFields & { personId: string })
       kind: KIND_MEMBER, title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.name], ttlHours: SOD.MFA_RESET_REQUEST_TTL_H, ticket: clean.ticket, domain: "ws",
       payload: { personId: p.id, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } },
     });
-    wsLog("person.mfa.reset.requested", `${p.name}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
+    wsLog("person.mfa.reset.requested", `${p.name}; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
     return { name: p.name as string, id: ap.id };
   });
 }
+/** Why a person cannot be restored with a password recovery now, or null (the server's rule, ws/people.ts passwordRecovery). */
+export const recoveryWhy = (p: any): string | null => roleReason("request a password recovery", "admin") || recoveryPersonWhy(p);
+/** The part about the person, checked again when the request is approved. */
+function recoveryPersonWhy(p: any): string | null {
+  return !p ? "This person is not an active member of the company." : (p.contractor ? "Contractors do not sign in to Selvara." : p.suspended ? "This member is suspended. Resume them first." : p.mfa ? RECOVERY_HAS_APP : null);
+}
+/** Asks to restore a member who forgot their password before adding an authenticator. The link goes out only on the final approval. */
+export function requestPasswordRecovery(input: ResetFields & { personId: string }) {
+  if (API_ON) return post<{ id: string; needs: number }>(`/people/${encodeURIComponent(input.personId)}/password-recovery`, { checks: [input.checks?.callback, input.checks?.sponsor, input.checks?.idCheck], reason: input.reason, reasonText: input.reasonText, ticket: input.ticket, approver: input.approver })
+    .then((r) => ({ name: String(findPerson(input.personId)?.name ?? ""), id: r.id }));
+  return Promise.resolve().then(() => {
+    settle();
+    assertRole("request a password recovery", "admin");
+    if (!canManagePeople(appStore.get().role)) throw new SodError("Not permitted.");
+    const p = findPerson(input.personId); if (!p) throw new SodError("Person not found.");
+    assertNotSelf("you cannot ask to restore your own sign-in", p.name);
+    const why = recoveryWhy(p); if (why) throw new SodError(why);
+    if (pendingFor(RECOVERY_MEMBER, p.name)) throw new SodError("A password recovery is already pending for this person.");
+    const eligible = eligibleMemberApprovers(p.name); const needs: 1 | 2 = isPrivilegedPerson(p) ? 2 : 1;
+    if (eligible.length < needs) throw new SodError(`This request needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
+    const clean = validateResetFields(input, eligible, RECOVERY_REASONS); endRecoveryLinks(RECOVERY_MEMBER, p.name);
+    const ap = requestApproval({ kind: RECOVERY_MEMBER, title: `Password recovery for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.name], ttlHours: SOD.MFA_RESET_REQUEST_TTL_H, ticket: clean.ticket, domain: "ws",
+      payload: { personId: p.id, reason: clean.reason, reasonText: clean.reasonText, approver: clean.approver, checks: { callback: true, sponsor: true, idCheck: true } } });
+    wsLog("person.password.recovery.requested", `${p.name}; reason: ${clean.reason}; ticket ${clean.ticket}; named approver ${clean.approver}; ${needs} approval(s) needed; identity checks confirmed; request ${ap.id}`, "Access");
+    return { name: p.name as string, id: ap.id };
+  });
+}
+recoveryStale[RECOVERY_MEMBER] = (a) => recoveryPersonWhy(findPerson(String(a.payload.personId)));
 registerKind(KIND_MEMBER, {
-  describe: (a) => `${a.payload.reason} · ticket ${a.ticket}`,
+  describe: (a) => `Ticket ${a.ticket}`,
   apply: (a) => {
     const u = findPerson(String(a.payload.personId)); if (!u) return;
     u.mfa = false; u.sessionsRevoked = true; u.mustReenrol = true; u.recoveryCodesValid = false;
-    wsLog("person.mfa.reset", `${u.name}; approved by ${a.approvals.map((x) => x.by).join(", ")}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
+    wsLog("person.mfa.reset", `${u.name}; approved by ${a.approvals.map((x) => x.by).join(", ")}; reason: ${a.payload.reason}; ticket ${a.ticket}; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated`, "Access");
   },
-  closed: (a) => { wsLog("person.mfa.reset." + a.status.toLowerCase(), `${a.subject}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("person.mfa.reset." + a.status.toLowerCase(), `${a.subject}; ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Revokes every access grant of a person and closes their open access requests. Returns the number of grants removed. */
@@ -155,7 +185,7 @@ export function offboardPreview(id: string): Promise<OffboardLeft> {
 function executeOffboard(p: any, transferTo: string, approvedBy: string): { name: string; revoked: number } {
   const revoked = revokeAllAccess(p, "offboarding");
   const moved = transferOwnership(p, transferTo);
-  DATA.people = DATA.people.filter((x) => x.id !== p.id);
+  endDelegationsOf(p.name, "offboarded"); DATA.people = DATA.people.filter((x) => x.id !== p.id); endRecoveryLinks(RECOVERY_MEMBER, p.name);
   wsLog("person.offboarded", `${p.name}, items → ${transferTo}; ${revoked} access grant(s) revoked; ${moved}${approvedBy ? "; approved by " + approvedBy : ""}`, "Access");
   bumpData();
   return { name: p.name as string, revoked };
@@ -167,7 +197,7 @@ registerKind("offboard", {
     if (memberRole(p) === ADMIN_ROLE && adminCount() <= 1) { wsLog("person.offboard.blocked", `${p.name}; last remaining admin`, "Access"); return; }
     executeOffboard(p, String(a.payload.transferTo), a.approvals.map((x) => x.by).join(", "));
   },
-  closed: (a) => { wsLog("person.offboard." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("person.offboard." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Offboarding. Accounts holding privileged access (Admin / Super admin grants or a privileged role) need a second approver; otherwise it completes now.

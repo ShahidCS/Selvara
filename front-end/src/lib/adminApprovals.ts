@@ -1,7 +1,8 @@
 /* Glue between the generic approvals engine (approvals.ts) and the platform-admin modules (Billing, Rates).
  * Dual control for admin finance / rate overrides: initiator and approver are different, BOTH are elevated super admins
  * (docs/security/SOD_MATRIX.md sections 2 and 3). Added file: the engine itself is not modified. UI-side demo; the real API enforces the same rules. */
-import { approve, getApproval, reject, requestApproval, sweepExpired, whyCannotApprove, withdraw, approvals, type Approval } from "./approvals";
+import { getApproval, requestApproval, sweepExpired, whyCannotApprove, withdraw, approvals, type Approval } from "./approvals";
+import { approve, reject } from "./approverReason";
 import { ELEVATE_TEXT, assertElevated, elevationLive } from "./elevation";
 import { clampText } from "./security";
 import { SodError, assertRole, getActor, isSamePerson } from "./sod";

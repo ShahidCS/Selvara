@@ -8,7 +8,7 @@ import type { OffboardLeft } from "@/lib/offboard";
 import { ROPA_VERSION_KIND } from "@/lib/ropaRegister";
 import type { Audit } from "./audits";
 import { contributors, type Evidence } from "./evidence";
-import { ER_KIND, requestsOfEvidence, type EvidenceRequest } from "./evidenceRequests";
+import { ER_KIND, requestsOfEvidence, tellRequester, type EvidenceRequest } from "./evidenceRequests";
 import { pendingOf } from "./foureyes";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import type { Contractor } from "./people";
@@ -58,7 +58,7 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
     for (const x of batch) {
       const r = x.data; const fits = (w: Who, role: string) => !!w.id && !erAssigneeBlock({ role, self: w.id === r.requesterId || (r.coRequesters ?? []).some((c) => c.userId === w.id), name: w.name });
       const next = fits(to, "admin") ? to : t.actor.id !== p.id && fits(t.actor, t.actor.role) ? { id: t.actor.id, name: t.actor.name } : null; // `to` is always an admin or owner
-      if (!next) { kept++; await t.audit("evidence.request.unassigned", `${r.id}: ${p.name} was offboarded and ${to.name || "the recipient"} asked for this evidence; ${r.requester} assigns someone else`, "Control"); await t.notify(r.requesterId, `${p.name} was offboarded and cannot answer ${r.title}. Reassign the request to someone else.`, erPath(r.id)); continue; }
+      if (!next) { kept++; await t.audit("evidence.request.unassigned", `${r.id}: ${p.name} was offboarded and ${to.name || "the recipient"} asked for this evidence; ${r.requester} assigns someone else`, "Control"); await tellRequester(t, r, `${p.name} was offboarded and cannot answer ${r.title}. Reassign the request to someone else.`, erPath(r.id)); continue; }
       if (!take()) return false;
       const drop = r.drafts.map((f) => f.path); files.push(...drop); r.drafts = [];
       r.assigneeId = next.id; r.assignee = next.name; r.notified = { ...r.notified, reminder: null };
@@ -67,7 +67,7 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
       await t.update(ER_KIND, x.id, r, x.version); asked++;
       await t.audit("evidence.request.reassigned", `${r.id}: ${p.name} → ${next.name} by ${by}; due ${r.due}; reason: offboarding${drop.length ? `; ${drop.length} unsubmitted file(s) of ${p.name} discarded` : ""}`, "Control");
       await t.notify(next.id, `${r.title}, due ${r.due}, is now yours to answer: ${p.name} was offboarded.`, erPath(r.id));
-      if (r.requesterId !== next.id) await t.notify(r.requesterId, `${r.title} (${r.id}) moved from ${p.name}, who was offboarded, to ${next.name}.`, r.byAuditor ? undefined : erPath(r.id));
+      if (r.requesterId !== next.id) await tellRequester(t, r, `${r.title} (${r.id}) moved from ${p.name}, who was offboarded, to ${next.name}.`, r.byAuditor ? undefined : erPath(r.id));
     }
   });
   for (const x of await t.list<Audit>("audit")) {

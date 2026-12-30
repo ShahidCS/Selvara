@@ -143,6 +143,22 @@ describe("acceptance (item 8)", () => {
     expect((await second(p.taylor, id)).status).toBe(200);
     expect((await riskOf(p.jordan, id)).status).toBe("Accepted");
   });
+  it("second approval by a Risk Manager: a Risk Analyst's own duty does not count, the setting says who gives it, and nobody qualifying is said when it is recorded", async () => {
+    const p = await team(); const def = GOVERNANCE.find((x) => x.key === "risk.authority.medium")!; // Ana is a Risk Manager by role
+    expect(def.help).toContain("a Company Admin or Process Owner (on the Regulated plan, a Process Owner or Compliance Lead) who also holds the Risk Manager duty");
+    expect(def.help).toContain("A Risk Analyst holds the duty by role but does not give this approval");
+    await setting(p.jordan, "risk.fourEyesFrom", "low"); await setting(p.jordan, "risk.authority.medium", "risk_manager");
+    for (const [rl, ri] of [[1, 2], [2, 3]]) { // Low and Medium
+      const id = await approvedRisk(p, rl, ri);
+      expect(err(await accept(p.jordan, id))).toBe(riskNoDeciderText("a Company Admin or a Process Owner who holds the Risk Manager duty"));
+      expect((await riskOf(p.jordan, id)).pendingAcceptance).toBeUndefined();
+    }
+    expect(log("risk.acceptance.second_requested")).toEqual([]);
+    await call("POST", `team/members/${p.casey.id}/duties`, { duty: "risk_manager", on: true, reason: "Second line for the risk programme" }, p.jordan.cookie); p.casey.cookie = await signIn(p.casey.email);
+    const id = await approvedRisk(p, 2, 3); expect(body(await accept(p.jordan, id))).toMatchObject({ pending: true });
+    expect(err(await second(p.ana, id))).toBeTruthy(); expect((await riskOf(p.jordan, id)).status).toBe("Open");
+    expect((await second(p.casey, id)).status).toBe(200); expect((await riskOf(p.jordan, id)).status).toBe("Accepted");
+  });
   it("a High residual goes to the Risk Committee: on the Regulated plan only its members decide", async () => {
     const p = await team();
     dir.govPlatform.set(ACME, { tier: "regulated", locks: {} });

@@ -43,9 +43,10 @@ export function VendorFormPage() {
   const [data, setData] = useState<"" | "yes" | "no">("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const pf = usePrefilled();
-  const fill = (v: Record<string, string>) => {
+  const fill = (all: Record<string, string>, rest?: boolean) => {
+    const v = pf.take(all, rest);
     if (v.name !== undefined) setName(v.name); if (v.cat !== undefined) setCat(v.cat); if (v.tier !== undefined) setTier(v.tier); if (v.score !== undefined) setScore(v.score);
-    pf.mark(Object.keys(v));
+    return Object.keys(v).length;
   };
   const dirty = !busy && (name !== "" || cat !== "" || tier !== "Medium" || score !== "75" || data !== "");
   const { allowLeave } = useUnsavedGuard(dirty, L);
@@ -144,7 +145,7 @@ export function WaiverFormPage({ id }: { id: string }) {
   const inv = (f: string) => ({ "aria-invalid": errField === f, "aria-describedby": errField === f ? "vw-err" : undefined });
   useEffect(() => { if (errField) document.getElementById("vw-" + errField)?.focus(); }, [errField, err]);
   const submit = useSubmit({ run: () => svc.requestWaiver(id, { type, reason, expires: exp }), allowLeave, setErr, setBusy,
-    done: (r) => { wsLog("vendor.waiver.requested", r.type + " for " + r.name, "Vendor"); L.toast("Waiver requested; a different admin or owner must approve it"); bumpData(); go(rec); } });
+    done: (r) => { wsLog("vendor.waiver.requested", `${r.type} for ${r.name} until ${exp}; reason: ${reason.trim()}`, "Vendor"); L.toast("Waiver requested; a different admin or owner must approve it"); bumpData(); go(rec); } });
   if (!v) return <Missing />;
   if (!vendorCanManage(role)) return <Denied title="Request waiver" back={back} />;
   return (

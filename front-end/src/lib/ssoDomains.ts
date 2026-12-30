@@ -49,3 +49,25 @@ export const inVerifiedDomain = (email: string, domains: readonly Pick<CompanyDo
   const d = email.trim().toLowerCase().split("@").pop()!.replace(/\.$/, "");
   return domains.some((x) => x.status === "Verified" && x.domain === d);
 };
+
+/* "Single sign-on required: Everyone" (owner decision 2026-12-29; SOD_MATRIX section 38): every active member must be in a verified domain when it
+   comes into force, and while it is in force nobody outside them is invited, added or let back in. The server decides (server/sso/enforce.ts). */
+export interface OutsidePerson { name: string; email: string }
+/** The most people a refusal names; it counts the others. */
+export const OUTSIDE_NAMED = 20;
+const listed = (people: readonly OutsidePerson[]) => `${people.slice(0, OUTSIDE_NAMED).map((p) => `${p.name} (${p.email})`).join(", ")}${people.length > OUTSIDE_NAMED ? ` and ${people.length - OUTSIDE_NAMED} more` : ""}`;
+/** Why "Everyone" cannot be required while these members are outside the verified domains, or null. `named` false: how many, not who (for
+ *  Selvara platform staff). */
+export function outsideBlock(people: readonly OutsidePerson[], named = true): string | null {
+  const n = people.length; if (!n) return null;
+  const who = named ? `: ${listed(people)}` : "";
+  return `${n} active member${n === 1 ? " is" : "s are"} outside ${named ? "your" : "the company's"} verified domains and could not sign in${who}. ${named ? "V" : "The company can v"}erify their domain, give them an account at a verified domain or end their membership first, or choose "People in the verified domains".`;
+}
+/** Why a verified domain cannot be removed while "Everyone" is required and these members are in no other verified domain, or null. */
+export const domainInUse = (domain: string, people: readonly OutsidePerson[]): string | null => (people.length
+  ? `${domain} cannot be removed while single sign-on is required for everyone: ${people.length} active member${people.length === 1 ? "" : "s"} could not sign in without it: ${listed(people)}. Give them an account at another verified domain or end their membership first, or choose "People in the verified domains".` : null);
+/** Why an address outside the verified domains cannot be invited, added or let back in while "Everyone" is set. `paused`: the plan does not
+ *  include single sign-on now, or the requirement waits after its return. */
+export const outsideLater = (email: string, paused = false) => paused ? `This company requires single sign-on for everyone. The requirement is paused now, and ${email} is outside its verified domains, so this person could not sign in once it applies again. Use an address at a verified domain, or stop requiring single sign-on first.` : `This company requires single sign-on for everyone, and ${email} is outside its verified domains, so this person could not sign in. Use an address at a verified domain, verify theirs, or require single sign-on only for people in the verified domains.`;
+/** The same for the person who opens an invitation sent before it came into force. */
+export const outsideInvited = (company: string) => `${company} now requires single sign-on for everyone, and this invitation is for an address outside its verified domains. Ask a company admin of ${company} what to do next; you do not need to do anything here.`;

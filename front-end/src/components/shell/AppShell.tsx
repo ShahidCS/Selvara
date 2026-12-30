@@ -7,8 +7,8 @@ import { installTabKeys } from "@/lib/tabKeys";
 import { appStore, loadPersisted, persist, setModState, useApp, useData } from "@/lib/store";
 import { restoreSession, signOut } from "@/lib/session";
 import { acct } from "@/lib/accountSecurity";
-import { clearResume, keepForResume, peekResume, restoreFields, resumeWaitsFor, snapshot } from "@/lib/sessionEnd";
-import { loadWorkspace, openWorkspace, wsMeta } from "@/services/ws";
+import { changedSince, clearResume, keepForResume, keptDialog, keptFieldsHere, noteSaved, peekResume, restoreDialog, restoreFields, resumeWaitsFor, snapshot, watchTyping } from "@/lib/sessionEnd";
+import { loadWorkspace, openWorkspace, recordVersionFor, wsMeta } from "@/services/ws";
 import { companyChange } from "@/lib/pageCompany";
 import { IdentityHost, StepUpHost } from "@/components/kit/StepUp";
 import { ClosingBanner } from "@/components/kit/ClosingBanner";
@@ -16,7 +16,7 @@ import { DelegationBanners } from "@/components/kit/DelegationBanners";
 import { accountLabel } from "@/lib/accountSections";
 import { confirmSession, watchCompany } from "@/services/authApi";
 import { loadDemoZones } from "@/services/timeZone";
-import { API_MODE, onSessionEnded } from "@/services/http";
+import { API_MODE, onChangeSaved, onSessionEnded } from "@/services/http";
 import { getWelcome, welcomeText } from "@/lib/accountSecurity";
 import { brandAttr } from "@/lib/brand";
 import { TEAM_SETTINGS } from "@/services/team";
@@ -79,7 +79,7 @@ function Frame({ children }: { children: ReactNode }) {
   useEffect(() => installTabKeys(), []); // arrow keys on every tab bar
   // both first checks keep why the session ended, as the later ones do: in production a 401 to this tab while it was signed in (the page and
   // the person are read before it signs out, so the sign-in page says why)
-  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession(() => keepForResume(snapshot(), "ended")).then((ok) => { setConfirmed(ok); setAnswered(true); }); else { checkDemoSession(); loadDemoZones(); } }, []);
+  useEffect(() => { loadPersisted(ROLES.map((r) => r.id)); if (API_MODE === "http") void confirmSession(() => keepForResume(snapshot(recordVersionFor), "ended")).then((ok) => { setConfirmed(ok); setAnswered(true); }); else { checkDemoSession(); loadDemoZones(); } }, []);
   useEffect(() => {
     if (API_MODE === "http") return;
     const iv = setInterval(() => { if (appStore.get().signedIn) checkDemoSession(); }, 30_000);
@@ -88,9 +88,11 @@ function Frame({ children }: { children: ReactNode }) {
   // production: a 401 from the API means the server ended the session (idle or absolute limit, or ended elsewhere)
   useEffect(() => {
     if (API_MODE !== "http") return;
-    onSessionEnded(() => { if (!appStore.get().signedIn) return; keepForResume(snapshot(), "ended"); signOut(false); });
-    return () => onSessionEnded(null);
+    onSessionEnded(() => { if (!appStore.get().signedIn) return; keepForResume(snapshot(recordVersionFor), "ended"); signOut(false); });
+    onChangeSaved(noteSaved);
+    return () => { onSessionEnded(null); onChangeSaved(null); };
   }, []);
+  useEffect(() => watchTyping(), []);
   // after signing in again: the kept form values go back into the same page once its form has rendered
   const path = router.asPath;
   useEffect(() => {
@@ -99,14 +101,30 @@ function Frame({ children }: { children: ReactNode }) {
     if (!s.signedIn || !confirmed || !appStore.get().signedIn) return;
     const here = window.location.pathname + window.location.search;
     if (!resumeWaitsFor(here)) { if (peekResume()) clearResume(); return; }
-    let tries = 0;
-    const t = window.setInterval(() => {
+    // the fields appear once the page's records have loaded (up to 30 seconds); a few may only appear after another one is filled in
+    let tries = 0, more = 0, n = 0, t = 0, unlike = 0, changed = false;
+    const back = (what: string) => L.toast(changed ? `${what} The record was changed since: check each field before you save.` : `${what} Check ${what.startsWith("What") ? "it" : "them"}, then save.`, "info", { ms: changed ? 9000 : 7000 });
+    // text typed in a dialog waits until the person opens the same dialog again on this page
+    const typedHere = "What you typed here before is back.";
+    const reopened = () => {
+      changed = changedSince(recordVersionFor); const r = restoreDialog(here); unlike = r === "other" ? unlike + 1 : 0;
+      if (r === "back") back(typedHere);
+      // a moment for the dialog to load; then the person decides, for this may be about another record
+      else if (unlike === 5) L.toast(`What you typed in “${keptDialog(here)}” before is kept, but this dialog shows something else now.`, "info", { ms: 12_000, action: { label: "Fill it in here", run: () => { if (restoreDialog(here, true) === "back") back(typedHere); } } });
+      if (keptDialog(here) === null) window.clearInterval(t);
+    };
+    const fields = () => {
       tries += 1;
-      if (!document.querySelector("#content form") && tries < 40) return;
-      window.clearInterval(t);
-      const n = restoreFields(here);
-      if (n) L.toast("Your unsaved changes are back. Check them, then save.", "info", { ms: 7000 });
-    }, 100);
+      if (!more && peekResume()?.fields && !keptFieldsHere() && tries < 300) return;
+      more += 1; changed ||= changedSince(recordVersionFor); const last = more >= 10 || tries >= 300;
+      n += restoreFields(here, last);
+      if (!last && resumeWaitsFor(here)) return;
+      window.clearInterval(t); const dialog = keptDialog(here);
+      if (n) back("Your unsaved changes are back.");
+      else if (dialog !== null) L.toast(`What you typed in “${dialog}” is kept. Open it again to get it back.`, "info", { ms: 9000 });
+      if (dialog !== null) t = window.setInterval(reopened, 300);
+    };
+    t = window.setInterval(fields, 100);
     return () => window.clearInterval(t);
   }, [s.signedIn, confirmed, path, L]);
   // signed out: every shell route goes to the sign-in page (DEMO ONLY: the real API must authenticate every request, see lib/session.ts)

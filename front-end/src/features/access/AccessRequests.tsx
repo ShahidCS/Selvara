@@ -1,4 +1,5 @@
 import { Chip, DataTable, Empty, type DTColumn, RowActions } from "@/components/ui";
+import { ApproverReasons, ReasonGiven } from "@/components/kit/requestReasons";
 import { useLayer } from "@/hooks/useLayer";
 import { sodMessage } from "@/lib/approvalFlow";
 import { bumpData, useApp } from "@/lib/store";
@@ -10,8 +11,8 @@ type Req = any;
 export function AccessRequests({ canAct }: { canAct: boolean }) {
   const L = useLayer(); const role = useApp((s) => s.role);
   const rows = svc.visibleRequests(role); // a Member sees the requests for them or raised by them (as the server serves them)
-  const decide = (r: { id: string; user: string; system: string }, d: svc.AccessDecision) => L.openModal(d === "Approved" ? "Approve access request" : "Deny access request", (close) => (
-    <DecisionForm record={r.id} title={`${r.user} → ${r.system}. Your decision and reason are written to the audit log.`} verb={d === "Approved" ? "Approve" : "Deny"} close={close}
+  const decide = (r: Req, d: svc.AccessDecision) => L.openModal(d === "Approved" ? "Approve access request" : "Deny access request", (close) => (
+    <DecisionForm record={r.id} title={`${r.user} → ${r.system}. Your decision and reason are written to the audit log.`} verb={d === "Approved" ? "Approve" : "Deny"} close={close} given={<><ReasonGiven by={svc.requesterOf(r)} reason={r.reason === "—" ? "" : r.reason} /><ApproverReasons votes={svc.decisionsOf(r)} /></>}
       onSubmit={async (reason) => {
         try {
           const out = await svc.decideRequest(r.id, d, reason);
@@ -21,6 +22,7 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
         } catch (e) { L.toast(sodMessage(e, "Could not record the decision"), false); }
       }} />
   ));
+  const settled = (r: Req) => (r.status === "Approved" || r.status === "Denied" ? svc.decisionsOf(r) : []);
   if (!rows.length) return <Empty icon="access" title="No requests">No access requests are open.</Empty>;
   const cols: DTColumn<Req>[] = [
     { key: "id", header: "ID", nowrap: true, value: (r) => r.id, locked: true, render: (r) => <span className="strong num">{r.id}</span> },
@@ -36,7 +38,8 @@ export function AccessRequests({ canAct }: { canAct: boolean }) {
         </>
       );
     } },
-    { key: "firstApprover", header: "First approver", emptyWhen: (r) => !(r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover), value: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? r.firstApprover : "", render: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? r.firstApprover : <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "firstApprover", header: "First approver", emptyWhen: (r) => !(r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover), value: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? r.firstApprover : "", render: (r) => r.status === "Pending" && svc.isPrivilegedRequest(r) && r.firstApprover ? <ApproverReasons votes={svc.decisionsOf(r)} label="" /> : <span style={{ color: "var(--muted)" }}>—</span> },
+    { key: "decided", header: "Decided by", emptyWhen: (r) => !settled(r).length, value: (r) => settled(r).map((x) => `${x.by}${x.reason ? `: ${x.reason}` : ""}`).join("; "), render: (r) => (settled(r).length ? <><ApproverReasons votes={settled(r).filter((x) => !x.denied)} /><ApproverReasons votes={settled(r).filter((x) => x.denied)} label="Denied by" /></> : <span style={{ color: "var(--muted)" }}>—</span>) },
     { key: "act", header: "Actions", align: "end", locked: true, render: (r) => {
       const why = r.status === "Pending" && canAct ? svc.whyCannotDecideRequest(r) : null;
       return r.status === "Pending" ? (canAct ? (

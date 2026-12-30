@@ -93,7 +93,7 @@ describe("demonstration: policy approvals through the approvals queue", () => {
     await expect(approveVersion(id, { reason, hash: r.hash })).rejects.toThrow(policyReviewExpired());
     expect(a.status).toBe("Expired"); expect(work(id).status).toBe("Draft"); expect(work(id).requestId).toBeUndefined(); expect(work(id).approver).toBeUndefined();
     expect(findPolicy(id)!.changeLog.at(-1)).toMatchObject({ by: "Deadline passed", action: "Review request expired" });
-    expect(logged("policy.review.expired").filter((e) => e.target.startsWith(id))).toHaveLength(1);
+    expect(logged("policy.review.expired").filter((e) => e.target.startsWith(id)).map((e) => e.actor)).toEqual(["System"]);
     expect(logged("approval.policy.approve.expired").some((e) => e.target.includes(a.id))).toBe(true);
     expect(lapseReviews().has(id)).toBe(false); // once
     await expect(approveVersion(id, { reason, hash: r.hash })).rejects.toThrow(); // a draft: nothing to approve

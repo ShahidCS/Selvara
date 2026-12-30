@@ -7,18 +7,23 @@ import { approvalSeatRefusal } from "./seats";
 import { scalarText } from "@/server/text";
 import { sendMail } from "./mail";
 import { approvalBlock, companyBlock, elevationBlock, OWNER_KEEPS_ADMIN, reasonBlock } from "@/lib/rules";
+import { requestReason } from "@/lib/requestReason";
 import { isEmail } from "@/lib/security";
 import { GOVERNANCE, isTier, locksBlock, tierDefault, tierLimit } from "@/lib/governance";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow, Log, Outcome } from "./directory";
 import type { AuditRow, Deps, Profile } from "./types";
+import { RESET_REVIEW_KINDS, resetReview } from "@/lib/resetReview";
 import { ASSIST_REFUSED, elevationSession, GOVERNANCE_KIND, REINVITE_KIND, type PlatformAuditRow, type PlatformKind, type ReinviteOpenInvite } from "./platform";
 import { applyGroup8, group8Check } from "./admin8";
 import { CLOSE_KIND, openClosure, pstoreOf as closurePstore } from "./closure";
 import { heldLabels } from "@/lib/retention";
 import { logSecurityEvent } from "./errors";
-import { endUncoveredSessions, enforceBlock } from "./sso/enforce";
+import { breakGlassAfterSave, breakGlassLeft } from "./sso/breakGlass";
+import { endUncoveredSessions, enforceBlock, outsideRefusal } from "./sso/enforce";
+import { settleRequirement } from "./sso/planPause";
 import { flagGovernanceChange } from "./ws/audits";
+import { endLostDelegations } from "./ws/delegation";
 import { verifyAssertion } from "@/lib/webauthn";
 import { EXPECTED_HEAD_FORMAT, anchorText, chainText, parseExpectedHead } from "@/lib/auditHead";
 import { ISO_DAY, REFUSAL_TEXT, checkpointLineText } from "@/lib/auditCheckpoint";
@@ -166,6 +171,7 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
       if (co.admins > 0) return err(409, "This company has an active admin. Its admins invite people from Team & Rules.");
       const open = await d.plat.reinviteOpenInvite(c.p.id, co.id, adminEmail, now); if (open) return err(409, REINVITE_OPEN[open]); // only these two (0032)
       const p = await d.store.profileByEmail(adminEmail); if (p && (await d.dir.platformRole(p.id))) return err(409, "Platform staff cannot be a company admin.");
+      const out = await outsideRefusal(d, co.id, adminEmail); if (out) return err(409, out);
       if (await d.plat.pendingApproval(c.p.id, REINVITE_KIND, co.id, now)) return err(409, "A request to invite a first admin to this company is already pending.");
       const none = await needSecond(d, c); if (none) return err(409, none);
       const title = `Invite a new first admin to ${co.ref} (${co.name}): ${adminEmail}`;
@@ -233,8 +239,9 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     return ok(rows.map((x) => {
       const status = x.status === "Pending" && x.expiresAt <= now ? "Expired" : x.status;
       const rule = status === "Pending" ? approvalBlock({ key: c.p.id, base: c.a.role }, { status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, now) : null;
-      return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null,
+      return { id: x.id, kind: x.kind, title: x.title, requestedBy: x.requestedByName, status, createdAt: x.createdAt, expiresAt: x.expiresAt, reason: x.decidedReason ?? null, asked: requestReason(x.payload),
         votes: x.votes.map((v) => ({ by: v.byName, at: v.at, reason: v.reason })), mine: x.requestedBy === c.p.id, ...(x.kind === CLOSE_KIND && status === "Pending" ? { holds: heldLabels(held?.get(String(x.payload.companyId)) ?? []) } : {}), named: x.payload.namedName ?? null, payload: summary(x.payload),
+        ...(RESET_REVIEW_KINDS.includes(x.kind) ? { review: resetReview(x.payload) } : {}), // what the approver reads first; platform staff only
         block: rule ?? (status === "Pending" && x.payload.named && x.payload.named !== c.p.id ? `Only the named approver (${String(x.payload.namedName)}) can decide this request.` : null) ?? (status === "Pending" && !live ? ELEVATE_FIRST : null) };
     }));
   });
@@ -249,12 +256,12 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     if (row?.payload.named && row.payload.named !== c.p.id) return err(403, `Only the named approver (${String(row.payload.namedName)}) can decide this request.`);
     // what the change checks in the directory and the platform is read before the decision's transaction (connGuard.ts)
     const checked = decision === "approve" && row ? await group8Check(d, row, c.p.id) : { id: "", block: null };
-    let after: (() => Promise<void>) | undefined; // set again if the decision is retried; run only once it has committed
+    let after: (() => Promise<string | void>) | undefined; let warning: string | void; // set again if the decision is retried; run only once it has committed
     const out = await d.plat.decideApproval(actor, id, decision === "approve", why, d.now(), log(d, r, c), async (q, a, by) => { after = await applyGroup8(d, q, a, by, { id: c.p.id, name: c.p.person, ip: r.ip }, checked); });
-    if (out.ok && after) await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
+    if (out.ok && after) warning = await after().catch(() => undefined); // never fails the committed decision (sendMail logs its own failures)
     // gap G4: a tier or lock change during an engagement's covered period is flagged to its auditors
     if (out.ok && decision === "approve" && row?.kind === GOVERNANCE_KIND && typeof row.payload.companyId === "string") await flagGovernanceChange(d, row.payload.companyId, `Selvara changed the plan tier or locks: ${row.title}`).catch(() => undefined);
-    return outcome(out);
+    return out.ok && warning ? ok({ status: out.status, warning: `${warning}.` }) : outcome(out);
   });
 
   /* ---------- credential storage (gap G5; ADR-006 VC-31 and VC-32; migration 0045) ---------- */
@@ -285,14 +292,18 @@ export function adminRoutes(h: AdminHelpers): Record<string, H> {
     const approve = decision === "approve";
     // Migration 0043: requiring single sign-on is checked as when a company admin approves it (an active connection an admin signed in
     // through, a break-glass admin, the plan); switching it off needs none of that.
-    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip); if (b) return err(409, b); }
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { const b = await enforceBlock(d, row.tenantId, r.ip, row.detail.to, false); if (b) return err(409, b); }
+    if (approve && row.kind === "team-invite") { const out = await outsideRefusal(d, row.tenantId, String(row.detail.email ?? "")); if (out) return err(409, out); }
     if (approve) { const full = await approvalSeatRefusal(d, row.tenantId, "", row.kind, row.detail); if (full) return err(409, full); } // the plan's seats, again
     const out = await d.plat.assistDecide(c.p.id, id, approve, why, d.now(),
       h.entry(d, r, c.p, c.a, approve ? "platform.assist.approved" : "platform.assist.rejected", `${row.ref}: ${row.title} (${id}); reason: ${why}`));
     if (out === "conflict" && row.kind === "team-role" && !(await d.plat.assistRequests(c.p.id, d.now())).some((x) => x.id === id)) // 0050: closed with the refusal
       return err(409, `${OWNER_KEEPS_ADMIN} This request was closed.`);
     if (out !== "ok") return err(ASSIST_REFUSED[out].code, ASSIST_REFUSED[out].error);
-    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") await endUncoveredSessions(d, row.tenantId, r.ip); // gap G2
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce") await settleRequirement(d, row.tenantId, r.ip); // a pause for the plan ends with what made it wait
+    if (approve && row.kind === "team-setting" && row.detail.key === "sso.enforce" && row.detail.to !== "off") { await endUncoveredSessions(d, row.tenantId, r.ip); await breakGlassAfterSave(d, { tenantId: row.tenantId, id: "", ip: r.ip }); } // gap G2
+    if (approve && row.kind === "team-role") await breakGlassLeft(d, { tenantId: row.tenantId, id: "", ip: r.ip }, { name: String(row.detail.name ?? "A company admin") }, "is no longer a company admin");
+    if (approve && row.kind === "team-role") await endLostDelegations(d, { id: "", name: "System", role: "system", tenantId: row.tenantId, ip: "system" }, null); // SOD_MATRIX section 9
     if (approve && row.kind === "team-setting") await flagGovernanceChange(d, row.tenantId, `${row.title} (decided by Selvara platform staff)`).catch(() => undefined); // gap G4
     await d.store.insertNotice({ id: h.randomId(9), userId: row.requestedBy, at: d.now(), text: `Selvara platform staff ${approve ? "approved" : "rejected"} your request: ${row.title}.` }).catch(() => undefined);
     return ok({ status: approve ? "Approved" : "Rejected" });

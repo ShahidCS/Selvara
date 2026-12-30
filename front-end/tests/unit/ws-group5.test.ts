@@ -89,6 +89,7 @@ describe("audits", () => {
     const a1 = await audit(jordan.cookie, id);
     expect((await call("POST", `ws/audits/${id}/auditor-access/end`, {}, jordan.cookie)).status).toBe(400); // drafts waiting
     // management answers, accepts one finding into a real issue, declines the other
+    expect(await call("POST", `ws/audits/${id}/information-requests/${a1.irs[0].id}/close`, {}, casey.cookie)).toMatchObject({ status: 403, body: { error: "This request has no answer yet. Respond to it first, then close it." } });
     await call("POST", `ws/audits/${id}/information-requests/${a1.irs[0].id}/respond`, { response: "Attached to PBC-1" }, casey.cookie);
     const iss = body<{ issue: string }>(await call("POST", `ws/audits/${id}/findings/${a1.findings[0].id}/issue`, {}, casey.cookie)).issue;
     const issues = body<{ issues: { id: string; dueDate: string; source: string; due: string }[] }>(await call("GET", "ws/data/issues", {}, casey.cookie)).issues;

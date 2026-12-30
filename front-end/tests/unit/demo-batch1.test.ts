@@ -103,7 +103,7 @@ describe("demonstration: a hand-set Pass falls when its evidence is changed or d
   it("a control an engagement holds frozen keeps its Pass until the engagement completes", async () => {
     const { c, ev, status } = await passed(1); const a = DATA.audits.find((x) => x.id === "AUD-05")!;
     await setShared(a.id, "controls", c, true); await freezePopulations(a.id);
-    await createVersion(ev, "Corrected minutes"); expect(status()).toBe("Pass"); expect(logged("control.status.held")).toHaveLength(1);
+    await createVersion(ev, "Corrected minutes"); expect(status()).toBe("Pass"); expect(logged("control.status.held").map((e) => e.actor)).toEqual(["System"]);
     await advanceStage(a.id, "Closing with the report delivered"); expect(status()).toBe("Needs evidence");
   });
 });

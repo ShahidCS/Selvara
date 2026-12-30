@@ -12,7 +12,7 @@ import { ER_ANSWERED_TEXT, ER_UNDER_REVIEW } from "@/lib/evidenceRequests";
 import { scoped, setShared, sharedSeen } from "@/services/audits";
 import { submitRequest, viewOf, type EvRequest } from "@/services/evidenceRequests";
 import { addAttachment, createEvidence, createVersion, findEvidence, reviewEvidence, updateEvidence } from "@/features/evidence/services/evidence";
-import { archiveControl, assignControlOwnerDemo, controlImpact, createControl, createTest, decideRestore, deleteControl, pendingRestore, requestRestore, runTest, setControlStatus } from "@/features/controls/services/controls";
+import { archiveControl, assignControlOwnerDemo, controlImpact, createControl, createTest, deactivateTest, decideRestore, deleteControl, pendingRestore, requestRestore, runTest, setControlStatus } from "@/features/controls/services/controls";
 import { ControlDetail } from "@/features/controls/ControlDetail";
 import { EvidenceDetail } from "@/features/evidence/EvidenceDetail";
 import { EvidenceRequestPage } from "@/features/work";
@@ -51,6 +51,21 @@ describe("demonstration: an auditor sees accepted evidence only (BP-013)", () =>
     as("admin2"); await reviewEvidence(ev, "Accepted", "", true); expect(a.shared.evidence).toContain(ev);
     expect(logged("audit.shared.added").at(-1)!.target).toBe(`AUD-06 ${a.name}: evidence ${ev} shared with the engagement when Casey Morgan accepted it for evidence request ER-950`);
     as("auditor"); expect(viewOf(x).submissions[0].files[0].name).toBe("signed.pdf"); DATA.evidenceRequests.shift();
+  });
+});
+
+describe("demonstration: a control's last test goes (owner decision 2026-12-29)", () => {
+  it("a Pass falls to Needs evidence and its owner is told, unless other independent evidence supports it", async () => {
+    for (const backed of [false, true]) {
+      as("admin"); const { id } = await createControl({ title: `Restores are tested ${backed}`, domain: "Operations", owner: "Owen Hart" }) as { id: string }; const c = DATA.controls.find((x) => x.id === id)!;
+      const { id: test } = await createTest({ name: "Restore test", control: id } as Parameters<typeof createTest>[0]) as { id: string }; DATA.tests.find((x) => x.id === test)!.result = "Pass"; c.status = "Pass";
+      if (backed) { const ev = await item([id]); as("admin2"); await reviewEvidence(ev, "Accepted", "", true); as("admin"); }
+      await deactivateTest(test); expect(c.status).toBe(backed ? "Pass" : "Needs evidence");
+      const told = demoNoticesFor("Owen Hart").filter((n) => n.text.includes(`Restores are tested ${backed}`) && n.text.includes("Needs evidence")).map((n) => n.text);
+      expect(told).toEqual(backed ? [] : [`Control ${id} Restores are tested false, which you own, moved from Pass to Needs evidence: its last test was deactivated. Link another check, or add evidence and have someone other than you accept it.`]);
+      DATA.controls.splice(DATA.controls.indexOf(c), 1); for (const e of DATA.evidence) e.controls = (e.controls ?? []).filter((k: string) => k !== id); // the next control takes its number
+    }
+    expect(logged("control.status.changed").at(-1)!.actor).toBe("System");
   });
 });
 
@@ -123,6 +138,12 @@ describe("demonstration: archive, restore and delete a control (BP-015)", () => 
     expect(page("admin2", <ControlDetail id={id} />)).toContain("asked to restore it"); as("admin2"); await decideRestore(id, "approve", "Checked with the board");
     expect([DATA.controls.some((c) => c.id === id), DATA.tests.some((y) => y.id === t), DATA.archivedControls.length, !!pendingRestore(id)]).toEqual([true, true, 0, false]);
     await expect(deleteControl(id, "It was added by mistake")).rejects.toThrow(/linked to tests 1/);
+  });
+  it("a restored Pass that nothing supports any more falls to Needs evidence, and its owner is told with the restore", async () => {
+    as("admin"); const { id } = await createControl({ title: "Keys are rotated", domain: "Operations", owner: "Owen Hart" }) as { id: string }; const c = DATA.controls.find((x) => x.id === id)!; c.status = "Pass";
+    await archiveControl(id, "Replaced by GOV-2"); await requestRestore(id, "It is needed again"); as("admin2"); await decideRestore(id, "approve", "Checked with the board"); expect(DATA.controls.find((x) => x.id === id)!.status).toBe("Needs evidence");
+    expect(demoNoticesFor("Owen Hart").map((n) => n.text)).toContain(`Control ${id} Keys are rotated, which you own, was restored. No check or accepted evidence supports its Pass now, so it moved to Needs evidence.`);
+    DATA.controls = DATA.controls.filter((x) => x.id !== id);
   });
   it("deletes only a control that nothing ever named; a frozen one is not archived", async () => {
     as("admin"); const { id } = await createControl({ title: "Added twice", domain: "Governance", owner: "Owen Hart" }) as { id: string };

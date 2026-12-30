@@ -253,7 +253,7 @@
     },
     {
       "event": "delegation.revoked / delegation.expired",
-      "when": "ended by a person (after a step-up) or by offboarding / ran out (System)",
+      "when": "ended by a person (after a step-up), by offboarding or a suspension, or because the delegator or the delegate is no longer an active Company Admin or Process Owner / ran out (System)",
       "fields": "actor or System, time, record, id, from → to, revokedAt before and after"
     },
     {
@@ -287,6 +287,10 @@
     {
       "case": "File upload rejected",
       "behaviour": "No uploads in this module."
+    },
+    {
+      "case": "Session ends while typing",
+      "behaviour": "The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Text typed in a dialog comes back when the same dialog is opened again; a dialog that shows another record, or this one after a change, only offers it. A field the person did not change keeps what the record holds now, and a message says when the record was changed meanwhile. Passwords (also one shown as text), codes, secrets, tokens, card numbers, webhook addresses and files are never kept. Signing out in that tab, a save, or a sign-in there by somebody else or into another company removes the text."
     }
   ],
   "specific": [
@@ -929,8 +933,13 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "This account has no second factor yet, so it cannot be reset. Ask a company admin.",
+          "find": "if (!factor) return err(400, NO_FACTOR_RESET);",
           "what": "second factor required"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const recoveryDo: H = async (d, r) => {",
+          "what": "without an authenticator: only with the link of an approved password recovery"
         }
       ]
     },

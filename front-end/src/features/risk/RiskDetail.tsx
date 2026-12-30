@@ -198,7 +198,7 @@ export default function RiskDetail({ id }: { id: string }) {
   const saved = r ? riskScoresOf(r) : null;
   const next: RiskScores | null = saved ? { ...saved, ...(draft.id === id ? draft.s : {}) } : null;
   const dirty = !!saved && !!next && RISK_SCORE_FIELDS.some((f) => next[f as keyof RiskScores] !== saved[f as keyof RiskScores]);
-  useUnsavedGuard(dirty, L);
+  useUnsavedGuard(dirty, L, { stays: true });
   // a score chosen here that somebody else changed meanwhile: saving is refused as a stale copy (hooks/useRecordField.ts)
   const behind = !!saved && draft.id === id && !!draft.from && (Object.keys(draft.s) as (keyof RiskScores)[]).some((f) => draft.from![f] !== saved[f] && draft.s[f] !== saved[f]);
   useHeldVersion(r, behind, draft.version ?? null);

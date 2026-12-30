@@ -13,6 +13,7 @@ import { legalHoldOn } from "@/lib/legalHold";
 import { modAllowed, ROLES } from "@/lib/rbac";
 import { closeHoldBlock, RETENTION_DEFS } from "@/lib/retention";
 import { reasonBlock } from "@/lib/rules";
+import { billingContactLeftEntry, sameMailbox } from "@/lib/billingContact";
 import { SodError, assertRole, getActor, isSamePerson } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { USERS, nextUserId, usersFor, type TenantUser } from "@/lib/tenantUsers";
@@ -138,7 +139,9 @@ export function userAction(cid: string, uid: string, kind: UserAction) {
 export function removeUser(cid: string, uid: string) {
   return viaApi<TenantUser>(() => {
     guard("tenant user removal"); const u = userOf(cid, uid); USERS.splice(USERS.indexOf(u), 1);
-    audit("user.removed", u.name + ", " + must(cid).name, { tenant: cid }); return u;
+    const c = must(cid); audit("user.removed", u.name + ", " + c.name, { tenant: cid });
+    if (sameMailbox(c.contact.email, u.email)) { c.contact.left = true; audit("billing.contact.left", billingContactLeftEntry(c.contact.name), { tenant: cid }); } // still the named contact, with a warning
+    return u;
   }, () => del<TenantUser>(`/customers/${encodeURIComponent(cid)}/users/${encodeURIComponent(uid)}`));
 }
 export interface UserInput { name: string; email: string; role: string; country: string }
@@ -152,6 +155,7 @@ export function createUser(cid: string, v: UserInput) {
   return viaApi<TenantUser>(() => {
     guard("tenant user changes"); const cu = must(cid); const c = checkUser(v);
     const u: TenantUser = { id: nextUserId(), name: c.name, email: c.email, custId: cid, role: c.role, status: "Invited", mfa: "Not enrolled", country: c.country, last: "-" };
+    if (sameMailbox(cu.contact.email, u.email)) delete cu.contact.left; // the billing contact is a member again
     USERS.push(u); audit("user.created", u.name + " (" + u.role + "), " + cu.name, { tenant: cid }); return u;
   }, () => post<TenantUser>(`/customers/${encodeURIComponent(cid)}/users`, v));
 }

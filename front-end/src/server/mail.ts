@@ -54,8 +54,14 @@ export type Template =
   /* GAP-075: Supabase Auth refused the password chosen on a request to join or an invitation. Never the password, only whether it was a breach. */
   | { t: "password-refused"; via: "join" | "invite"; company: string; breached: boolean }
   | { t: "mfa-reset"; /** who did it: "Selvara support", or the admins of a named company */ by: string; link: string }
+  /* A company's only admin (lib/soleAdmin.ts): nobody else in the company is told, so they are, when Selvara staff ask for the change. */
+  | { t: "reset-asked"; recovery: boolean; company: string; link: string }
   /* BP-030: a sign-in from a browser and system the account has not used before. Only their names and the time: never the address. */
   | { t: "new-device"; when: string; device: string; link: string }
+  /* AUTH-31: an invitation was accepted with a password that is not the account's. Sent to the invited address only; never the link. */
+  | { t: "invite-password"; company: string }
+  /* An approved password recovery (passwordRecovery.ts): a single-use link, to the account's own address only. */
+  | { t: "password-recovery"; /** who approved it: "Selvara support", or the admins of a named company */ by: string; link: string; minutes: number }
   /** AUTH-30: a single-use sign-in link, to its own owner. */
   | { t: "magic-link"; link: string; minutes: number }
   | { t: "code"; code: string; purpose: string }
@@ -105,8 +111,14 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
       if (m.via === "join") return { subject: `Your request to join ${company} was not sent`, lines: [`${why} Your request to join ${company} was not sent to its admins.`, "Ask again with a different password. If you didn't ask to join, you can ignore this message."], link: "", button: "" };
       return { subject: `Your invitation to ${company} is still open`, lines: [`${why} Your invitation to join ${company} was not accepted.`, "Open the link in the invitation again and choose a different password. It works until the invitation expires."], link: "", button: "" };
     }
+    case "invite-password": { const company = clip(m.company, 80);
+      return { subject: `Your invitation to ${company} is still open`, lines: [`Someone tried to accept your invitation to join ${company}, and the password was not accepted. You have not joined.`, "You already have a Selvara account with this email address. Open the link in the invitation again and enter that account's current password. After several wrong passwords, wait a while before you try again. If you forgot it, choose \"Forgot password\" on the sign-in page first.", "If this was not you, you can ignore this message: nothing has changed."], link: "", button: "" }; }
     case "magic-link": return { subject: "Your Selvara sign-in link", lines: [`Use this link to sign in to Selvara. It works once, for ${m.minutes} minutes, and you will still confirm with your authenticator app or passkey.`, "Nobody from Selvara will ask you for this link. If you did not ask for it, ignore this message: nobody can sign in with it without your second step, and your password has not changed."], link: m.link, button: "Sign in to Selvara" };
+    case "password-recovery": return { subject: "Set a new Selvara password", lines: [`A request to restore your sign-in was approved by ${m.by} after an identity check. Use this link to choose a new password. It works once, for ${m.minutes} minutes. You set up an authenticator app at your next sign-in.`, `Nobody from Selvara or your company will ask you for this link. If you did not ask for it, do not open it, and tell ${m.by} at once.`], link: m.link, button: "Choose a new password" };
     case "mfa-reset": return { subject: "Your Selvara second factor was reset", lines: [`Your multi-factor authentication was reset by ${m.by} after an identity check, and your sessions were ended.`, `Sign in again and set up a new authenticator. If you did not ask for this, contact ${m.by} at once.`], link: m.link, button: "Sign in" };
+    case "reset-asked": { const company = clip(m.company, 80);
+      return { subject: m.recovery ? "Selvara support was asked to restore your sign-in" : "Selvara support was asked to reset your second factor", lines: [`Selvara support was asked to ${m.recovery ? "send you a link to choose a new password" : "reset your multi-factor authentication"}. ${company} has no other active admin or owner, so a contact on record confirmed the request. Nothing changes until a second person at Selvara approves it.`,
+        "If you asked for this, there is nothing to do now. If you did not, tell Selvara support at once, so that they reject it."], link: m.link, button: "Open Selvara" }; }
     case "new-device": return { subject: "New sign-in to your Selvara account", lines: [`Your account signed in from a browser or device it has not used before: ${clip(m.device, 80)}, ${clip(m.when, 40)}.`, "If this was you, there is nothing to do.", NOT_YOU], link: m.link, button: "Open Your account" };
     case "code": return { subject: `Your Selvara code: ${m.code}`, lines: [`Your one-time code for ${clip(m.purpose, 80)} is ${m.code}.`, "It works once, for 10 minutes. Nobody from Selvara will ask you for it. If you did not ask for it, ignore this message."], link: "", button: "" };
     case "vendor-invite": if (m.overdue) return { subject: `Reminder: ${clip(m.company, 80)}'s security questionnaire for ${clip(m.vendor, 80)} was due ${m.due}`, lines: [`${clip(m.company, 80)} is still waiting for its security questionnaire for ${clip(m.vendor, 80)}, which was due on ${m.due}.`, "Use the link in the email you received to finish and submit it, or ask your contact at the company for a new link."], link: "", button: "" };

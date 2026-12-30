@@ -59,7 +59,7 @@ export function EvidenceFormPage({ id }: { id?: string }) {
             <div className="scroll" style={{ maxHeight: 220, border: "1px solid var(--line)", borderRadius: 8, padding: "6px 10px" }}>
               {linkable.length ? linkable.map((c) => (
                 <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0" }}>
-                  <input type="checkbox" checked={controls.includes(c.id)} onChange={(x) => setControls(x.target.checked ? [...controls, c.id] : controls.filter((k) => k !== c.id))} />
+                  <input type="checkbox" id={`ev-ctl-${c.id}`} checked={controls.includes(c.id)} onChange={(x) => setControls(x.target.checked ? [...controls, c.id] : controls.filter((k) => k !== c.id))} />
                   <span className="num">{c.id}</span> {c.title}{c.archived ? <span className="tag"><Icon name="archive" /> Archived</span> : null}
                 </label>
               )) : <p className="field help" style={{ margin: 0 }}>No controls yet.</p>}

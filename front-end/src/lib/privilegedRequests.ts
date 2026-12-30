@@ -1,7 +1,7 @@
 /* BP-029: which four-eyes requests need the approver to prove it is them again (an authenticator code or a passkey, used once, for that one
    request). The list is by exclusion: only the ordinary kinds below, decisions about the compliance programme's own records, go without it.
    Everything else is privileged (roles, duties, invitations with admin rights, API keys, webhooks, integrations, single sign-on and other
-   settings, retention, legal holds, exports, agents, offboarding, MFA resets, privileged access), so a new kind asks for the confirmation until
+   settings, retention, legal holds, exports, agents, offboarding, MFA resets, password recoveries, privileged access), so a new kind asks for the confirmation until
    someone puts it on the ordinary list. Rejecting and withdrawing never ask: they change nothing. Shared by the server (server/ws/decisionGate.ts)
    and the demonstration (services/identity.ts). Contract: docs/security/SOD_MATRIX.md. */
 export const ORDINARY_KINDS: readonly string[] = [

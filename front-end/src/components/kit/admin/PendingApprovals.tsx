@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import { Icon, Table } from "@/components/ui";
+import { ReasonGiven } from "@/components/kit/requestReasons";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { APPROVAL_REASON_MIN, approvalBlockReason, isRequester, pendingAdminApprovals } from "@/lib/adminApprovals";
 import { sweepExpired, whyCannotApprove, type Approval } from "@/lib/approvals";
 import { fmtUtc, sodMessage, useElevation } from "@/lib/elevation";
+import { requestReason } from "@/lib/requestReason";
 import { useData } from "@/lib/store";
+
+/** The requester's reason, unless the request's title already says it. */
+const asked = (a: Approval) => { const r = requestReason(a.payload); return a.title.includes(r) ? "" : r; };
 
 /** Reason prompt for Approve / Reject (>= 10 characters; the service checks it again). */
 function DecideForm({ a, ok, run, close }: { a: Approval; ok: boolean; run: (id: string, ok: boolean, reason: string) => Promise<unknown>; close: () => void }) {
@@ -19,6 +24,7 @@ function DecideForm({ a, ok, run, close }: { a: Approval; ok: boolean; run: (id:
     <>
       <p style={{ margin: "0 0 10px" }}>{a.title} <span className="num">({a.id})</span></p>
       <p className="field help" style={{ margin: "0 0 10px" }}>Requested by {a.requestedBy}{a.ticket ? ", ticket " + a.ticket : ""}. Your decision and reason are written to Audit Logs.</p>
+      <div style={{ margin: "0 0 10px" }}><ReasonGiven by={a.requestedBy} reason={asked(a)} /></div>
       <div className="field"><label htmlFor="apReason">Reason (at least {APPROVAL_REASON_MIN} characters)</label><textarea className="input" id="apReason" data-focus maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} /></div>
       <LayerFoot><button className="btn btn-secondary" onClick={close}>Cancel</button><button className={"btn " + (ok ? "btn-primary" : "btn-danger")} disabled={short} onClick={go}>{ok ? "Approve" : "Reject"}</button></LayerFoot>
     </>
@@ -48,7 +54,7 @@ export function PendingApprovals({ prefix, title, run, withdraw }: {
             const mine = isRequester(a); const block = approvalBlockReason(a); const never = mine ? null : whyCannotApprove(a);
             return (
               <tr key={a.id}>
-                <td><div className="strong">{a.title}</div><div className="meta num">{a.id}</div></td>
+                <td><div className="strong">{a.title}</div><div className="meta num">{a.id}</div><ReasonGiven by={a.requestedBy} reason={asked(a)} /></td>
                 <td>{a.requestedBy}</td><td className="num">{a.ticket || "-"}</td><td className="num">{fmtUtc(a.expiresAt)}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {mine ? <button className="btn btn-ghost sm" disabled={!el.active} title={el.active ? undefined : "Elevate to make changes"} onClick={() => doWithdraw(a)}><Icon name="x" />Withdraw</button>

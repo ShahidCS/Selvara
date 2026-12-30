@@ -24,7 +24,7 @@ Files: `src/features/vendorportal/*` (VendorPortalPage, VerifyEmail, OtpStep, Mf
 | Clarification round (reviewer notes, new text different from previous, new file name for "Yes", version N+1) | 73-76, 116-117 | Clarification.tsx, clarReadiness | Done | Reopened ids are demo data (G1, I3) |
 | Confirmation + "Simulate clarification (demo)" + Restart demo | tpl 311-318 | EndStates.tsx | Done | |
 | "What you can see" panel, 11 portal controls | tpl 321-331 | VendorPortalPage.tsx, CONTROLS | Done | |
-| Idle timeout 15 min, Sign out toast "Signed out. Your answers were saved." | 99 | VendorPortalPage.tsx | Done | Timer cleared on unmount. Production (`ApiVendorPortal.tsx`): signing out saves first; when an answer is still not saved, it asks before signing out and the message names the question |
+| Idle timeout 15 min, Sign out toast "Signed out. Your answers were saved." | 99 | VendorPortalPage.tsx | Done | Timer cleared on unmount. Production (`ApiVendorPortal.tsx`): signing out saves first; when an answer is still not saved, it asks before signing out and the message names the question; after 15 idle minutes such an answer waits in the tab for the same contact's next sign-in. A link to another questionnaire is asked about, and starts its own sign-in after the open answers are saved |
 | Audit of views/answers/uploads | controls list | services `recordView` | Stub | In-memory event names only; no `wsLog` |
 
 ## Open questions

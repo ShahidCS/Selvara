@@ -38,9 +38,9 @@ const HEAD = { origin: ORIGIN, "content-type": "application/json", "user-agent":
 const call = (method: string, path: string, body: Record<string, unknown> = {}, cookies: Jar = {}, raw?: Uint8Array, query?: Record<string, string[]>): Promise<Res> =>
   handle(d, { method, path: path.split("/").filter(Boolean), body, ip: IP, cookies, raw, query, headers: { ...HEAD, ...(raw ? { "content-type": "application/octet-stream" } : {}) } } as Req);
 /** The same request through src/pages/api/[...path].ts, which reads the body and holds its size limits. */
-async function api(method: string, path: string, body: unknown, cookies: Jar): Promise<{ status: number; body: Record<string, unknown>; bytes: number }> {
+async function api(method: string, path: string, body: unknown, cookies: Jar, page?: string): Promise<{ status: number; body: Record<string, unknown>; bytes: number }> {
   const run = (await import("@/pages/api/[...path]")).default as unknown as (q: unknown, r: unknown) => Promise<void>; const buf = Buffer.from(JSON.stringify(body));
-  const req = Object.assign(Readable.from([buf]), { method, url: `/api/${path}`, query: { path: path.split("/") }, headers: { ...HEAD, "x-selvara-company": "acme-eu", cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") }, socket: { remoteAddress: IP } });
+  const req = Object.assign(Readable.from([buf]), { method, url: `/api/${path}`, query: { path: path.split("/") }, headers: { ...HEAD, "x-selvara-company": "acme-eu", ...(page === undefined ? {} : { "x-vendor-page": page }), cookie: Object.entries(cookies).map(([k, v]) => `${k}=${v}`).join("; ") }, socket: { remoteAddress: IP } });
   const out = { status: 0, body: {} as Record<string, unknown>, bytes: buf.length }; const res: Record<string, unknown> = {};
   Object.assign(res, { setHeader: () => res, status: (s: number) => { out.status = s; return res; }, json: (b: Record<string, unknown>) => { out.body = b; }, end: () => undefined });
   await run(req, res); return out;
@@ -71,7 +71,7 @@ async function signIn(email: string) {
   const ok = await call("POST", "vendor-portal/mfa/confirm", { code: await totpAt(en.secret, clock) }, p); expect(ok.status).toBe(200); return jar(ok, VCOOKIE);
 }
 type Items = Record<string, { answer: string; comment: string; rev: number; file: { name: string; id: string } | null }>;
-type View = { items: Items; status: string; conflicts?: string[]; error?: string; collaborators: { email: string }[] };
+type View = { page: string; items: Items; status: string; conflicts?: string[]; error?: string; collaborators: { email: string }[] };
 const LEAD = "contact@vendor.example"; const HELP = "helper@vendor.example"; const QS = presetQuestions("Critical").map((q) => q.id);
 /** A Critical vendor's questionnaire (40 questions) sent by email; its contact and one colleague signed in. */
 async function portal() {
@@ -202,9 +202,9 @@ describe("a full set of long answers through the /api handler", () => {
   it("the portal's draft takes 40 comments of 2,000 characters in any script; other portal routes keep the usual limit", async () => {
     const { lead } = await portal();
     const all = (comment: string) => Object.fromEntries(QS.map((id) => [id, { answer: "P", comment }]));
-    const r = await api("POST", "vendor-portal/draft", { items: all(text(2000)) }, lead);
+    const { page } = await get(lead); const r = await api("POST", "vendor-portal/draft", { items: all(text(2000)) }, lead, page);
     expect(r.bytes).toBeGreaterThan(160_000); expect(r.status).toBe(200); expect(Object.values((r.body as unknown as View).items).every((i) => i.comment.length === 2000)).toBe(true);
-    expect((await api("POST", "vendor-portal/draft", { items: all("\u20ac".repeat(2000)) }, lead)).status).toBe(200); // three bytes a character
+    expect((await api("POST", "vendor-portal/draft", { items: all("\u20ac".repeat(2000)) }, lead, page)).status).toBe(200); // three bytes a character
     expect((await api("POST", "vendor-portal/draft", { items: { [QS[0]]: { answer: "P", comment: "a".repeat(700 * 1024) } } }, lead)).status).toBe(413);
     for (const p of ["vendor-portal/submit", "vendor-portal/collaborators", "vendor-portal/draft/more"]) expect((await api("POST", p, { pad: "a".repeat(17 * 1024) }, lead)).status, p).toBe(413);
   });
@@ -264,5 +264,46 @@ describe("what a page holds (lib/answerRevisions.ts)", () => {
     expect(answerSave(at(3), { same: true, blank: false, rev: 1 }, "me")).toBe("same"); expect(answerSave(at(3), { same: false, blank: false, rev: 3 }, "me")).toBe("save"); expect(answerSave(at(3), { same: false, blank: false, rev: 2 }, "me")).toBe("conflict");
     expect(answerSave(at(undefined, undefined, true), { same: false, blank: false }, "me")).toBe("save"); expect(answerSave(at(undefined), { same: false, blank: false }, "me")).toBe("conflict");
     expect(answerSave(at(1, "me"), { same: false, blank: false }, "me")).toBe("save"); expect(answerSave(at(1, "me"), { same: false, blank: true }, "me")).toBe("conflict"); expect(answerSave(at(1, "you"), { same: false, blank: false }, "me")).toBe("conflict");
+  });
+});
+
+describe("the vendor portal: one browser, two questionnaires", () => {
+  /** A second company asks the same contact; both links and the session for the first. */
+  async function two() {
+    const first = await portal(); const link1 = tokenTo(LEAD); const other = dir.addCompany("contoso", "Contoso Bank"); const id = await auth.createUser("casey@contoso.example", PW, "Casey Morgan"); await auth.confirmUser(id);
+    await store.insertProfile({ id, email: "casey@contoso.example", person: "Casey Morgan", status: "Active", requestedAt: clock }); dir.addMember(other, id, "admin");
+    const st = await call("POST", "auth/sign-in", { email: "casey@contoso.example", password: PW }); const casey = jar(await call("POST", "auth/sign-in/verify", { ticket: body<{ ticket: string }>(st).ticket, code: await code("casey@contoso.example") }));
+    const vid = body<{ id: string }>(await call("POST", "ws/vendors", { name: "Example Vendor Ltd", cat: "Cloud", tier: "Low", data: false }, casey)).id;
+    expect((await call("POST", `ws/vendors/${vid}/questionnaire/email`, { email: LEAD }, casey)).status).toBe(200); return { ...first, link1, link2: tokenTo(LEAD) };
+  }
+  const link = async (token: string, c: Jar = {}) => { const r = await call("POST", "vendor-portal/link", { token }, c); return { status: r.status, ...body<Record<string, unknown>>(r) }; };
+  it("opening a link says only whether the open session is for it: no name, date or question of the other questionnaire", async () => {
+    const { lead, help, link1, link2 } = await two();
+    expect(await link(link2, lead)).toEqual({ status: 200, session: "other", works: true, mail: true });
+    expect(await link(link1, lead)).toEqual({ status: 200, session: "same", works: true, mail: true });
+    expect(await link(link1, help)).toEqual({ status: 200, session: "other", works: true, mail: true }); // the contact's own link, in a colleague's session
+    expect(await link(link2)).toEqual({ status: 200, session: "none", works: true, mail: true });
+    expect(await link("x".repeat(43), lead)).toEqual({ status: 200, session: "other", works: false, mail: true });
+    const half = await firstStep(LEAD, link2); expect(await link(link2, half)).toMatchObject({ session: "none" }); // the authenticator step is not done yet
+  });
+  it("after the first submission its link still opens the session it belongs to; a link that ended starts nothing", async () => {
+    const { lead, link1, link2, qid } = await two(); await stored(qid, (q) => { q.portal!.linkUsed = true; });
+    expect(await link(link1, lead)).toMatchObject({ session: "same", works: false });
+    clock += 31 * 86_400_000; expect(await link(link2)).toMatchObject({ session: "none", works: false });
+  });
+  it("a change names the questionnaire its page shows; for another one, or for none, it is refused and nothing is saved", async () => {
+    const { lead, link2 } = await two(); const one = await get(lead); const next = await firstStep(LEAD, link2);
+    const en = await call("POST", "vendor-portal/mfa/enroll", {}, next); const ok = await call("POST", "vendor-portal/mfa/confirm", { code: await totpAt(body<{ secret: string }>(en).secret, clock) }, next); const second = jar(ok, VCOOKIE); const two2 = await get(second);
+    expect(two2.page).toMatch(/^[0-9a-f]{24}$/); expect(two2.page).not.toBe(one.page); const answer = { items: { G1: { answer: "N", comment: "For the first company", rev: 0 } } }; const before = store.auditLog.length;
+    const wrong = await api("POST", "vendor-portal/draft", answer, second, one.page); expect(wrong).toMatchObject({ status: 409, body: { code: "OTHER_QUESTIONNAIRE" } }); expect(String(wrong.body.error)).toContain("nothing was saved");
+    expect((await api("POST", "vendor-portal/submit", {}, second, one.page)).status).toBe(409); expect((await api("POST", "vendor-portal/collaborators", { email: HELP }, second, one.page)).status).toBe(409);
+    expect(await api("POST", "vendor-portal/draft", answer, second)).toMatchObject({ status: 409, body: { code: "PAGE_OUTDATED" } });
+    expect(store.auditLog.slice(before).filter((x) => /draft|submitted|collaborator/.test(x.action))).toEqual([]); expect((await get(second)).items.G1.comment ?? "").toBe("");
+    expect((await api("POST", "vendor-portal/draft", answer, second, two2.page)).status).toBe(200); expect((await get(second)).items.G1.comment).toBe("For the first company");
+    expect((await api("GET", "vendor-portal/questionnaire", {}, second)).status).toBe(200); // a page that is only loading says nothing yet
+    // signing out on the first questionnaire's page leaves the second one's session; its own page, or a page that names none, ends it
+    expect(await api("POST", "vendor-portal/sign-out", {}, second, one.page)).toMatchObject({ status: 409, body: { code: "OTHER_QUESTIONNAIRE" } }); expect((await get(second)).page).toBe(two2.page);
+    expect((await api("POST", "vendor-portal/sign-out", {}, second, two2.page)).status).toBe(204); expect((await call("GET", "vendor-portal/questionnaire", {}, second)).status).toBe(401);
+    expect((await api("POST", "vendor-portal/sign-out", {}, second, two2.page)).status).toBe(204); expect((await api("POST", "vendor-portal/sign-out", {}, lead)).status).toBe(204); expect((await call("GET", "vendor-portal/questionnaire", {}, lead)).status).toBe(401);
   });
 });

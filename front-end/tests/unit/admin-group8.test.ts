@@ -1,3 +1,4 @@
+import { BY_CONTACT } from "./contactOnRecord";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHash, createHmac } from "node:crypto";
 import { MemoryPlatStore } from "@/server/platstore";
@@ -193,7 +194,7 @@ describe("Admin Console MFA resets and sign-in blocks", () => {
     const t = await team(); const casey = await superAdmin("casey@platform.example", "Casey Morgan"); await elevate(casey.cookie);
     const mfa = body<{ admins: { userId: string; tenantId: string; mfa: string }[] }>(await call("GET", "admin/mfa", {}, { cookie: t.sam.cookie }));
     const target = mfa.admins.find((a) => a.userId === t.jordan.id)!; expect(target.mfa).toBe("Enrolled");
-    const ask = (b: Record<string, unknown>) => call("POST", "admin/mfa/requests", { userId: t.jordan.id, tenantId: ACME, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named: t.ravi.id, ...b }, { cookie: t.sam.cookie });
+    const ask = (b: Record<string, unknown>) => call("POST", "admin/mfa/requests", { userId: t.jordan.id, tenantId: ACME, ...BY_CONTACT, reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-77", named: t.ravi.id, ...b }, { cookie: t.sam.cookie });
     expect((await ask({ checks: ["call-back"] })).status).toBe(400);
     expect((await ask({})).status).toBe(202);
     const ap = (await approvals(t.dana.cookie)).find((a) => a.kind === "mfa-reset-admin")!;
@@ -209,7 +210,7 @@ describe("Admin Console MFA resets and sign-in blocks", () => {
   });
   it("GAP-080: support withdraws its own reset through the staff route, which the MFA screen now calls; the elevated decision route refuses it", async () => {
     const t = await team();
-    const asked = await call("POST", "admin/mfa/requests", { userId: t.jordan.id, tenantId: ACME, checks: ["call-back", "sponsor", "id"], reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-78", named: t.ravi.id }, { cookie: t.sam.cookie });
+    const asked = await call("POST", "admin/mfa/requests", { userId: t.jordan.id, tenantId: ACME, ...BY_CONTACT, reason: "Lost or replaced phone", details: "Called back on the number on file", ticket: "SEC-78", named: t.ravi.id }, { cookie: t.sam.cookie });
     expect(asked.status).toBe(202);
     const ap = (await approvals(t.sam.cookie)).find((a) => a.kind === "mfa-reset-admin")!;
     expect((await decide(t.sam.cookie, ap.id, "withdraw")).status).toBe(403); // what the screen used to send: elevated super admins only

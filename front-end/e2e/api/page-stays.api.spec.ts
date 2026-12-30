@@ -115,6 +115,62 @@ test("after a save the page stays: typed text is kept, a field nobody typed in s
   expect(errors).toEqual([]); await ctx.close();
 });
 
+test("text typed while a save is still running stays, and can be saved next", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); const kay = await api.member("kay@northwind.example", "admin", "Kay Lindqvist"); const id = await issue(api, "Backups not restored since June", jo.id, jo.cookie);
+  const stored = async () => { const x = ((await api.call("GET", "ws/data/issues", {}, jo.cookie)).body as { issues: { id: string; rootCause: string; corrective: string }[] }).issues.find((i) => i.id === id)!; return [x.rootCause, x.corrective]; };
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, jo.cookie, `/ws/issues/${id}`); const main = page.locator("main#content");
+  const cause = page.getByLabel("Root cause", { exact: true }), action = page.getByLabel("Corrective action", { exact: true }), save = page.getByRole("button", { name: "Save root cause" });
+  // the change is stored, and its answer waits until the test lets it go
+  let release = () => {}, reached = () => {}, go: Promise<void> | null = null; const call = api.call.bind(api);
+  api.call = async (...a: Parameters<typeof call>) => { const r = await call(...a); if (go && a[0] === "POST" && String(a[1]).endsWith("/rca") && a[3] !== kay.cookie) { reached(); await go; } return r; };
+  /** Presses Save and returns once the change is stored; its answer waits for `release`. */
+  const press = async () => { const stored = new Promise<void>((r) => { reached = r; }); go = new Promise<void>((r) => { release = r; }); await save.click(); await stored; };
+  const answer = () => { go = null; release(); };
+  await cause.fill("  The restore job had no owner"); await press();
+  await cause.fill("The restore job was switched off"); await action.fill("Switch it on again"); answer();
+  await expect(page.locator("#toast")).toContainText("Root cause saved"); await expect(main).not.toHaveAttribute("aria-busy", "true"); expect(await stored()).toEqual(["The restore job had no owner", ""]);
+  await expect(cause).toHaveValue("The restore job was switched off"); await expect(action).toHaveValue("Switch it on again");
+  await save.click(); await expect.poll(stored).toEqual(["The restore job was switched off", "Switch it on again"]); await expect(main).not.toHaveAttribute("aria-busy", "true");
+  // a colleague saves the same field meanwhile: the newer text stays on screen and does not replace theirs
+  await cause.fill("The job was renamed"); await press(); await cause.fill("The job was renamed in May");
+  await ok(api, "POST", `ws/issues/${id}/rca`, { rootCause: "The credentials had expired", corrective: "Rotate them" }, kay.cookie); answer();
+  await expect(action).toHaveValue("Rotate them"); await expect(cause).toHaveValue("The job was renamed in May"); await save.click(); await expect(page.locator("#toast")).toContainText("This record changed since you opened it");
+  expect(await stored()).toEqual(["The credentials had expired", "Rotate them"]); await expect(cause).toHaveValue("The job was renamed in May");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
+test("a root cause typed on an issue stays when a task is added before it is saved", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); const id = await issue(api, "Badge reader offline", jo.id, jo.cookie);
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, jo.cookie, `/ws/issues/${id}`); const cause = page.getByLabel("Root cause", { exact: true });
+  await cause.fill("The reader was not on the backup supply"); await watch(page, `#rc-${id}`);
+  await page.getByRole("button", { name: "Add task" }).click(); const dlg = page.getByRole("dialog"); await dlg.getByLabel(/^Task/).fill("Move the reader to the backup supply"); await dlg.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.locator("#toast")).toContainText("Task added"); await expect(page.locator("main#content")).toContainText("Move the reader to the backup supply"); await expect(page.locator("main#content")).not.toHaveAttribute("aria-busy", "true");
+  await expect(cause).toHaveValue("The reader was not on the backup supply"); expect(await left(page)).toBe(0);
+  await page.getByRole("button", { name: "Save root cause" }).click();
+  await expect.poll(async () => ((await api.call("GET", "ws/data/issues", {}, jo.cookie)).body as { issues: { id: string; rootCause: string }[] }).issues.find((x) => x.id === id)!.rootCause).toBe("The reader was not on the backup supply");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
+test("Fill the rest with AI keeps the form: what the document or the person filled stays, and only the other fields are filled", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const { jo } = await withAi(api, '{"name":"Another name","cat":"Another category","tier":"High","score":40}');
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, jo.cookie, "/ws/vendors/new"); const name = page.locator("#vn-name"), cat = page.locator("#vn-cat"), score = page.locator("#vn-score"); const banner = page.getByRole("region", { name: "Fill from a document" });
+  const file = (name: string, text: string) => banner.locator("input[type=file]").setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+  await file("vendor.txt", "Vendor name: Example Hosting Ltd\nNotes: hosts the test systems\n"); await expect(name).toHaveValue("Example Hosting Ltd"); await cat.fill("Hosting"); await watch(page, "#vn-name");
+  await banner.getByRole("button", { name: "Fill the rest with AI" }).click(); await expect(banner.getByRole("status")).toContainText("suggested 2 fields. Check each one."); await expect(page.locator("main#content")).not.toHaveAttribute("aria-busy", "true");
+  await expect(name).toHaveValue("Example Hosting Ltd"); await expect(cat).toHaveValue("Hosting"); await expect(score).toHaveValue("40"); await expect(page.locator("#vn-tier")).toHaveValue("High"); expect(await left(page)).toBe(0);
+  await expect(banner).toContainText("Filled from vendor.txt"); page.on("dialog", (d) => void d.accept());
+
+  // the same in the Add risk dialog
+  (api.d as { ai?: { ask: unknown } }).ai!.ask = async () => ({ text: '{"title":"Another title","desc":"Another description","l":5}', model: "test-model", inputTokens: 5, outputTokens: 9 });
+  await page.goto("/ws/risk"); await settle(page); await page.locator('[data-tour="risk-add"]').first().click({ timeout: 60_000 }); const dlg = page.getByRole("dialog"); await expect(dlg.locator("#rk-title")).toBeVisible();
+  await file("risk.txt", "Risk title: Test systems share one power supply\n"); await expect(dlg.locator("#rk-title")).toHaveValue("Test systems share one power supply"); await dlg.locator("#rk-desc").fill("Typed by hand");
+  await dlg.getByRole("button", { name: "Fill the rest with AI" }).click(); await expect(dlg.getByRole("status")).toContainText("suggested 1 field. Check each one."); await expect(dlg.locator("#rk-title")).toHaveValue("Test systems share one power supply"); await expect(dlg.locator("#rk-desc")).toHaveValue("Typed by hand"); await expect(dlg.locator("#rk-l")).toHaveAttribute("data-lb-value", "5");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
 test("a questionnaire is assigned, and its questions and total are changed, with the buttons in the dialog", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!);

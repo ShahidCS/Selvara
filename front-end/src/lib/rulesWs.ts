@@ -159,16 +159,32 @@ export function pickSample(seed: string, population: number, n: number): number[
   while (out.size < want) out.add(1 + Math.floor(next() * population));
   return [...out].sort((a, b) => a - b);
 }
-/** Why an engagement test cannot be recorded, or null. */
-export function engagementTestBlock(x: { procedure: string; population: unknown; sample: unknown; result: unknown; note: string }): string | null {
+/* A control test has two steps (owner decision 2026-12-29): the auditor draws the sample, which is stored, then records the result for those
+   items. A stored sample is drawn again only with a written reason, which the audit log keeps with both seeds, and never once a result is recorded. */
+/** Why a sample cannot be drawn, or null. */
+export function engagementSampleBlock(x: { procedure: string; population: unknown; sample: unknown }): string | null {
   if (x.procedure.trim().length < 10) return "Describe the test procedure (at least 10 characters).";
   const p = Number(x.population), n = Number(x.sample);
   if (!Number.isInteger(p) || p < 1 || p > ENGAGEMENT_POPULATION_MAX) return `The population is a whole number from 1 to ${ENGAGEMENT_POPULATION_MAX.toLocaleString("en")}.`;
   if (!Number.isInteger(n) || n < 1 || n > Math.min(p, ENGAGEMENT_SAMPLE_MAX)) return `The sample is a whole number from 1 to the population (at most ${ENGAGEMENT_SAMPLE_MAX}).`;
+  return null;
+}
+/** Why a result cannot be recorded, or null. */
+export function engagementResultBlock(x: { result: unknown; note: string }): string | null {
   if (!(ENGAGEMENT_TEST_RESULTS as readonly unknown[]).includes(x.result)) return "Choose Pass or Exception.";
   if (x.result === "Exception" && x.note.trim().length < 10) return "Describe the exception (at least 10 characters).";
   return null;
 }
+/** What the reason for drawing a stored sample again is called in its refusal (at least 10 characters). */
+export const REDRAW_REASON = "A reason for drawing the sample again";
+export const DRAW_FIRST = "Draw the sample first, then record the result for the items it picked. If this page does not offer that, reload it.";
+export const TEST_RESULT_RECORDED = "The result of this test is recorded, so its sample stays as it is. Draw a sample for a new test instead.";
+export const SAMPLE_CHANGED = "The sample was drawn again since you opened it. Open the test again and record the result for the items it lists now.";
+export const testWorkBlock = (by: string) => `Only ${by || "the auditor who drew the sample"} or the engagement's lead auditor can do this.`;
+/** `by`: the auditor whose test it is, when the next step is not the reader's own ("" when it is). */
+export const sampleDrawnBlock = (id: string, by = "") => `${id} already has a sample for this control and procedure. ${by ? `${by} or the engagement's lead auditor records its result or draws it again.` : "Record its result, or draw it again with a reason."}`;
+/** Whether two procedures are the same but for case and spacing. */
+export const sameProcedure = (a: string, b: string): boolean => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 /** Why removing someone who is not assigned (any more) is refused. */
 export const AUDIT_REMOVE_NOT_ASSIGNED = "This auditor is not assigned to this engagement.";
 /** What the reason for removing an assigned auditor is called in its refusal (at least 10 characters). */
@@ -280,6 +296,20 @@ export const controlsFailedText = (list: readonly { id: string; title: string }[
 export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
     : `${list.length} controls now fail, and their owner, ${owner}, is not an active member now: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/* ---------- a control's last check goes (owner decision 2026-12-29) ---------- */
+/** Why a Pass lost its last check: how it went. The audit entry and the owner's notice say it. */
+export const LAST_CHECK = { unlinked: "its last check was unlinked", disconnected: "its last check was removed when its integration was disconnected", deactivated: "its last test was deactivated" } as const;
+/** What the dialogs that take a check off a control say beforehand. */
+export const LAST_CHECK_RULE = "A control that passes and is left with no other test falls to Needs evidence, unless accepted evidence that is still valid and that someone other than its owner accepted supports it. Its owner is told.";
+/** What the owner of a control is told when it is restored (`fell`: nothing supports its Pass any more). */
+export const controlRestoredText = (c: { id: string; title: string }, fell: boolean): string =>
+  `Control ${c.id} ${c.title.slice(0, 80)}, which you own, was restored.${fell ? " No check or accepted evidence supports its Pass now, so it moved to Needs evidence." : ""}`;
+/** What an owner is told when a Pass of theirs falls to Needs evidence for that reason (one notice for all that fell together). */
+export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}. Link another check, or add evidence and have someone other than you accept it.`;
+/** What the company admins are told instead when that owner is not an active member. */
+export const controlsUnbackedAdminText = (list: readonly { id: string; title: string }[], owner: string, why: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${why}. Its` : `${list.length} controls moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}. Their`} owner, ${owner}, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */
 /** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
 export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
@@ -472,9 +502,11 @@ export function policyPublishBlock(p: { role: string; workStatus: string | null;
     || (p.actsAsApprover ? null : `Only the named approver (${p.approver}) can publish.`)
     || (p.effective && p.effective > p.today ? `The effective date (${p.effective}) has not been reached.` : null);
 }
-export function policyEmergencyBlock(role: string, workStatus: string | null): string | null {
-  if (workStatus !== "Draft" && workStatus !== "In review") return "An emergency change needs a draft or in-review version.";
-  return roleBlock(role, "an emergency change", "admin");
+/** `waiting`: why another emergency change of the policy waits for the decision on an earlier one (lib/policyEmergency.ts emergencyWaitingBlock).
+ *  Said before a missing draft: a new draft would not help. */
+export function policyEmergencyBlock(role: string, workStatus: string | null, waiting: string | null): string | null {
+  return roleBlock(role, "an emergency change", "admin") || waiting
+    || (workStatus !== "Draft" && workStatus !== "In review" ? "An emergency change needs a draft or in-review version." : null);
 }
 /** Who decides on an emergency change in force although its retrospective approval was rejected or ran out (lib/policyEmergency.ts). */
 export const policyUnapprovedBlock = (role: string): string | null => roleBlock(role, "deciding on an emergency change in force without an approval", "admin");
@@ -533,12 +565,17 @@ export const DELEGATION_PATH = "/auth/delegation";
 const DAY = 86400_000;
 /** WS1: the whole days a live delegation can still be extended by: the total stays within DELEGATION_MAX_DAYS of its start. */
 export const delegationExtendRoom = (x: { createdAt: number; until: number }): number => Math.max(0, Math.floor((x.createdAt + DELEGATION_MAX_DAYS * DAY - x.until) / DAY));
+/** Who may give and receive a delegation. It stands only while both people are active and hold one of these roles (SOD_MATRIX section 9). */
+export const holdsDelegation = (role: string | null | undefined): boolean => role === "admin" || role === "owner";
+/** Why a delegation ended with a role (audit entry, notice, refusal). */
+export const delegationLostText = (person: string): string => `${person} is no longer a Company Admin or Process Owner`;
 /** WS1: why this extension is refused (null: allowed). Only the delegator extends a live delegation, by whole days, with a reason, and never
  *  past DELEGATION_MAX_DAYS from its start. */
-export function delegationExtendBlock(d: { isFrom: boolean; live: boolean; createdAt: number; until: number; days: number; reason: string }): string | null {
+export function delegationExtendBlock(d: { isFrom: boolean; live: boolean; /** Whose role no longer allows it, if anyone's. */ lost?: string | null; createdAt: number; until: number; days: number; reason: string }): string | null {
   const room = delegationExtendRoom(d);
   return (!d.isFrom ? "Only the person who delegated can extend it." : null)
     || (!d.live ? "That delegation has already ended." : null)
+    || (d.lost ? `This delegation has ended: ${delegationLostText(d.lost)}. Delegate to another one.` : null)
     || (!Number.isInteger(d.days) || d.days < 1 ? "Choose how many days to add." : null)
     || (d.days > room ? (room ? `A delegation lasts at most ${DELEGATION_MAX_DAYS} days from its start: you can add at most ${room} day${room === 1 ? "" : "s"}.` : `A delegation lasts at most ${DELEGATION_MAX_DAYS} days from its start, and this one already does. End it and start a new one if you need longer.`) : null)
     || (d.reason.trim().length < 10 ? "Give a reason of at least 10 characters." : null);
@@ -555,9 +592,9 @@ export const MFA_RESET_REASONS = ["Lost authenticator device", "New device enrol
 export const MFA_RESET_TTL_H = 24;
 export const OFFBOARD_TTL_H = 72;
 export const TICKET_REF = /^[A-Z]{2,6}-\d{1,6}$/;
-export function mfaResetFieldsBlock(f: { checks: boolean[]; reason: string; details: string; ticket: string }): string | null {
+export function mfaResetFieldsBlock(f: { checks: boolean[]; reason: string; details: string; ticket: string }, reasons: readonly string[] = MFA_RESET_REASONS): string | null {
   if (f.checks.length !== 3 || !f.checks.every(Boolean)) return "Confirm all three identity checks before submitting.";
-  if (!(MFA_RESET_REASONS as readonly string[]).includes(f.reason)) return "Choose a valid reason.";
+  if (!reasons.includes(f.reason)) return "Choose a valid reason.";
   if (f.details.trim().length < 10) return "Describe the reason in at least 10 characters.";
   if (!TICKET_REF.test(f.ticket.trim())) return "Enter a ticket reference like SEC-1234.";
   return null;
@@ -930,9 +967,11 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
-  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
-  "policy.emergency": "policies", "mfa-reset-member": "people", offboard: "people", "access-request": "access",
+  "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "report.domain": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
+  "policy.emergency": "policies", "mfa-reset-member": "people", "password-recovery-member": "people", offboard: "people", "access-request": "access",
 };
+/** What the people who may decide a company email domain are told when one is asked for. */
+export const reportDomainAsked = (by: string, domain: string): string => `${by} asked to verify ${domain} as a company email domain. It waits for a decision you may make.`;
 /** Where such a request opens in My Work: its record's page when its subject is a record, else its module. */
 export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   const id = String(payload?.issueId ?? subject ?? "");
@@ -940,7 +979,7 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
   if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }
-export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
+export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "password-recovery-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send", /* BP-039 */ "q.publish",
   "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it

@@ -148,7 +148,7 @@
     },
     {
       "name": "Emergency exception Pending / Approved / Rejected / Expired",
-      "meaning": "Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft. An emergency version in force without an approval is settled by a Company Admin, and nothing is put back by itself (put the last approved version back in force, or start a normal approval of the text)."
+      "meaning": "Retrospective approval of an emergency publication, due within 5 business days (the request expires at the end of the due day). Rejected or Expired: the emergency version is withdrawn and never made live again; the latest earlier version that was properly approved is live again or, with none, the change returns to draft. An emergency version in force without an approval is settled by a Company Admin, and nothing is put back by itself (put the last approved version back in force, or start a normal approval of the text). While one is Pending, another emergency publication of the policy is refused: one waits at a time (owner decision 2026-12-29). Once one is Rejected or Expired, another emergency publication of the policy waits until a version was approved the normal way and published (owner decision 2026-12-29)."
     }
   ],
   "transitions": [
@@ -167,7 +167,7 @@
     {
       "from": "Draft",
       "to": "In review",
-      "action": "Submit for review, naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver, open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals)",
+      "action": "Submit for review (written text needed; a link alone is not enough), naming an approver; opens the version's one approval request (policy.approve) in the approvals queue, addressed to that approver, open for the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals)",
       "by": "the policy owner"
     },
     {
@@ -219,9 +219,15 @@
       "by": "System (when publication is attempted)"
     },
     {
+      "from": "Approved",
+      "to": "Draft",
+      "action": "Approval withdrawn: the version has no written text; publishing is refused and the policy owner is told",
+      "by": "System (when publication is attempted)"
+    },
+    {
       "from": "Draft / In review",
       "to": "Published",
-      "action": "Emergency publish (justification of at least 20 characters); creates a pending exception; a version in review has its open approval request closed as Withdrawn (superseded by the emergency change)",
+      "action": "Emergency publish (justification of at least 20 characters, written text; refused while an earlier emergency change of the policy waits for its retrospective approval, and after a rejected or lapsed one until a version was approved the normal way and published); creates a pending exception; a version in review has its open approval request closed as Withdrawn (superseded by the emergency change)",
       "by": "Company Admin"
     },
     {
@@ -268,6 +274,9 @@
     "Approved versions are locked; a published policy changes only through a new draft version that is reviewed again.",
     "Ownership reassignment: company admin only, reason of at least 10 characters, never to themselves, never to the named approver of the version in review; an approved version that names the successor as its approver returns to draft. Offboarding moves the leaver's policies to the admin or owner chosen as successor, with the same return to draft.",
     "Emergency change: one admin publishes immediately; retrospective approval by one different admin or owner (not the publisher, not an author or editor), also enforced by the database vote guard, within 5 business days, on the emergency version the server served to them (WS6). A rejection, or no decision by the deadline (the request expires then), takes the emergency version out of force. The exception and its version are tied by the exception's id, never by the version number; a version whose exception is unknown counts as not approved. An emergency version in force without an approval is settled by a Company Admin with a reason: putting the last approved version back needs no second person (its text was approved by one); a normal approval of the text follows every approver rule above, and its authors, its editors and the person who published the emergency change stay excluded, by delegation too.",
+    "One emergency change waits at a time (owner decision 2026-12-29): while one waits for its retrospective approval, in force or already replaced, another emergency publication of the same policy is refused for every company admin. If its text is wrong, the person who published it asks somebody who may decide it to reject it, or a corrected version goes through the normal approval; they do neither alone. A policy that already has several waiting keeps them, each decided on its own text, and the next is refused until none waits.",
+    "Another emergency change (owner decision 2026-12-29): after one was rejected or ran out, the next is refused for every company admin until a version published after it was approved by its named approver and published. Putting the last approved version back, or the retrospective approval of another emergency change, does not lift this.",
+    "Written text (owner decision 2026-12-29): a version without written text is not submitted, approved or published, as an emergency change too; an attached or linked document alone is not enough. Drafts are saved without it.",
     "Return to draft needs a reason and notifies the owner when the approver asked for changes.",
     "WS6 read before deciding: an acknowledgement, a remark, a concern, and every decision (approve, reject, request changes, publish, save and decide later, and the retrospective approval or rejection of an emergency change, on its emergency version) name the content hash shown; the server refuses it unless it served that exact version (label and hash) to that person (deny by default). Staff never reject a published policy; they raise a concern. Who may decide is unchanged (owner decision D14): one named approver, a second person only on the emergency path.",
     "Owner decision 2026-12-06 (item 7): the approval is a request in the approvals queue (kind policy.approve): requested by the person submitting the version or renaming its approver, forbidden to the policy owner, the submitter and every author or editor, one approval by an admin or owner, expiring after the company's policy approval window (24 hours by default; a Company Admin setting in Team & Rules › Policy approvals); a longer window only through a second, different Company Admin. Every decision on it runs the queue's checks (the shared approvalBlock rule; the database's vote guard on the approval) on top of every policy rule above and WS6, through the policy routes only (the generic approval routes do not decide it); one request is open per version. A named approver who lost the admin or owner role may still request changes (the queue's role check aside), never approve.",
@@ -307,6 +316,11 @@
     {
       "trigger": "Approval invalidated because the text changed after it (WS6)",
       "recipients": "the named approver",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An approved version without written text returned to draft",
+      "recipients": "the policy owner",
       "channel": "in-app"
     },
     {
@@ -383,7 +397,7 @@
     },
     {
       "event": "policy.viewed / policy.rejected / policy.decision.deferred / policy.approval.invalidated (WS6)",
-      "when": "A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text",
+      "when": "A version served for reading or for a decision (first time), a rejection, Save and decide later, an approval that no longer matches the text or whose version has no written text",
       "fields": "actor, on-behalf-of delegator, time (server), record (the policy), version and content hash as changes; never the private draft remarks"
     },
     {
@@ -436,7 +450,7 @@
     },
     {
       "q": "Who can edit a published policy (new version only?)",
-      "a": "Only the policy owner holding the admin or owner role, and only by starting a new draft version (minor bump, change reason of at least 10 characters) that must be submitted, approved and published again; the live version is untouched until then. An Approved, not yet published version is locked for everyone. A company admin can emergency-publish a draft or in-review version."
+      "a": "Only the policy owner holding the admin or owner role, and only by starting a new draft version (minor bump, change reason of at least 10 characters) that must be submitted, approved and published again; the live version is untouched until then. An Approved, not yet published version is locked for everyone. A company admin can emergency-publish a draft or in-review version that has written text, unless an earlier emergency change of the policy still waits for its retrospective approval, or was rejected or ran out and no version was approved the normal way since."
     },
     {
       "q": "Version history?",
@@ -1203,13 +1217,13 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters; creates a retrospective approval request."
+        "admin": "Any company admin (not only the owner), draft or in-review version, justification of at least 20 characters, no earlier emergency change of the policy waiting for its decision; creates a retrospective approval request."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/policies.ts",
-          "find": "refuse(policyEmergencyBlock(me.role, w?.status ?? null));",
-          "what": "admin, draft or in review"
+          "find": "refuse(policyEmergencyBlock(me.role, w?.status ?? null, emergencyWaitingBlock(p.exceptions)), emergencyRepeatBlock(p.versions, p.exceptions));",
+          "what": "admin, draft or in review, none waiting"
         }
       ],
       "extra": true
@@ -1577,8 +1591,8 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
-        "employee": "N",
+        "analyst": "C",
+        "employee": "C",
         "auditor": "C",
         "vendor": "N",
         "viewer": "N",
@@ -1588,7 +1602,8 @@
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
         "auditor": "Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404.",
-        "employee": "Members see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403."
+        "employee": "Members see published policies only (not drafts, approvers or exceptions), so they get no Activity: 403. Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only.",
+        "analyst": "Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only."
       },
       "sources": [
         {
@@ -1598,8 +1613,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

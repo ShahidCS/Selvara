@@ -16,7 +16,7 @@ Resets multi-factor authentication for a company admin or owner, or for any acti
 
 - person (an active admin or owner of a company, or an active member who belongs to more than one company)
 - company
-- identity checks: call-back, sponsor, ID (all required)
+- identity checks: call-back, sponsor, ID (all required); for a company's only active admin or owner a contact on record in place of the sponsor (kind, name, reference and date of the record that names them; never a phone number)
 - reason (fixed list)
 - what was verified (&gt;= 10 characters)
 - ticket (e.g. SEC-1234)
@@ -59,8 +59,9 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending → request recorded; the named approver gets an in-app notice
-2. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
+1. **First contact**: the person writes or calls through the address on the two-step page (`SUPPORT_CONTACT_EMAIL`, when the operator set one) or the contact in the company's agreement. **Platform Support** opens a ticket and asks for the person's name, company and work address only, never a password, a code or a recovery code → says neither whether an account exists nor what role it has → a member of one company who is not its admin or owner is sent to a company admin; for the others, support ends the first contact and calls back on the phone number the company already has on record
+2. **Platform Support** (or an elevated **Platform Super Admin**) confirms the three identity checks (call-back to a number on record, a sponsor admin or owner of the same company, ID; when the company has no other active admin or owner, a contact on record in place of the sponsor, see the specific questions), picks a reason, describes what was verified, gives a ticket and names a second super admin → the server checks the subject is an admin/owner, or a member of more than one company, the named approver is a super admin other than the requester and the subject, and no reset is pending, and whether the company has a sponsor → request recorded; the named approver gets an in-app notice, and a company's only admin an email at their own address
+3. **The named Platform Super Admin**, elevated, approves with a reason → the server re-checks the person is still an admin or owner of that company, or a member of it and of another, and whether the company has a sponsor → the reset is recorded in the platform and company logs, their authenticators, passkeys and recovery codes are removed and every session ends → the person gets an in-app notice and an email and enrols again at next sign-in
 
 ## 5. Permissions
 
@@ -89,6 +90,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Withdraw own request * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Requester only, while pending; the production screen calls the platform route, which needs a live elevation. · Platform Support: Requester only, while pending; the server's MFA withdraw route allows it without elevation, but the production screen calls the elevated platform route instead, so support is refused there (see gaps). |
 | Apply the reset (effects on approval) * | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Happens only inside the named approver's approval: authenticators, passkeys and recovery codes removed, all sessions ended, person and company log told. |
+| Request a password recovery * | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: For an admin or owner, or a member of more than one company, who has no authenticator: elevated, checks and ticket, named approver. The requester may withdraw it, also after approval while its link is unused. · Platform Support: Same, without elevation. |
 
 ## 6. Approval and segregation of duties
 
@@ -106,8 +108,10 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Reset requested | the named approver | in-app |
+| Reset or password recovery requested for a company's only active admin or owner | the person, at their own address | email |
 | Reset approved | the person reset | in-app and email |
 | Reset approved | the company it was asked for and every company where the person has a privileged role (audit log and admins) | in-app (audit log and notice) |
+| Password recovery approved | the person (the link, by email), and the log and admins of the company it was asked for and of every company where the person has a privileged role | email, in-app |
 
 ## 9. Audit log events
 
@@ -115,10 +119,11 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
-| approval.mfa-reset-admin.requested | request | requester, subject, company, ticket, named approver, identity checks, IP &lt;IP&gt; |
+| approval.mfa-reset-admin.requested | request | requester, subject, company, reason, ticket, named approver, identity checks (for a contact on record: the kind, the record and that the number on record was called), IP &lt;IP&gt;; never the contact's name or the free-text notes |
 | approval.mfa-reset-admin.approved / rejected / withdrawn / expired | decision steps | actor, request, reason |
-| mfa.reset.approved | applied (platform and company logs) | person, company, ticket, identity checks, requester and approver, effects |
+| mfa.reset.approved | applied (platform and company logs) | person, company, reason, ticket, identity checks (for a contact on record the company's log has the kind only, and the log of another company the person works in only that a contact confirmed), requester and approver, effects; never the contact's name or the free-text notes |
 | approval.&lt;kind&gt;.expired (every platform request kind) | a platform request past its 24 hours, without anyone trying to decide it: any staff request (at most once a minute per server instance, 50 a sweep), before the requests are listed, and the daily job (production) | actor System (no actor id, address system), title, request id |
+| approval.password-recovery-admin.requested / approved / rejected / withdrawn / expired, password.recovery.approved (platform and company logs), password.recovery.withdrawn (an unused link ended), auth.password.recovered (used; platform and company logs) | password recovery flow | person, company, reason, ticket, identity checks, requester and approver; never the link or the free-text notes |
 
 ## 10. Edge cases
 
@@ -126,6 +131,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|
 | Owner leaves the company | If the person is no longer an admin or owner of that company, nor a member of it and of another, when the approver decides, the apply step refuses and the request must be rejected. |
 | Role downgraded mid-workflow | A subject demoted below admin/owner is refused at apply, unless they are a member of more than one company; a named approver who stops being an active super admin cannot decide, and the request expires after 24 h (no reassignment). |
+| The company gets another active admin or owner before the decision | A request that a contact on record confirmed is refused at the approval and must be rejected; the new admin or owner confirms the next one. The billing contact is checked again too. |
+| The company has no other active admin or owner any more when the approver decides | A request that a sponsor confirmed is refused at the approval and must be rejected; a contact on record confirms the next one. |
 | Record reassigned | The named approver cannot be changed; withdraw and ask again. Platform approvals are never delegated. |
 | Plan limit reached | One pending reset per person; a request needs another active super admin to name; no plan limit. |
 | File upload rejected | No uploads in this module (identity evidence is attested in text, not uploaded). |
@@ -138,7 +145,11 @@ Platform Support (no elevation needed, since it only asks) or a Platform Super A
 
 **What identity checks are required?**
 
-All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (&gt;= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored.
+All three must be confirmed: a call-back to the phone number the company already has on record, confirmation by another admin or owner of the same company (sponsor), and a government ID or the company's own identity process; plus a reason from a fixed list, a description of what was verified (&gt;= 10 characters) and a ticket. They are attestations by the requester; no evidence file is stored. The approver reads all of it in the approval dialog; the reason goes to the audit logs, the description to none.
+
+**Who confirms a reset of a company's only admin? (draft for compliance review)**
+
+When no other active Company Admin or Process Owner exists (a suspended one does not count), one of three contacts on record: 1. the signatory of the contract, 2. a contact the company officially nominated, 3. its billing contact. Find the contact and the phone number in the agreement or the company's record, never in the request or in a new message. Call that number. In the form choose the contact, give their name, the reference and the date of the record (before today), and confirm that you called the number on record and that the contact is not the locked-out person. Never write a phone number in the form; a reference made only of digits needs its prefix, such as PO-4500012345. The billing contact comes from the billing account and is not offered when it is the locked-out person, left the company, is suspended in it or was changed in the last 30 days. Somebody whose access to the company is suspended or ended cannot be any of the three contacts. If none of the three can be reached, do not file the request. The named approver reads all of it and rejects what they cannot find in the record. The same holds for a password recovery.
 
 **Who approves?**
 

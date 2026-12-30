@@ -72,7 +72,7 @@ describe("sign-in with MFA", () => {
     const a = await account("alex.kim@company.example");
     expect(a.codes.length).toBe(10);
     const s = await call("GET", "auth/session", {}, { cookie: a.cookie });
-    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }], timeZone: { user: null, company: null }, duties: [] });
+    expect(s.body).toEqual({ roleId: "employee", who: "Alex Kim", company: { ref: "acme-eu", name: "Acme Test Co" }, companies: [{ ref: "acme-eu", name: "Acme Test Co", role: "employee" }], timeZone: { user: null, company: null }, duties: [], me: expect.stringMatching(/^[0-9a-f]{24}$/) });
     const res = await signIn("alex.kim@company.example"); expect(res.cookies![0]).toMatch(/HttpOnly; Secure; SameSite=Strict/);
     expect([...store.sessions.values()].every((x) => x.idHash.length === 64 && x.idHash !== a.cookie)).toBe(true); // only a hash is stored
     expect(JSON.stringify(store.recovery)).not.toContain(a.codes[0]);
@@ -797,8 +797,8 @@ describe("Support access (slice 3b): customer grants, read-only support sessions
     await give(admin.cookie, 1);
     expect((await open(sam.cookie, "acme-eu", 60)).status).toBe(200); // the revoked grant's session no longer blocks a new one
     await call("POST", "auth/sign-out", {}, { cookie: sam.cookie });
-    expect(companyLog().filter((x) => x === "support.access.ended").length).toBe(1);
-    expect(store.auditLog.filter((x) => x.tenantId === ACME && x.action === "support.access.ended")[0].target).toBe("Ticket SUP-77; signed out");
+    expect(companyLog().filter((x) => x === "support.access.ended").length).toBe(2); // each session's end, with its cause
+    expect(store.auditLog.filter((x) => x.tenantId === ACME && x.action === "support.access.ended").map((x) => x.target)).toEqual(["Ticket SUP-77; Sam Hayes (Selvara platform): the company revoked the support grant", "Ticket SUP-77; signed out"]);
   });
 
   it("a super admin's support session is not a platform elevation, and an elevation blocks a support session", async () => {

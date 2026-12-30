@@ -89,6 +89,7 @@ stateDiagram-v2
     s16 --> s5 : Archive (reason of at least 10 characters, after what is li… (Company Admin or Owner, refused while the control is frozen…)
     s5 --> s16 : Restore (four-eyes control.restore, 14 days) (asked by a Company Admin or Owner, approved by a different…)
     s17 --> s18 : Delete (reason of at least 10 characters) (Company Admin or Owner, only a custom control nothing ever…)
+    s1 --> s0 : Its last check goes, unlinked, integration disconnected or… (System rule after the admin's or owner's change, not while…)
 ```
 
 | From | To | Action | Who can do it |
@@ -104,6 +105,7 @@ stateDiagram-v2
 | In use | Archived | Archive (reason of at least 10 characters, after what is linked is shown) | Company Admin or Owner; refused while the control is frozen or a request about it is open |
 | Archived | In use | Restore (four-eyes control.restore, 14 days) | asked by a Company Admin or Owner, approved by a different one |
 | In use or Archived | (removed) | Delete (reason of at least 10 characters) | Company Admin or Owner; only a custom control nothing ever used, and not while a restore waits |
+| Pass | Needs evidence | Its last check goes: unlinked, integration disconnected or last manual test deactivated | System rule after the admin's or owner's change; not while other accepted independent evidence supports it or an engagement holds it frozen (then decided when the engagement completes) |
 
 ## 4. Step-by-step workflow
 
@@ -149,7 +151,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Sign off a manual test Pass * | ❌ | ❌ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 4c: confirms or returns a Pass waiting for sign-off, with a note of at least 10 characters; not the person who recorded it, not the owner of a control the test covers. · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: As Company Admin. |
 | Set test frequency * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Phase 4c: manual tests only (On demand to Annually); sets the next-due day the scheduler announces; more than 14 days after it, a Pass no longer counts (BP-004). · Control, Policy & Risk Owner: Same as admin. |
 | Request evidence (evidence request) * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Company Admin: WS4: an evidence request for this control to an eligible colleague (never themselves), with a due date and instructions; also the bulk action, one request per selected control. · Control, Policy & Risk Owner: Same as admin. · Risk Analyst: Before phase 4b analysts could send the owner a notice; requesting evidence now needs a company admin or owner. · External Auditor: Phase 4c: only for a control shared with their live engagement (404 otherwise, also per control through the bulk action, which their screens do not offer). Follow-up: a duplicate of an open request someone else made joins it as a co-requester (the bulk outcome says joined ER-n); also from the Request evidence shortcut beside a shared control that needs evidence on the engagement page. |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Member: Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only. · External Auditor: Only for records shared with a live engagement of theirs (and that engagement's framework); anything else is 404. |
 
 ## 6. Approval and segregation of duties
 
@@ -163,7 +165,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 7. Delete and retention
 
 - A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.
-- Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration.
+- Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29).
 - Exceptions and attestations stay on the control record; nothing is deleted.
 - A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap).
 
@@ -176,6 +178,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Exception requested, approved, rejected or expired | Nobody (the request shows on the control page) | none |
 | A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
+| A Pass fell to Needs evidence because its last check went | the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change | in-app |
 
 ## 9. Audit log events
 

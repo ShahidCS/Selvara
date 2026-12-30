@@ -1,0 +1,14 @@
+/* The demonstration: approving and rejecting through the engine (lib/approvals.ts), then the decision's reason in the log, after the engine's
+   own entry. Every module decides through these two. Production writes one entry with both. */
+import { adminLog } from "./adminAudit";
+import { approve as engineApprove, reject as engineReject, type Approval } from "./approvals";
+import { wsLog } from "./audit";
+import { approvalRecordedText } from "./requestReason";
+
+function logged(a: Approval, reason: string): Approval {
+  const action = `approval.${a.kind}.reason`; const text = approvalRecordedText(a, String(reason || "").trim().slice(0, 300));
+  if (a.domain === "admin") adminLog(action, text, { categories: ["Approval"], basis: "Legitimate interest" }); else wsLog(action, text, "Approval");
+  return a;
+}
+export const approve = (id: string, reason: string): Approval => logged(engineApprove(id, reason), reason);
+export const reject = (id: string, reason: string): Approval => logged(engineReject(id, reason), reason);

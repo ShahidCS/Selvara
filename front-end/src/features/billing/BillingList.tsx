@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useRef, useState } from "react";
 import { DataTable, Empty, Icon, KpiStrip, KpiTile, StatusChip, Table, Select } from "@/components/ui";
+import { BillingContactLeft } from "@/components/kit/billingContact";
 import { BalanceFigure } from "./BillingDetail";
 import { money } from "@/lib/format";
 import { custList } from "@/lib/platform";
@@ -59,7 +60,7 @@ export function BillingList() {
               ) : (
                 <>
                   <div style={{ display: "flex", alignItems: "start", gap: 10, marginBottom: 10 }}><div><div style={{ fontSize: "var(--type-title-lg-size)", fontWeight: 600 }}>{c.name}</div><div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>{c.address}</div></div><div style={{ marginLeft: "auto" }}><StatusChip s={pill(c, "Active")} /></div></div>
-                  <dl className="meta-grid"><dt>Plan</dt><dd>{c.plan}, {c.cycle}</dd><dt>Billing contact</dt><dd>{c.contact.name}</dd><dt>Email</dt><dd>{c.contact.email}</dd><dt>Currency</dt><dd>{c.currency}{rate ? `, ${rate.tax.type} ${rate.tax.rate}%` : ""}</dd><dt>Outstanding</dt><dd><BalanceFigure balance={c.balance} currency={c.currency} /></dd></dl>
+                  <dl className="meta-grid"><dt>Plan</dt><dd>{c.plan}, {c.cycle}</dd><dt>Billing contact</dt><dd>{c.contact.name}{c.contact.left ? <> <BillingContactLeft /></> : null}</dd><dt>Email</dt><dd>{c.contact.email}</dd><dt>Currency</dt><dd>{c.currency}{rate ? `, ${rate.tax.type} ${rate.tax.rate}%` : ""}</dd><dt>Outstanding</dt><dd><BalanceFigure balance={c.balance} currency={c.currency} /></dd></dl>
                   <div className="hr" /><div className="sectitle">Invoices</div>
                   {c.invoices.length ? (
                     <Table cols={[{ t: "Invoice" }, { t: "Date" }, { t: "Amount", r: true }, { t: "Status" }]}>

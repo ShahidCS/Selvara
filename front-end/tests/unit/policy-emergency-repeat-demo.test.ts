@@ -21,8 +21,11 @@ async function published(name: string) {
   as("owner"); const { hash } = await openForReview(id);
   await approveVersion(id, { reason: "Reviewed with the security team", hash }); await publishVersion(id, hash); return id;
 }
+/** The records of these tests hold several emergency changes, as older records do: that the next one waits for a normal approval
+ *  (policy-text-and-emergency-demo.test.ts) is set aside while they are made. */
 async function emergency(id: string, name: string, body: string) {
-  as("admin"); await savePolicy(id, { name, body, cycle: 12, note: "Urgent wording" }); return (await emergencyPublish(id, "Active incident on the estate, act now") as { exId: string }).exId;
+  as("admin"); await savePolicy(id, { name, body, cycle: 12, note: "Urgent wording" }); const xs = findPolicy(id).exceptions; for (const x of xs) x.normallyApproved = "1.0";
+  const { exId } = await emergencyPublish(id, "Active incident on the estate, act now") as { exId: string }; for (const x of xs) delete x.normallyApproved; return exId;
 }
 async function decide(id: string, ex: string, how: "approve" | "reject") {
   as("admin2"); const r = await openException(id, ex); await decideException(id, ex, how, "Checked against the incident record", r.hash); return r;
@@ -47,6 +50,7 @@ describe("demonstration: a second emergency change after a rejected one", () => 
   });
   it("lapses on its own", async () => {
     const id = await second("Repeat policy C"); findPolicy(id).exceptions[1].dueBy = "2000-01-03"; lapseEmergencies();
+    expect(WS_AUDIT.filter((e) => e.action === "policy.exception.expired").at(-1)!.actor).toBe("System");
     expect(states(id)).toEqual(["1.0:Published", "1.1:Superseded:rejected", "1.2:Superseded:lapsed"]);
   });
 });

@@ -193,7 +193,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auth.ip.blocked (platform log); security events (function log) | network blocks; failed sign-ins, locks and re-authentication failures | address or keyed hash of the email, never the address itself for unknown accounts |
 | delegation.created | delegation started (after a step-up) | actor, time, record (delegation), id, from → to, until, reason, until before and after |
 | delegation.extended | the delegator extended it (after a step-up) | actor, time, record, id, until before and after, days added, reason |
-| delegation.revoked / delegation.expired | ended by a person (after a step-up) or by offboarding / ran out (System) | actor or System, time, record, id, from → to, revokedAt before and after |
+| delegation.revoked / delegation.expired | ended by a person (after a step-up), by offboarding or a suspension, or because the delegator or the delegate is no longer an active Company Admin or Process Owner / ran out (System) | actor or System, time, record, id, from → to, revokedAt before and after |
 | auth.step_up.confirmed (delegation:create, delegation:extend, delegation:end) | the step-up before a delegation change | actor, time, purpose, method |
 | auth.new_device | the first sign-in from a new browser and operating system | actor, device, IP &lt;IP&gt; |
 
@@ -206,6 +206,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not applicable. |
 | Plan limit reached | Not tied to a plan: at most 2 authenticator apps, 10 recovery codes, 3 reset requests per hour per address and per account, 5 wrong codes per attempt, lockout by the strictest preset of the person's companies (Strict for platform staff). |
 | File upload rejected | No uploads in this module. |
+| Session ends while typing | The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Text typed in a dialog comes back when the same dialog is opened again; a dialog that shows another record, or this one after a change, only offers it. A field the person did not change keeps what the record holds now, and a message says when the record was changed meanwhile. Passwords (also one shown as text), codes, secrets, tokens, card numbers, webhook addresses and files are never kept. Signing out in that tab, a save, or a sign-in there by somebody else or into another company removes the text. |
 
 ## Questions this module must answer
 

@@ -12,18 +12,20 @@
      delegation) and by email (names, the end time and the link only) when a delegation starts, is extended, ends or runs out. The expiry is
      told once, after the unit of work that recorded it has committed (the notified flag is set in its own unit of work).
    - Every change is audited with its record (kind delegation) and the values before and after (the store's tracker).
+   - A delegation stands only while both people are active company admins or owners: it ends with the role, however that changes (the role
+     change itself through endLostDelegations; anything else at the next sweep), and until then decides nothing and is not extended.
    Paging phase 1b: every rule and sweep reads the delegations it needs with targeted reads (by id, by the people concerned and the time, or
    only those due), never from a list cut at the store's limit. */
-import { DELEGATION_PATH, DELEGATION_STEP_UP, DELEGATION_STEP_UP_MSG, delegationBlock, delegationExtendBlock, delegationRecipients, roleBlock, type DelegationStepUp } from "@/lib/rulesWs";
+import { DELEGATION_PATH, DELEGATION_STEP_UP, DELEGATION_STEP_UP_MSG, delegationBlock, delegationExtendBlock, delegationLostText, delegationRecipients, holdsDelegation, roleBlock, type DelegationStepUp } from "@/lib/rulesWs";
 import { STEP_UP_FAILED_MSG, STEP_UP_REQUIRED } from "@/lib/exportPolicy";
 import type { Ctx, Req, Res } from "../core";
 import type { Deps } from "../types";
 import { consumeStepUp } from "../stepup";
 import { sha256Hex } from "../crypto";
-import { logSecurityEvent } from "../errors";
+import { logFailure, logSecurityEvent } from "../errors";
 import { sendMail, type DelegationEvent } from "../mail";
 import { invalid, missing, ok, onCommitted, pickOne, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
-import { cmpC, WsConflict, type Actor, type WsTx } from "./store";
+import { cmpC, WsConflict, type Actor, type Rec, type WsTx } from "./store";
 
 export interface Delegation {
   id: string; from: string; fromId: string; to: string; toId: string; reason: string; createdAt: number; until: number; revokedAt?: number; revokedBy?: string; endedLogged?: boolean;
@@ -65,10 +67,35 @@ async function mailAll(d: Deps, a: Actor, ev: DelegationEvent, x: Delegation, pe
 
 /** Live delegations (not revoked, not run out) in a where: paging phase 1b reads them by these fields, never from a capped list. */
 const LIVE = (now: number) => ({ revokedAt: null, until: { gt: now } }) as const;
+/** Ends one live delegation because of `person`, a side of it: recorded, and the other side is told (the person is not). `by` completes the
+ *  entry, `because` the notice; `system`: nobody here decided it (a sweep), so the entry names the system. */
+export async function endDelegation(t: WsTx, r: Rec<Delegation>, personId: string, by: string, because: string, system = false) {
+  const x = r.data; x.revokedAt = t.now; x.revokedBy = system ? "System" : t.actor.name; x.endedLogged = true; await t.update("delegation", r.id, x, r.version);
+  await t.audit("delegation.revoked", `${r.id}: ${x.from} → ${x.to}, ${by}`, "Approval", system, record(r.id));
+  const other = x.fromId === personId ? x.toId : x.fromId;
+  await t.notify(other, other === x.toId ? `The delegation of ${x.from}'s approvals to you ended: ${because}.` : `The delegation of your approvals to ${x.to} ended: ${because}.`, DELEGATION_PATH);
+}
+/** Ends the live delegations among `rows` whose delegator or delegate is no longer an active company admin or owner. */
+async function endLost(t: WsTx, rows: Rec<Delegation>[], system = false) {
+  const all = rows.filter((r) => live(r.data, t.now)); if (!all.length) return;
+  const roles = await t.activeRoles(all.flatMap((r) => [r.data.fromId, r.data.toId]));
+  for (const r of all) { const p = lostSide(r.data, roles); if (p) await endDelegation(t, r, p.id, `ended: ${delegationLostText(p.name)}`, delegationLostText(p.name), system); }
+}
+const lostSide = (x: Delegation, roles: Map<string, string>) => (!holdsDelegation(roles.get(x.fromId)) ? { id: x.fromId, name: x.from } : !holdsDelegation(roles.get(x.toId)) ? { id: x.toId, name: x.to } : null);
+/** After a person's role changed (null: the request does not say whose): their delegations, both ways, end with it. The role change has committed, so a failure here is logged and
+ *  left to the next sweep (a lost delegation decides nothing meanwhile). */
+export async function endLostDelegations(d: Deps, a: Actor, userId: string | null): Promise<void> {
+  try {
+    await d.ws.tx(a, d.now(), async (t) => {
+      for (const where of userId ? [{ fromId: userId }, { toId: userId }] : [{}]) await endLost(t, await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) }));
+    });
+  } catch (e) { logFailure("delegations after a role change", e); }
+}
 /** Records, once each, delegations that ran out. Paging phase 1b: only those due (not revoked, not recorded, run out) are read, oldest first;
  *  one request records at most SWEEP_MAX of them and the next continues (a delegation that ran out is never live, recorded or not). Each
  *  expiry is audited with the delegation as its record: WS1 tells exactly those delegations after this unit of work commits (tellExpiries). */
 export async function sweepDelegations(t: WsTx) {
+  await endLost(t, await t.find<Delegation>("delegation", LIVE(t.now)), true);
   return sweepDue<Delegation>(t, "delegation", { revokedAt: null, endedLogged: false, until: { lte: t.now } }, async (r) => {
     const x = r.data;
     if (x.revokedAt || x.endedLogged || !(x.until <= t.now)) return false;
@@ -110,6 +137,7 @@ export async function actsAs(t: WsTx, actor: Actor, namedId: string | null | und
   if (conflict.requestedBy === namedId || (conflict.forbid ?? []).includes(namedId)) return { ok: false, onBehalfOf: null };
   // paging phase 1b: this pair's live delegations, read by the people and the time (one live delegation per person: at most a few)
   const d = (await t.find<Delegation>("delegation", { fromId: namedId, toId: actor.id, ...LIVE(t.now) })).map((x) => x.data).find((x) => live(x, t.now));
+  if (d && !holdsDelegation((await t.activeRoles([namedId])).get(namedId))) return { ok: false, onBehalfOf: null }; // the delegator could not decide it themselves
   return d ? { ok: true, onBehalfOf: d.from, onBehalfOfId: d.fromId } : { ok: false, onBehalfOf: null };
 }
 /** The delegations the person gave or received (Your account › Out of office & delegation, and the banners), with whether each is live: every
@@ -144,7 +172,10 @@ export function delegationRoutes(h: WsHelpers) {
        reads, never from a capped list) one live outgoing delegation per person and no loop. No chains is actsAs' rule. */
     const form = { role: me.role, toRole: to?.role ?? null, self: to?.id === me.id, days, reason };
     const rules = async (t: WsTx) => {
-      const liveOf = async (where: { fromId: string; toId?: string }) => (await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) })).some((x) => live(x.data, t.now));
+      const liveOf = async (where: { fromId: string; toId?: string }) => { // one whose other side lost the role no longer counts: the sweep below ends it
+        const all = (await t.find<Delegation>("delegation", { ...where, ...LIVE(t.now) })).map((x) => x.data).filter((x) => live(x, t.now)); if (!all.length) return false;
+        const roles = await t.activeRoles(all.flatMap((x) => [x.fromId, x.toId])); return all.some((x) => !lostSide(x, roles));
+      };
       return delegationBlock({ ...form, live: false, loop: false })
         || delegationBlock({ ...form, live: await liveOf({ fromId: me.id }), loop: !!to && (await liveOf({ fromId: to.id, toId: me.id })) });
     };
@@ -168,15 +199,14 @@ export function delegationRoutes(h: WsHelpers) {
   const extend = wsRoute(h, "me", async (d, r, c) => {
     const me = c.actor; const id = str(r.path[2], 40); const days = Number(r.body.days); const reason = txt(r.body.reason, 300);
     refuse(roleBlock(me.role, "extending a delegation", "admin", "owner"));
-    const check = (x: Delegation, now: number) => delegationExtendBlock({ isFrom: x.fromId === me.id, live: live(x, now), createdAt: x.createdAt, until: x.until, days, reason });
-    const cur = (await read(d, c, id)) ?? missing("Delegation");
-    stop(check(cur, d.now()));
+    const check = async (t: WsTx, x: Delegation) => delegationExtendBlock({ isFrom: x.fromId === me.id, live: live(x, t.now), lost: lostSide(x, await t.activeRoles([x.fromId, x.toId]))?.name, createdAt: x.createdAt, until: x.until, days, reason });
+    stop(await tx(d, c, async (t) => check(t, (await t.get<Delegation>("delegation", id))?.data ?? missing("Delegation"))));
     const gate = await stepUpGate(d, r, c, DELEGATION_STEP_UP.extend); if (gate) return gate;
     const people = await peopleOf(d, me);
     const x = await tx(d, c, async (t) => {
       await sweepDelegations(t);
       const rec = (await t.get<Delegation>("delegation", id)) ?? missing("Delegation"); const x = rec.data;
-      stop(check(x, t.now));
+      stop(await check(t, x));
       const before = x.until; x.until = before + days * DAY; x.extensions = [...(x.extensions ?? []), { at: t.now, days, reason, from: before, to: x.until }];
       await t.update("delegation", id, x, rec.version);
       await t.audit("delegation.extended", `${id}: ${x.from} → ${x.to} until ${utc(x.until)} (was ${utc(before)}), ${days} day${days === 1 ? "" : "s"} added; reason: ${reason}`, "Approval", false, record(id));

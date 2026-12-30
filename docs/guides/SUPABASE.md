@@ -83,8 +83,13 @@ The later migrations are named in the deploy notes of the release that needs the
   ```sql
   select (select max(version) from public.schema_version) as version, position('the person is now the Company Owner' in pg_get_functiondef(to_regprocedure('public.platform_assist_decide(uuid,boolean,text)'))) > 0 as decide_ok, position('having count(*) > 1' in pg_get_functiondef(to_regprocedure('public.platform_mfa_reset_people()'))) > 0 as people_ok;
   ```
+- [`supabase/migrations/0051_governance_rights_and_support_ends.sql`](../../supabase/migrations/0051_governance_rights_and_support_ends.sql) (the right to manage governance settings ends with the Company Admin role, and the end of every support session is recorded: SOD_MATRIX sections 2 and 24, CONTROLS ACC-16 and ACC-40; schema version 51): adds a trigger on `memberships` that takes the delegated right off a member who stops being an active Company Admin and records it, a trigger on `tenant_settings` that keeps only active Company Admins in the list, a trigger on `elevations` that records a support session ended by a revoke or by its time in the company's log and the platform's, and `close_ran_out_support_session()`, for the scheduled jobs only. No table changes. Once, it takes off the rights of people who are not active Company Admins and records each (`governance.delegate.removed`, by System); no other data changes. Run it after 0050, on `selvara-staging` first, then on `selvara-production`, **before** deploying the code that needs schema 51 (the server refuses an older database: `SCHEMA_OUTDATED`). Safe to run twice, and while the previous release is live. To check, this read-only query returns `51`, `3`, `true` and `0` (the three triggers are on, the job's function exists, and no right is left over). It does not look at 0050: when 0050 is run for the same release, run its check too, which then returns `51`, `true`, `true`:
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (50 for v0.7.2).
+  ```sql
+  select (select max(version) from public.schema_version) as version, (select count(*) from pg_trigger where tgname in ('membership_settings_right_end', 'settings_delegates_active', 'support_session_ended') and tgenabled = 'O') as triggers_on, to_regprocedure('public.close_ran_out_support_session()') is not null as job_ok, (select count(*) from public.tenant_settings s cross join lateral jsonb_array_elements_text(coalesce(s.governance -> 'delegates', '[]'::jsonb)) as d(id) where not exists (select 1 from public.memberships m where m.tenant_id = s.tenant_id and m.user_id::text = d.id and m.role = 'admin' and m.status = 'Active')) as left_over;
+  ```
+
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (51 for v0.8.0).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 
@@ -256,6 +261,8 @@ The provider becomes a sub-processor (record it in RoPA PA-16). Messages carry a
 
 Optional, from v0.2.5: `SUPPORT_INBOX_EMAIL` (not a secret) is the address told when a company asks Selvara support a question in the Help centre. The email names the company, the question's reference and subject, and links to the Admin Console support inbox; the question itself is not included. Without it, staff see new questions in the inbox only. The person who asked is told by email when support answers, whenever email is set up.
 
+Optional: `SUPPORT_CONTACT_EMAIL` (not a secret; it works without email set up) is the address the sign-in page shows to someone who lost their authenticator and recovery codes and has no company admin to ask. Everybody sees the same text, whether or not an account exists. Publish a mailbox that support staff read, and start each request as described in the MFA Resets guide (docs/guides/workflows/admin-mfa.md, section 4). Without it, or with a value that is not an email address, the page says to use the contact in the company's agreement with Selvara.
+
 ### 4h-R. Email with Resend: the chosen set-up (owner, pending)
 
 **Status (2026-11-25):** Resend is the chosen provider (owner decision). **Blocked until the company domain is bought**; nothing below is configured yet. Until it is, Selvara sends no email (section 4h). Do the steps in order.
@@ -284,6 +291,7 @@ A key is shown once: paste it straight into Vercel or Supabase, never into chat,
 | `MAIL_API_KEY` | `selvara-staging` key | Preview only | **yes** |
 | `MAIL_FROM` | `Selvara <no-reply@mail.<your-domain>>` (must be on the verified domain) | Production, Preview | no |
 | `SUPPORT_INBOX_EMAIL` (optional) | address told about new Help centre questions | Production | no |
+| `SUPPORT_CONTACT_EMAIL` (optional) | address shown on the sign-in page to people who cannot pass the second step | Production | no |
 
 **4. Supabase → Authentication → Emails → SMTP Settings → Enable custom SMTP** (production project and `selvara-staging`). Password-reset emails come from Supabase, not from Selvara's API.
 Host `smtp.resend.com`, port `465`, username `resend`, password the `selvara-supabase-smtp` key, sender `no-reply@mail.<your-domain>`, sender name `Selvara`.

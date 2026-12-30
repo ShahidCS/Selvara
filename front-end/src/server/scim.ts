@@ -25,16 +25,21 @@ import {
 } from "@/lib/scim";
 import { ACCESS_CHANGE_STEP_UP_MSG, HELD_REMOVAL_STEP_UP_MSG } from "@/lib/privilegedRequests";
 import { confirmGate } from "./ws/decisionGate";
+import { endLostDelegations } from "./ws/delegation";
 import type { Req, Res } from "./core";
 import type { AuditRow, Deps } from "./types";
 import { companyClosing, NOT_AVAILABLE } from "./closing";
+import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
 import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
+import { breakGlassWarning } from "./sso/breakGlass";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany } from "./seats";
+import { outsideRefusal } from "./sso/enforce";
+import { settleRequirement } from "./sso/planPause";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -170,6 +175,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (!m || m.role !== h.from) invalid("The person's role changed since. Discard this change; the identity provider sends the groups again.");
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
       if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
+      await endLostDelegations(d, me, h.userId); // SOD_MATRIX section 9
       await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied" });
     }
     if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
@@ -206,7 +212,10 @@ export function scimAdminRoutes(h: WsHelpers) {
       if (m) ended = h.userId;
       return ok({ id: h.id, status: "Applied" });
     });
-    if (ended) await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider");
+    if (ended) {
+      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"));
+      await afterLeaving(d, me);
+    }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
     await dropFiles(d, files);
     return out;
@@ -403,6 +412,7 @@ export function scimRoutes() {
     if (!cur.active && next.active) {
       const stands = await suspensionStands(d, a, id); if (stands) return scimRes(409, stands);
       const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
+      const out = await outsideRefusal(d, a.tenantId, cur.userName); if (out) return scimRes(409, out);
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {
         await closeHeld(t, id, "the identity provider reactivated the user");
@@ -476,7 +486,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider");
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await settleRequirement(d, a.tenantId, a.ip); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;

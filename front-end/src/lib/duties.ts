@@ -24,7 +24,7 @@ export const DUTY_HELP: Record<Duty, string> = {
   control_tester: "Records control tests with a workpaper and sample, and accepts evidence.",
   policy_owner: "Drafts and submits policies and runs attestation campaigns. Never approves their own policy.",
   risk_owner: "Owns risks and proposes treatment and acceptance within their authority.",
-  risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews.",
+  risk_manager: "Method, appetite and KRIs; challenges and approves risk reviews. The second approval of a Low or Medium acceptance also needs the Company Admin or Process Owner role.",
   risk_committee: "Accepts risks above the owner's authority and verifies Board acceptances.",
   access_approver: "Approves access to the systems they own and recertifies it.",
   internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing. Decides no Risk Committee acceptance, whatever else they hold.",
@@ -100,7 +100,7 @@ export function dutyChangeBlock(c: DutyChange): string | null {
 /* ---------- Slice 2b: who decides a workspace request, by duty ---------- */
 /** Requests that configure the workspace rather than decide the compliance programme: a Workspace Admin decides them on every tier. Any
  *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
-const WORKSPACE_KIND = /^(access-request|mfa-reset-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration|scim)\.)/;
+const WORKSPACE_KIND = /^(access-request|mfa-reset-member|password-recovery-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration|scim)\.)/;
 export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
 /** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
  *  role), and only by one on the Regulated tier. */

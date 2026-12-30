@@ -202,10 +202,13 @@ describe("Policies (GAP-016, GAP-017)", () => {
     const h = await review(owen.cookie, id);
     await call("POST", `ws/policies/${id}/approve`, { reason: "Reviewed with the security team", effective: day(0), hash: h }, owen.cookie);
     await call("POST", `ws/policies/${id}/publish`, { hash: h }, owen.cookie);
+    const exceptions = () => ((d.ws as MemoryWsStore).rows.get(`${ACME}\u0000policy\u0000${id}`)!.data as { exceptions: { status: string }[] }).exceptions;
     for (const [text, why] of [["First emergency text.", "Credential stuffing in progress, act now"], ["Second emergency text.", "Credential stuffing continues, act again"]]) {
       await call("PATCH", `ws/policies/${id}`, { name: "Password policy", body: text, note: "Emergency wording" }, jordan.cookie);
+      for (const x of exceptions()) x.status = "Approved"; // an older record holds several waiting: the rule that one waits at a time is set aside
       expect((await call("POST", `ws/policies/${id}/emergency`, { reason: why }, jordan.cookie)).status).toBe(200);
     }
+    for (const x of exceptions()) x.status = "Pending";
     // WS6: PX-1's version was replaced by PX-2's and is no longer live; it is still served for its decision
     expect((await call("POST", `ws/policies/${id}/exceptions/PX-1`, { decision: "reject", reason: "No incident record supports this", hash: await exReview(casey.cookie, id, "PX-1") }, casey.cookie)).status).toBe(200);
     expect((await call("POST", `ws/policies/${id}/exceptions/PX-2`, { decision: "reject", reason: "No incident record supports this", hash: await exReview(casey.cookie, id, "PX-2") }, casey.cookie)).status).toBe(200);

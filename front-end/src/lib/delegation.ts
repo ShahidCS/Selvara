@@ -4,8 +4,10 @@
    last editor, second person, reason), and nothing is delegated for platform (Admin Console) approvals. There are no chains: a delegation covers only the
    delegator's OWN slot, so a delegate cannot pass it on. In-memory demo; the real API must enforce all of this server-side. */
 import { createStore } from "./store";
-import { hasRole, getActor, isSamePerson } from "./sod";
+import { hasRole, getActor, isSamePerson, personKey } from "./sod";
 import type { Approval } from "./approvals";
+import { DATA } from "./data";
+import { memberRole } from "./teamRoles";
 
 export interface Delegation {
   id: string; from: string; fromRoleId: string; to: string; toRoleId: string; reason: string;
@@ -18,6 +20,14 @@ export const DAY_MS = 86400_000;
 
 export const isLive = (d: Delegation, now = Date.now()): boolean => !d.revokedAt && d.until > now;
 export const liveDelegations = (): Delegation[] => delegations.get().list.filter((d) => isLive(d));
+const gone = new Set<string>();
+/** The demonstration: this person was offboarded (they are no longer in its list of people). */
+export const leftCompany = (name: string): void => { gone.add(personKey(name)); };
+/** Whether this person's own role still allows a delegation: someone whose role was changed, who is suspended or who left gives and receives none. */
+export function mayDelegate(name: string): boolean {
+  const p = (DATA.people as { name: string; suspended?: unknown }[]).find((x) => isSamePerson(x.name, name));
+  return p ? !p.suspended && ["Company Admin", "Process Owner"].includes(memberRole(p)) : !gone.has(personKey(name));
+}
 /** The live delegation a person has handed out (at most one), and the ones handed to them. */
 export const givenBy = (name: string): Delegation | undefined => liveDelegations().find((d) => isSamePerson(d.from, name));
 export const givenTo = (name: string): Delegation[] => liveDelegations().filter((d) => isSamePerson(d.to, name));
@@ -35,7 +45,7 @@ export function actsAs(named: string, approval?: Approval): boolean {
   const me = getActor();
   if (isSamePerson(me.name, named)) return true;
   if (approval && (approval.domain !== "ws" || delegatorConflict(approval, named))) return false;
-  if (!hasRole(me.roleId, ...DELEGATION.ROLES)) return false;
+  if (!hasRole(me.roleId, ...DELEGATION.ROLES) || !mayDelegate(named) || !mayDelegate(me.name)) return false;
   return liveDelegations().some((d) => isSamePerson(d.from, named) && isSamePerson(d.to, me.name));
 }
 /** The named person the signed-in person is acting for (null when they are the named person, or not acting through a delegation). */

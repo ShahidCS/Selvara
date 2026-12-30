@@ -35,7 +35,7 @@ test("the approver reviews a staged import field by field, then approves it", as
   const owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
   const lee = await api.member("lee@northwind.example", "analyst", "Lee Park");
   await ok(api, "POST", "ws/risks", { title: "Phishing of staff", desc: "Staff receive phishing emails", cat: "People", ownerId: owen.id, treat: "Mitigate", l: 3, i: 3, rl: 2, ri: 2 }, lee.cookie);
-  const staged = await ok(api, "POST", "ws/risks/import", { fileName: "register-q4.csv", rows: [
+  const staged = await ok(api, "POST", "ws/risks/import", { fileName: "register-q4.csv", scale: "1-5", rows: [
     { id: "RK-01", title: "Phishing of staff", cat: "People", owner: "Casey Morgan", l: 4, i: 3, rl: 2, ri: 2, treat: "Mitigate" },
     { id: "RK-50", title: "Vendor outage", cat: "Third party", owner: "Owen Hart", l: 2, i: 4, rl: 1, ri: 3, treat: "Transfer", controls: "Exit plan" },
   ] }, lee.cookie);

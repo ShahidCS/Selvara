@@ -97,7 +97,7 @@
     },
     {
       "name": "Membership: Suspended",
-      "meaning": "A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties and live delegations end. A Company Admin resumes them."
+      "meaning": "A Company Admin stopped the person's access to this company (BP-028): every way in is refused, nothing they own moves, they hold no seat, and their extra duties, a delegated right to manage governance settings and live delegations end. A Company Admin resumes them; what ended is given again, never restored."
     },
     {
       "name": "Invitation: Pending / Accepted / Revoked / Expired",
@@ -2061,7 +2061,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept); audited with the status it had (team.domain.removed)."
+        "admin": "Same people as adding. Immediate (it narrows what single sign-on will accept), except a verified domain while active members are in no other one and single sign-on is required for everyone: refused, naming them; audited with the status it had (team.domain.removed)."
       },
       "sources": [
         {
@@ -2323,7 +2323,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; the other admins are told; audited (sso.connection.activated)."
+        "admin": "Only the Company Owner or a delegated admin, after a test that passed in the last 30 days and with a verified domain; while single sign-on is set as required, also with an active admin on the break-glass list and, for everyone, every active member in a verified domain; the other admins are told; audited (sso.connection.activated)."
       },
       "sources": [
         {
@@ -2379,7 +2379,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is required; the other admins are told; audited (sso.breakglass.changed). Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
+        "admin": "Only the Company Owner or a delegated admin; at most two active company admins; at least one while single sign-on is set as required, also while it is paused because the plan does not include single sign-on (the list can be changed then too); the other admins are told; audited (sso.breakglass.changed). An admin who is suspended, given another role, offboarded or removed by the identity provider comes off the list; the change always goes through, and when nobody is left on it while single sign-on is required the other admins are told. Each password sign-in by a break-glass admin while it is required is audited (sso.breakglass.used) and every other admin is told."
       },
       "sources": [
         {

@@ -49,14 +49,16 @@ Shows the company's own hash-chained audit log (newest 500 entries on screen), l
 |---|---|
 | Recorded | Append-only entry; no lifecycle. Version 2 entries (migration 0014) commit personal fields through a salted pii_hash. |
 | Redacted | A version 2 entry whose person was erased (Admin Console account erasure): pseudonym in place of the name, address removed, salt dropped, redacted_ms set; the chain still verifies. Only entries the person acted in, or that name them as a whole word in a company they belonged to or were invited to, or in the platform log (GAP-070); each log records the entry numbers in privacy.audit.redacted. |
+| Chain panel: Not verified yet / Verified / Broken | Neutral until a check has run. After one: how many entries it checked and how many were added since; an entry past the last checked one reads "Not checked yet". |
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Recorded" as s0
     state "Redacted" as s1
-    state "Recorded (v2, salt kept)" as s2
-    s2 --> s1 : Account erasure completes (erase_person → audit_redact_pers… (an elevated Platform Super Admin, after a different elevate…)
+    state "Chain panel, Not verified yet / Verified / Broken" as s2
+    state "Recorded (v2, salt kept)" as s3
+    s3 --> s1 : Account erasure completes (erase_person → audit_redact_pers… (an elevated Platform Super Admin, after a different elevate…)
 ```
 
 | From | To | Action | Who can do it |
@@ -104,7 +106,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- No approvals in this module. Viewing, verifying and exporting are single-admin read actions, each audited (except plain viewing by admins).
+- No approvals in this module. Viewing, verifying and exporting are single-admin read actions, each audited (except plain viewing by admins). What time ends (an exception, a delegation, an export allowance, auditor access) is recorded as System, whoever opens the page.
 - Nobody can change or delete an entry through the application (see deletion). The only change path is personal-data redaction inside an account erasure, which needs two different elevated Platform Super Admins (server four-eyes) and is re-checked by the database (live elevation).
 
 ## 7. Delete and retention
@@ -130,7 +132,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | auditlog.chain.verified | Verify chain | actor, time, target "intact, N entries" or "BROKEN at entry N", category System, &lt;IP&gt;; the result names a missing newest entry or head mismatch, and whether an exported head is still in the chain |
 | auditlog.checkpoint.verified | Check a signed checkpoint | actor, time, the checkpoint's day and key id, and the refusal reason or this company's result (entry number, intact or why not); never another company's line |
 | auditlog.exported | JSON or CSV export | actor, time, number of entries and format |
-| evidence.package.generated | evidence package built (reasons of suspensions withheld) | actor, time, package id, entries, SHA-256 |
+| evidence.package.generated | evidence package built (reasons of suspensions, and of ending an auditor's access, withheld) | actor, time, package id, entries, SHA-256 |
 | support.viewed | platform staff read the log in a support session | actor "&lt;name&gt; (Selvara platform)", actor id, time, target "audit", &lt;IP&gt; |
 | privacy.erasure.completed | a former member's entries were redacted | actor "Platform", pseudonym and number of records, no erased values |
 | audit.log.read | The engagement's External Auditor reads a page of the shared period (Audits) | actor, time, target "AUD-nn name: N entries of &lt;from&gt; to &lt;to&gt;[ before entry n] by &lt;auditor&gt;", category Audit, record the engagement |

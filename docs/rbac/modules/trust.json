@@ -1627,8 +1627,8 @@
         "support": "N",
         "admin": "Y",
         "owner": "Y",
-        "analyst": "N",
-        "employee": "N",
+        "analyst": "C",
+        "employee": "C",
         "auditor": "N",
         "vendor": "N",
         "viewer": "N",
@@ -1638,7 +1638,9 @@
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
         "vendor": "Members outside administration see the public page only: 403.",
-        "viewer": "Members outside administration see the public page only: 403."
+        "viewer": "Members outside administration see the public page only: 403.",
+        "analyst": "Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only.",
+        "employee": "Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only."
       },
       "sources": [
         {
@@ -1648,8 +1650,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

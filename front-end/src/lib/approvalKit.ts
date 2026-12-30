@@ -2,7 +2,8 @@
  * Contract: docs/security/SOD_MATRIX.md section 1 (approval is a separate audited step) and section 3.
  * A module registers a handler per approval `kind`; `decideApproval` records the decision through the engine and, when the last required
  * approver has signed, runs `apply` exactly once. In mock mode this all happens in memory: the real API must do the same server-side. */
-import { approve, reject, withdraw, approvals, type Approval } from "./approvals";
+import { withdraw, approvals, type Approval } from "./approvals";
+import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
 import { SodError } from "./sod";
 import { bumpData } from "./store";

@@ -20,7 +20,7 @@ A company admin or a Billing admin (a company role that opens only this module, 
 - status
 - trialEnds
 - nextPeriod
-- contact (name, email)
+- contact (name, email; a warning when their membership ended)
 - method (as set by the platform)
 - pendingPlan
 
@@ -128,6 +128,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Invoice issued or sent again | the billing account's contact | email (from the Admin Console, when email is set up) |
+| The billing contact's membership ended (they stay the contact, with a warning beside them, until it is changed; never for a contact who was no member) | the active Company Admins and Billing admins | in-app |
 | Plan change requested, accepted or declined | nobody | none (shown on the page) |
 | Payment confirmed by the provider | nobody | none (the invoice shows as paid) |
 
@@ -137,6 +138,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 | Event | When | Fields captured |
 |---|---|---|
+| billing.contact.left | the billing contact's membership ended (company log, once for each time they leave) | actor System, the contact's name |
 | billing.plan_change.requested | a company admin or Billing admin asks for another plan (company log) | actor, current → requested plan, request id, IP &lt;IP&gt; |
 | invoice.payment_started | a company admin or Billing admin opens the provider payment page (company log) | actor, invoice id, provider mode |
 | billing.plan_change.accepted / billing.plan_change.declined | the platform decides (platform log, also the company log) | super admin, company, plan, reason |

@@ -76,7 +76,7 @@ async function phishing(t: Team) {
   expect(body<{ id: string }>(r).id).toBe("RK-01");
 }
 async function stage(cookie: string, rows: Record<string, unknown>[], fileName = "register.csv") {
-  const r = body<{ staged?: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName, rows }, cookie));
+  const r = body<{ staged?: boolean; approvalId: string }>(await call("POST", "ws/risks/import", { fileName, scale: "1-5", rows }, cookie));
   expect(r.staged).toBe(true); return r.approvalId;
 }
 const diffOf = async (id: string, cookie: string, from?: number) => call("GET", `ws/risk-imports/${id}${from === undefined ? "" : `/from/${from}`}`, {}, cookie);
@@ -239,7 +239,7 @@ describe("the demonstration's store shows the same diff, under the same rule", (
     const st = await commitRiskImport([
       parsed({ id: "RK-DIFF1", mode: "Update", title: "Demo phishing", l: 4, owner: "Sam Doe" }),
       parsed({ id: "RK-DIFF2", mode: "New", title: "Demo vendor outage", cat: "Third party", treat: "Accept", controls: "Exit plan" }),
-    ], "demo.csv");
+    ], "demo.csv", "1-5");
     expect(st.staged).toBe(true); added.push("RK-DIFF2");
     appStore.set({ role: "admin" });
     const dif = await riskImportDiff(st.approvalId!);
@@ -268,7 +268,7 @@ describe("the demonstration's store shows the same diff, under the same rule", (
   it("refuses anyone but an admin who could decide it or its importer", async () => {
     addRisk("RK-DIFF3");
     appStore.set({ role: "analyst" });
-    const st = await commitRiskImport([parsed({ id: "RK-DIFF3", mode: "Update", title: "Changed by the file" })], "demo2.csv");
+    const st = await commitRiskImport([parsed({ id: "RK-DIFF3", mode: "Update", title: "Changed by the file" })], "demo2.csv", "1-5");
     expect((await riskImportDiff(st.approvalId!)).mine).toBe(true); // the importer
     for (const role of ["owner", "employee", "auditor"]) { appStore.set({ role }); await expect(riskImportDiff(st.approvalId!)).rejects.toThrow(IMPORT_DIFF_DENY); }
     appStore.set({ role: "admin" }); expect((await riskImportDiff(st.approvalId!)).rows[0].kind).toBe("update");

@@ -1085,8 +1085,8 @@
         },
         {
           "file": "front-end/src/server/ws/activity.ts",
-          "find": "if (!activityRoleAllowed(c.actor.role, kind) || !activityModAllowed(kind, (m) => modAllowed(c.actor.role, m))) return err(403, \"Not permitted.\");",
-          "what": "403 for a role without the whole record's view or the module"
+          "find": "if (!byRole && !(c.actor.duties?.includes(\"internal_auditor\") && activityDutyAllowed(kind))) return err(403, \"Not permitted.\");",
+          "what": "403 for a role without the whole record's view or the module, unless the Internal Auditor duty reads the module"
         },
         {
           "file": "front-end/src/server/ws/activity.ts",

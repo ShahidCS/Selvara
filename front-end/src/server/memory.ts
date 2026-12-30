@@ -85,6 +85,8 @@ export class MemoryStore implements Store {
   notices: NoticeRow[] = []; auditLog: AuditRow[] = []; passkeys: PasskeyRow[] = []; recovery: RecoveryRow[] = [];
   /** The workspace stand-in's requests (ws/store.ts MemoryWsStore sets it): in the database they share one table with Team & Rules' requests. */
   workspaceRequests?: () => (ApprovalRow & { tenantId: string })[];
+  /** The directory stand-in's active members (directory.ts MemoryDirectory sets it): in the database a unit of work reads them itself. */
+  memberRoles?: (tenantId: string) => { userId: string; role: string }[];
   constructor(private now: () => number = Date.now) {}
   async profileByEmail(e: string) { return [...this.profiles.values()].find((p) => p.email === e) || null; }
   async profileById(id: string) { return this.profiles.get(id) || null; }

@@ -31,6 +31,7 @@ test("auditor: no enabled management actions on an audit", async ({ browser }, t
   const s = await openAs(browser, ti, "admin");
   await gotoModule(s.page, "/ws/audits/AUD-01");
   await s.page.getByRole("button", { name: "Send to auditor" }).click();
+  await s.page.getByRole("dialog", { name: "Send to auditor" }).getByRole("button", { name: "Grant access" }).click();
   await expect(s.page.getByText("Auditor access granted", { exact: true }).first()).toBeVisible();
   await switchTo(s.page, "Morgan Blake");
   await nextPush(s.page, "/ws/audits/AUD-01");

@@ -5,11 +5,12 @@
  * elevation for admin-domain approvals. In-memory demo; the real API must do all of this server-side.
  * ADD-only shared lib (does not edit approvals.ts). */
 import { SERVER_KINDS } from "./rulesWs";
-import { approvals, approve, reject, sweepExpired, whyCannotApprove, withdraw } from "./approvals";
+import { approvals, sweepExpired, whyCannotApprove, withdraw } from "./approvals";
 import type { Approval } from "./approvals";
 import { assertElevated, elevationActive } from "./elevation";
 import { getActor, isSamePerson, SodError } from "./sod";
 import { actsAs, onBehalfOf } from "./delegation";
+import { approve, reject } from "./approverReason";
 import { wsLog } from "./audit";
 import { bumpData } from "./store";
 
@@ -18,12 +19,16 @@ export interface KindHandler {
   describe: (a: Approval) => string;
   /** Runs once, on the final approval. */
   apply: (a: Approval) => void;
+  /** Why the request can no longer be approved (what it is about changed since it was made), or null. It can still be rejected. */
+  stale?: (a: Approval) => string | null;
   /** Runs once when the request ends without approval. */
   closed?: (a: Approval) => void;
   /** The requester may withdraw an admin-domain request of this kind without an elevation (the safe direction; production does the same,
    *  for example the MFA withdraw route). Only the requester still: the engine's withdraw refuses anyone else. */
   withdrawUnelevated?: boolean;
 }
+/** Who a request's end is recorded under: System when its time ran out, whoever opens the page; else the person who ended it. */
+export const endedBy = (a: Approval): string | undefined => (a.status === "Expired" ? "System" : undefined);
 const handlers = new Map<string, KindHandler>();
 const settled = new Set<string>();
 export const registerKind = (kind: string, h: KindHandler) => { handlers.set(kind, h); };
@@ -73,6 +78,7 @@ export function decideApproval(id: string, ok: boolean, reason: string): Approva
   if (a.domain === "admin") assertElevated();
   const why = whyCannotDecide(a); if (why) throw new SodError(why);
   const r = String(reason || "").trim(); if (r.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+  const stale = ok ? handlers.get(a.kind)?.stale?.(a) : null; if (stale) throw new SodError(`${stale} Reject this request.`);
   const named = namedApprover(a);
   // final approval must include the named approver, or the person they delegated to
   const viaDelegation = named ? onBehalfOf(named, a) : null;

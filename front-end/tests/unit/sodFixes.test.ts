@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { appStore } from "@/lib/store";
 import { DATA } from "@/lib/data";
 import { approvals } from "@/lib/approvals";
@@ -12,6 +12,9 @@ import { setIssueStatus, updateIssue } from "@/features/issues/services/issues";
 import { createPolicy, decideException, emergencyPublish, lapseEmergencies, liveVersion, openException, polInit, savePolicy } from "@/features/policies/services/policies";
 import { externalRecipients } from "@/features/reports/services/reports";
 import { reviewHasPrivileged } from "@/services/access";
+import { API, createKey, KEY_REVEAL_MIN, revealKey } from "@/features/api/services/api";
+import { decideApproval } from "@/lib/approvalKit";
+import { WS_AUDIT } from "@/lib/audit";
 import "./demoConfirm";
 
 /* The demonstration build follows the same two rules as the server (tests/unit/server.test.ts and ws-group1.test.ts): taking away admin or
@@ -89,5 +92,15 @@ describe("demonstration: segregation-of-duties batch", () => {
     expect(externalRecipients("partner@audit.example, jordan@northwind.example, Board")).toEqual(["partner@audit.example"]);
     expect(reviewHasPrivileged({ accounts: [{ level: "Read", system: "Production database" }] })).toBe(true);
     expect(reviewHasPrivileged({ accounts: [{ level: "Read", system: "HR System" }] })).toBe(false);
+  });
+});
+
+describe("demonstration: what time ends", () => {
+  it("an approved key whose reveal window ran out is revoked by System, whoever opens it", async () => {
+    appStore.set({ role: "admin" }); const { id } = await createKey({ label: "Nightly sync", scope: "Read/Write" }) as { id: string };
+    appStore.set({ role: "admin2" }); await decideApproval(API.keys.find((k) => k.id === id)!.approvalId!, "approve", "Needed for the nightly sync"); appStore.set({ role: "admin" });
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + (KEY_REVEAL_MIN + 1) * 60_000);
+    try { await expect(Promise.resolve().then(() => revealKey(id))).rejects.toThrow("The reveal window has expired"); } finally { vi.restoreAllMocks(); }
+    expect(WS_AUDIT.filter((e) => e.action === "api.key.expired_unrevealed").map((e) => [e.actor, e.target])).toEqual([["System", "Nightly sync"]]);
   });
 });

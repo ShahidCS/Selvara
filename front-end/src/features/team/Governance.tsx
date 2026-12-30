@@ -46,6 +46,7 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
           Plan limit: {show(s.limit)}.{s.setBy && s.setAt ? ` Last changed by ${s.setBy}, ${utcMin(s.setAt)}.` : ""}
         </div>
         {s.locked !== null ? <div style={{ marginTop: 4 }}><Chip cls="info" icon="lock">Set by Selvara</Chip> Your plan fixes this value; it cannot be changed here.</div> : null}
+        {s.paused ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Paused</Chip> {s.paused}</div> : null}
         {s.pending ? <div style={{ marginTop: 4 }}><Chip cls="warn" icon="clock">Pending</Chip> {s.pending.requestedBy} asked to change it to {show(s.pending.to)}; {s.pending.assisted ? "Selvara platform staff decide, as the company has no second admin" : "a second admin decides"} (Requests).</div> : null}
       </div>
       {canEdit ? <IconAction icon="edit" label="Change" sm disabled={s.locked !== null || !!s.pending} name={`Change: ${s.label}`} onClick={onEdit} /> : null}

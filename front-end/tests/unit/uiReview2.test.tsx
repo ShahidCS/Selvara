@@ -92,6 +92,7 @@ describe("A8: keeping work when a session ends", async () => {
       { id: "pw", value: "hunter2", type: "password", closest: () => null, getAttribute: () => null, disabled: false },
       { id: "mfa-code", value: "123456", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
       { id: "api-secret", value: "s3cr3t", type: "text", closest: () => null, getAttribute: () => null, disabled: false },
+      ...["current-password", "new-password", "one-time-code", "cc-number"].map((use, i) => ({ id: `ya-${i}`, value: "Shown as text", type: "text", closest: () => null, getAttribute: (a: string) => (a === "autocomplete" ? use : null), disabled: false })),
     ] } as unknown as ParentNode;
     expect(S.captureFields(fake)).toEqual({ "vn-name": "Acme" });
   });

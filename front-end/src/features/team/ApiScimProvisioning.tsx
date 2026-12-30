@@ -39,7 +39,7 @@ export function ApiScimProvisioning() {
   const revoke = (t: svc.ScimTokenView) => L.openModal(`Revoke "${t.label}"`, (close) => <Revoke t={t} close={close} />);
   const ask = () => L.openModal("Ask for a SCIM token", (close) => <Ask close={close} />);
   const decide = async (h: svc.ScimHeldView, how: "apply" | "discard") => {
-    try { const r = await svc.decideScimHeld(h.id, how); L.toast(how === "discard" ? `${h.person}: change discarded` : r.status === "Requested" ? `Requested: another admin approves it in Requests` : `${h.person}: change applied`); bumpData(); }
+    try { const r = await svc.decideScimHeld(h.id, how); L.toast(how === "discard" ? `${h.person}: change discarded` : r.status === "Requested" ? `Requested: another admin approves it in Requests` : `${h.person}: change applied${r.warning ? `. ${r.warning}` : ""}`); bumpData(); }
     catch (x) { L.toast(apiMessage(x, "Could not decide the change"), "bad"); }
   };
   const tokenCols: DTColumn<svc.ScimTokenView>[] = [

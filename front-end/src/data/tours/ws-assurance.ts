@@ -12,7 +12,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="policies-table"]', title: "Find and open a policy", body: "Filter by status with the tabs, from Draft to Awaiting approval, Approved, Review due and Overdue. Search by ID, name or owner, or filter by owner. Click a row to open the policy, read it to the end and acknowledge it." },
       { target: '[data-tour="policies-add"]', title: "Write a new policy", body: "New policy starts a draft. You become its owner: only you edit its text, and a Company Admin can hand it to another admin or owner." },
       { title: "Approval and versions", body: "Submit a draft and name an approver who did not write it. It is Awaiting approval until they decide, within the window your admins set (24 hours by default). A new draft of a published policy leaves the published one in force." },
-      { title: "Emergency publication", body: "In an emergency a Company Admin can publish at once; a different admin or owner must then approve it within 5 business days." },
+      { title: "Emergency publication", body: "In an emergency a Company Admin can publish at once; a different admin or owner must then approve it within 5 business days. Until then, the policy cannot have another emergency publication." },
     ],
   },
   audits: {
@@ -25,7 +25,7 @@ export const TOURS: Tours = {
       { target: '[data-tour="audits-table"]', title: "Open an engagement", body: "Filter by stage with the tabs, from Planned to Fieldwork, Reporting and Complete, or search by name, framework or auditor. Click a row to open the engagement." },
       { target: '[data-tour="audits-requests"]', title: "Information requests", body: "Go straight to the information requests of your first engagement to raise a new one or follow up on the answers. Closing a request stays with the lead auditor." },
       { target: '[data-tour="audits-add"]', title: "Create an engagement", body: "New audit creates the engagement. Then add the requests (PBC) your team must provide, give each one an owner, and share the controls, evidence and policies the auditor may see." },
-      { title: "Auditor access", body: "Send to auditor gives the lead auditor access to the engagement. While it is live you can assign more auditors, or revoke access with a reason without completing the engagement." },
+      { title: "Auditor access", body: "Send to auditor gives the lead auditor access to the engagement and lists what they will see. You choose whether to hand over an earlier auditor's work. While access is live you can assign more auditors, or revoke it with a reason." },
       { title: "Findings follow their issue", body: "Accept an auditor's finding into an issue, or decline it with a reason. Closing that issue closes the finding, and reopening the issue opens it again." },
       { title: "Completing the engagement", body: "Complete & end auditor access locks the engagement and ends access for every auditor. It is refused while drafted findings or open information requests wait for you." },
     ],

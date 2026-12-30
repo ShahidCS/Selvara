@@ -8,7 +8,7 @@ import { BRANDS, DEFAULT_BRAND, isBrand } from "@/lib/brand";
 import { CUSTOM_BOUNDS, acct, isPreset, ruleFor, saveAcct, validCustom } from "@/lib/accountSecurity";
 import { saveTrustedNets, trustedNets, type TrustedNet } from "@/lib/ipGuard";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
-import { registerKind, settle } from "@/lib/approvalFlow";
+import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
 import { approvals, requestApproval } from "@/lib/approvals";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
@@ -18,10 +18,13 @@ import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import { endDelegationsOf } from "./delegation";
-import { eligibleApprovers } from "./mfa";
+import { eligibleApprovers, endRecoveryLinks } from "./mfa";
+import { RECOVERY_MEMBER } from "@/lib/passwordRecovery";
 import { apiFetch, viaApi } from "./http";
 import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
+import type { ResetReview } from "@/lib/resetReview";
+import type { RequirementNotice } from "@/lib/ssoRequirement";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -98,7 +101,7 @@ export const INVITATIONS: Invitation[] = [];
 /** Marks elapsed invitations Expired (audited once each). Call from the UI on a timer and before any invitation action. */
 export function sweepInvites(): void {
   const now = Date.now(); let ch = false;
-  INVITATIONS.forEach((v) => { if (v.status === "Pending" && v.expiresAt <= now) { v.status = "Expired"; wsLog("member.invitation.expired", `${v.email} (${v.role}); ${v.id}`, "Access"); ch = true; } });
+  INVITATIONS.forEach((v) => { if (v.status === "Pending" && v.expiresAt <= now) { v.status = "Expired"; wsLog("member.invitation.expired", `${v.email} (${v.role}); ${v.id}`, "Access", "System"); ch = true; } });
   if (ch) bumpData();
 }
 const issue = (email: string, role: string, by: string): Invitation => {
@@ -111,16 +114,16 @@ const issue = (email: string, role: string, by: string): Invitation => {
 registerKind("team-invite", {
   describe: (a) => `Invite ${a.payload.email} as ${a.payload.role}`,
   apply: (a) => { issue(String(a.payload.email), String(a.payload.role), a.requestedBy + " (approved by " + a.approvals.map((x) => x.by).join(", ") + ")"); },
-  closed: (a) => { wsLog("member.invite." + a.status.toLowerCase(), `${a.payload.email} (${a.payload.role})${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.invite." + a.status.toLowerCase(), `${a.payload.email} (${a.payload.role})${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 registerKind("team-role", {
   describe: (a) => `${a.payload.from} → ${a.payload.role}`,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p) return;
-    p.wsRole = String(a.payload.role);
+    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role");
     wsLog("member.role.changed", `${p.name}: ${a.payload.from} → ${a.payload.role}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
-  closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /** Invite a member. Privileged roles (admin, owner, super*) and the Billing admin need a second admin; others are issued now. The role must be a
@@ -171,7 +174,7 @@ export function changeMemberRole(personId: string, role: string) {
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }
-    p.wsRole = role;
+    p.wsRole = role; endDelegationsOf(p.name, "role");
     wsLog("member.role.changed", `${p.name}: ${from} → ${role}`, "Access"); bumpData();
     return { name: p.name as string, pending: false };
     });
@@ -185,7 +188,7 @@ export function suspendMember(id: string, reason: string) {
     const p = DATA.people.find((x) => x.id === id && !x.contractor); if (!p) throw new SodError("Person not found.");
     const why = suspendBlock({ self: isSamePerson(getActor().name, p.name), status: p.suspended ? "Suspended" : "Active", owner: demoDesignation(p) === "owner", lastAdmin: memberRole(p) === ADMIN_ROLE && adminCount() <= 1, reason });
     if (why) throw new SodError(why);
-    p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name);
+    p.suspended = { at: Date.now(), reason: clampText(reason, 300) }; endDelegationsOf(p.name); endRecoveryLinks(RECOVERY_MEMBER, p.name);
     wsLog("member.suspended", `${p.name}; reason: ${p.suspended.reason}`, "Access"); bumpData();
     return { status: "Suspended" };
   }, () => post<{ status: string; warning?: string }>(`/ws/members/${encodeURIComponent(id)}/suspend`, { reason }));
@@ -208,12 +211,12 @@ export function resumeMember(id: string, reason: string) {
   }, () => post<{ pending: boolean }>(`/ws/members/${encodeURIComponent(id)}/resume`, { reason }));
 }
 registerKind("team-resume", {
-  describe: (a) => `Reason: ${a.payload.reason}`,
+  describe: (a) => a.title,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
     delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
-  closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access"); },
+  closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
 
 /* ---------- sign-in protection settings (docs/security/SOD_MATRIX.md section 12) ---------- */
@@ -272,12 +275,13 @@ export const removeDomain = (id: string) => apiFetch<{ id: string; domain: strin
 export interface SsoTestView { at: number; by: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string; fresh: boolean }
 export interface SsoSamlView { acsUrl: string; spEntityId: string; metadataUrl: string | null; certNotAfter: number | null; /** Whole days until the expiry, by the server's clock (negative: expired). */ certDaysLeft: number | null; certSubject: string }
 export interface SsoConnectionView { id: string; protocol: "oidc" | "saml"; /** SSO phase S2: SAML only (issuer is then the identity provider's entity id). */ saml: SsoSamlView | null; status: "Draft" | "Tested" | "Active" | "Disabled"; issuer: string; clientId: string; secretHint: string; updatedBy: string; updatedAt: number; test: SsoTestView | null; activatedBy: string | null; activatedAt: number | null; disabledBy: string | null; disabledAt: number | null; breakGlass: { userId: string; name: string }[]; adminSignIn: { at: number; by: string } | null }
-export interface SsoView { entitled: boolean; canEdit: boolean; redirectUri: string; samlAvailable: boolean; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
+export interface SsoView { entitled: boolean; canEdit: boolean; /** Also while the requirement is paused for the plan. */ canBreakGlass: boolean; /** The requirement is set but paused, and why (lib/ssoRequirement.ts). */ requirement: RequirementNotice | null; redirectUri: string; samlAvailable: boolean; verifiedDomains: number; mfa: "selvara" | "idp"; enforce: "off" | "domain" | "all"; jit: "off" | "on"; testDays: number; breakGlassMax: number; admins: { id: string; name: string }[]; connection: SsoConnectionView | null }
 export const getSso = () => apiFetch<SsoView>("/ws/data/sso");
 export const saveSso = (input: { protocol: "oidc"; issuer: string; clientId: string; clientSecret: string } | { protocol: "saml"; metadataUrl?: string; metadataXml?: string }) => post<SsoConnectionView>("/ws/sso/connection", input);
 export const testSso = () => post<{ url: string }>("/ws/sso/connection/test", {});
-export const activateSso = () => post<SsoConnectionView>("/ws/sso/connection/activate", {});
-export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView>("/ws/sso/break-glass", { userIds });
+/** `warning`: what to do next (no break-glass admin is left). */
+export const activateSso = () => post<SsoConnectionView & { warning?: string }>("/ws/sso/connection/activate", {});
+export const setBreakGlass = (userIds: string[]) => post<SsoConnectionView & { warning?: string }>("/ws/sso/break-glass", { userIds });
 export const removeSso = (reason: string) => post<{ removed: true }>("/ws/sso/connection/remove", { reason });
 export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/connection/disable", { reason });
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
@@ -296,7 +300,7 @@ export const decideScimRequest = (id: string, decision: "approve" | "reject" | "
 export const requestScimToken = (label: string, days: number, ips: string[]) => post<{ id: string; pending: boolean }>("/ws/scim-tokens", { label, days, ips });
 export const revealScimToken = (id: string) => post<{ full?: string; label?: string; baseUrl?: string; expired?: boolean; message?: string }>(`/ws/scim-tokens/${encodeURIComponent(id)}/reveal`, {});
 export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tokens/${encodeURIComponent(id)}/revoke`, {});
-export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
+export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string; warning?: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
 export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
 export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
@@ -345,7 +349,7 @@ registerKind("team-network", {
   },
   closed: (a) => {
     const n = trustedNets().find((x) => x.id === a.payload.id); if (n && n.status === "Pending") { n.status = "Removed"; saveTrustedNets(); }
-    wsLog("team.network." + a.status.toLowerCase(), `${a.payload.net}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access");
+    wsLog("team.network." + a.status.toLowerCase(), `${a.payload.net}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a));
   },
 });
 
@@ -362,10 +366,10 @@ export const transferOwner = (userId: string, reason: string) => post<{ pending:
 /** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
 export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
-  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[] }
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
-export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
 export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitations");
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
@@ -382,7 +386,7 @@ export interface GovernanceSetting {
   key: string; area: string; label: string; help: string; kind: "enum" | "int";
   options?: { value: string; label: string }[]; min?: number; max?: number; unit?: string; stricter?: "lower" | "higher";
   value: string | number; default: string | number; limit: string | number; locked: string | null; version: number;
-  setBy: string | null; setAt: number | null; reason: string | null;
+  setBy: string | null; setAt: number | null; reason: string | null; /** Kept but not in force now, and why ("Single sign-on required" only). */ paused?: string;
   pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
 export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }

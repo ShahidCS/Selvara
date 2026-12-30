@@ -6,8 +6,10 @@
    - Demo accounts: one shared synthetic account per persona, ONLY in mock mode, documented in README.md. Limited: labelled as demo everywhere, a
      one-hour session, the second step shows its own code on screen, and the shared password cannot be changed or reset.
    Passwords are compared as salted SHA-256 hashes here; the server uses a slow KDF (Argon2id). Rules: docs/security/SOD_MATRIX.md section 12. */
+import { NO_FACTOR_RESET } from "./passwordRecovery";
+import { clearResume } from "./sessionEnd";
 import { clearSessionWidths } from "./columnWidths";
-import { clearPageCompany, setPageCompany } from "./pageCompany";
+import { clearPageCompany, setPageCompany, setPagePerson } from "./pageCompany";
 import { nameBlock, normaliseName } from "./rules";
 import { ROLES, roleOf, setDutyMods, setSessionPerson } from "./rbac";
 import { newSecret, otpauthUri, verifyTotp } from "./totp";
@@ -300,7 +302,7 @@ export function finishAddPasskey(r: { id: string; publicKey: string; clientDataJ
 export type { Ticket };
 export function signOut(audit = true) {
   if (elevationActive()) endElevation("ended", "on sign-out"); // privileged access never outlives the session
-  if (audit && appStore.get().signedIn) logAuth("auth.signed_out");
+  if (audit) { if (appStore.get().signedIn) logAuth("auth.signed_out"); clearResume(); } // the person signed out: nothing they typed is kept
   endCurrentSession(); clearRecentAuth(); setWelcome(null); clearPageCompany();
   setSessionPerson(null); setDutyMods([]); clearSessionWidths(); // I3: resized table columns last for one session only
   appStore.set({ signedIn: false, who: null, groupsOpen: {} }); persist();
@@ -322,15 +324,22 @@ export function restoreSession() {
 }
 
 /* ---------- sensitive changes (re-authentication) ---------- */
+/** The signed-in person's password, asked again (the server's rule, core.ts reauth): refused from a blocked network and while the account is
+ *  locked, and a wrong one counts against both. */
+async function passwordAgain(email: string, password: string): Promise<void> {
+  const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
+  const f = fails.get(email) || { n: 0, until: 0 }; if (f.until > Date.now()) throw new Error(THROTTLED_MSG);
+  if (await verifyPassword(email, password)) return;
+  recordIpFailure(ip);
+  const pol = lockoutFor(accountOf(email)?.roleId || JOIN_ROLE); f.n += 1;
+  if (f.n >= pol.attempts) { f.until = Date.now() + pol.lockMs; f.n = 0; notify(email, `Your account was locked for ${pol.lockMs / 60_000} minutes after ${pol.attempts} failed sign-in attempts.`); }
+  fails.set(email, f);
+  throw new Error("That password is not correct.");
+}
 /** Confirms the signed-in person's password; valid for 5 minutes. A wrong password counts as a failed attempt. */
 export async function reauthenticate(password: string): Promise<void> {
   const me = currentAccount(); if (!me) throw new Error("Sign in first.");
-  const ip = clientIp(); const blocked = ipBlockMessage(ip); if (blocked) throw new Error(blocked);
-  if (!(await verifyPassword(me.email, password))) {
-    recordIpFailure(ip);
-    const f = fails.get(me.email) || { n: 0, until: 0 }; f.n += 1; fails.set(me.email, f);
-    throw new Error("That password is not correct.");
-  }
+  await passwordAgain(me.email, password);
   markRecentAuth();
 }
 /** Change the password: needs the current one; ends every other session; alerts the owner; audited. */
@@ -422,7 +431,7 @@ export async function completeReset(token: string, code: string, next: string): 
   const acc = accountOf(link.email); if (!acc || acc.status !== "Active") throw new Error("This link is not valid or has expired. Ask for a new one.");
   // a reset never skips the second factor: the authenticator code, or a recovery code
   const f = acct().mfa[link.email];
-  if (!f) throw new Error("This account has no second factor yet, so it cannot be reset. Ask a company admin.");
+  if (!f) throw new Error(NO_FACTOR_RESET);
   const c = String(code ?? "").trim();
   const ok = (await verifyAnyApp(f, c)) || (await redeemRecoveryCode(f, c)) >= 0; // a code from any app, or a recovery code
   if (!ok) {
@@ -466,7 +475,7 @@ function meForApps() {
 /** Step one: returns the set-up key and otpauth URI of the new app, once. */
 export async function startAddAuthenticator(o: { password: string; code: string; recovery?: boolean; label?: string; replaces?: string }): Promise<{ secret: string; uri: string; label: string }> {
   const me = meForApps(); pendingApp = null;
-  if (!(await verifyPassword(me.email, o.password))) { recordIpFailure(clientIp()); throw new Error("That password is not correct."); }
+  await passwordAgain(me.email, o.password);
   const f = acct().mfa[me.email]; const apps = appsOf(f);
   if (o.replaces !== undefined && !apps.some((a) => a.id === o.replaces)) throw new Error("Authenticator app not found.");
   if (!o.recovery && o.replaces === undefined && apps.length >= MFA.MAX_APPS) throw new SodError(`You already have ${MFA.MAX_APPS} authenticator apps. Replace or remove one first.`);
@@ -501,7 +510,7 @@ export async function removeAuthenticator(id: string, password: string, code: st
   const me = meForApps(); const f = acct().mfa[me.email]; const apps = appsOf(f);
   if (!apps.some((a) => a.id === id)) throw new Error("Authenticator app not found.");
   if (apps.length <= 1 && !needsPasskey(appStore.get().role)) throw new SodError("Your account needs an authenticator app. Add another one first, or use Replace.");
-  if (!(await verifyPassword(me.email, password))) { recordIpFailure(clientIp()); throw new Error("That password is not correct."); }
+  await passwordAgain(me.email, password);
   if (!(await verifyAnyApp(f, code))) { recordIpFailure(clientIp()); throw new Error("That code is not correct."); }
   f!.apps = apps.filter((a) => a.id !== id); syncPrimary(f!); saveAcct();
   notify(me.email, "An authenticator app was removed from your account. If this was not you, change your password now."); logAuth("auth.totp.removed");
@@ -522,7 +531,8 @@ export async function regenerateRecoveryCodes(): Promise<string[]> {
 /** Production: after the server signs someone in, mirror who they are in the client (display and UI gating only; the server decides). */
 /** Production: the role, person and company come from the server (the company's membership decides the role). */
 /** `closing` (GAP-077): the company is closing and this session may only read and export until then (the server says so on each session). */
-export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[], closing?: { exportUntil: number } | null) {
+export function applyServerSession(roleId: string, person: string | null, company?: { ref: string; name: string } | null, companies?: { ref: string; name: string; role: string }[], closing?: { exportUntil: number } | null, mark?: string | null) {
+  if (mark !== undefined) setPagePerson(mark);
   setSessionPerson(person ? { roleId, person } : null);
   if (company !== undefined) setPageCompany(company?.ref ?? null); // the company every request of this page names (ACC-13)
   const until = closing && Number.isFinite(Number(closing.exportUntil)) ? { exportUntil: Number(closing.exportUntil) } : null;

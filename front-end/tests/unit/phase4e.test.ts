@@ -12,7 +12,7 @@ import { auditPeriodBlock, pickSample } from "@/lib/rulesWs";
 import { acceptStored } from "./evidenceFixtures";
 
 /* Phase 4e (ROLE_JOURNEYS_REVIEW.md section 1.1 item 7, gaps M1, M2, M3): an engagement has a type and the period it covers; its
-   auditor gives a verdict on shared evidence and records control tests with a sample a stored seed picks. Through `handle`, as /api runs
+   auditor gives a verdict on shared evidence, draws a control test's sample from a stored seed and records its result. Through `handle`, as /api runs
    it, against the in-memory stand-ins. Synthetic people and companies only. */
 const ORIGIN = "https://app.example.test";
 const T0 = Date.UTC(2027, 0, 15, 9, 7);
@@ -65,7 +65,7 @@ async function setup() {
   return { jordan, owen, mo, kim, ev, aud };
 }
 type Aud = { id: string; type?: string; periodFrom?: string; periodTo?: string; verdicts?: Record<string, { verdict: string; comment: string; by: string; byId?: string; ver: number }>;
-  tests: { id: string; ctrl: string; population: number; sample: number; seed: string; picked: number[]; result: string; byId?: string }[] };
+  tests: { id: string; ctrl: string; population: number; sample: number; seed: string; picked: number[]; result?: string; byId?: string }[] };
 const audit = async (u: Who, id: string) => body<{ audits: Aud[] }>(await call("GET", "ws/data/audits", {}, u.cookie)).audits.find((x) => x.id === id)!;
 
 describe("the rules", () => {
@@ -116,21 +116,61 @@ describe("verdicts on evidence (M2)", () => {
   });
 });
 
-describe("engagement test records (M2, M3)", () => {
-  it("during fieldwork, on a shared control: the sample comes from a stored seed; an exception is described and management told", async () => {
-    const { jordan, mo, aud } = await setup();
-    const t = (x: Record<string, unknown>) => call("POST", `ws/audits/${aud}/tests`, { controlId: "GOV-1", procedure: "Inspected board minutes for approval of the policy set", population: 52, sample: 10, result: "Pass", note: "", ...x }, mo.cookie);
-    // granting the auditor's access put the engagement in Fieldwork
-    expect((await t({ controlId: "IAM-1" })).status).toBe(404); // not shared
-    expect(err(await t({ sample: 60 }))).toMatch(/sample is a whole number/);
-    expect(err(await t({ result: "Exception" }))).toMatch(/Describe the exception/);
-    const r = body<{ id: string; picked: number[]; seed: string }>(await t({}));
+describe("engagement test records (M2, M3; two steps, owner decision 2026-12-29)", () => {
+  const PROC = "Inspected board minutes for approval of the policy set";
+  const setupTests = async () => {
+    const x = await setup(); const post = (path: string, b: Record<string, unknown>, who = x.mo) => call("POST", `ws/audits/${x.aud}/tests${path}`, b, who.cookie);
+    const draw = (b: Record<string, unknown> = {}, who = x.mo) => post("", { controlId: "GOV-1", procedure: PROC, population: 52, sample: 10, ...b }, who);
+    return { ...x, post, draw };
+  };
+  type Drawn = { id: string; picked: number[]; seed: string };
+  it("first the sample, from a stored seed, on a shared control during fieldwork; then its result; an exception is described and management told", async () => {
+    const { jordan, mo, aud, post, draw } = await setupTests();
+    expect((await draw({ controlId: "IAM-1" })).status).toBe(404); // not shared
+    expect(err(await draw({ sample: 60 }))).toMatch(/sample is a whole number/);
+    expect(err(await draw({ result: "Pass" }))).toBe("Draw the sample first, then record the result for the items it picked. If this page does not offer that, reload it.");
+    expect((await audit(jordan, aud)).tests).toEqual([]);
+    const r = body<Drawn>(await draw());
     expect(r.picked).toHaveLength(10); expect(r.picked).toEqual(pickSample(r.seed, 52, 10));
-    expect((await t({ result: "Exception", note: "Two of ten meetings had no approval minute" })).status).toBe(200);
+    expect(log("audit.test.sample.drawn").at(0)!.target).toBe(`${aud} ${r.id} GOV-1: sample 10 of 52 (seed ${r.seed}) by Morgan Blake`);
+    expect((await audit(jordan, aud)).tests[0]).toMatchObject({ id: r.id, seed: r.seed, picked: r.picked }); expect((await audit(jordan, aud)).tests[0].result).toBeUndefined();
+    expect(err(await draw({ procedure: ` ${PROC.toUpperCase()} ` }))).toBe(`${r.id} already has a sample for this control and procedure. Record its result, or draw it again with a reason.`);
+    expect(err(await post(`/${r.id}/result`, { result: "Exception", note: "", seed: r.seed }))).toMatch(/Describe the exception/);
+    expect(err(await post(`/${r.id}/result`, { result: "Later", note: "", seed: r.seed }))).toBe("Choose Pass or Exception.");
+    expect((await post(`/${r.id}/result`, { result: "Exception", note: "Two of ten meetings had no approval minute", seed: r.seed })).status).toBe(200);
     expect(store.notices.filter((n) => n.userId === jordan.id).at(-1)!.text).toMatch(/noted an exception testing GOV-1/);
-    const a = await audit(jordan, aud);
-    expect(a.tests.map((x) => [x.ctrl, x.result, x.sample, x.population])).toEqual([["GOV-1", "Pass", 10, 52], ["GOV-1", "Exception", 10, 52]]);
-    expect((await audit(mo, aud)).tests[0].byId).toBeUndefined();
-    expect(log("audit.test.recorded").at(0)!.target).toBe(`${aud} ${r.id} GOV-1: Pass, sample 10 of 52 (seed ${r.seed}) by Morgan Blake`);
+    expect(log("audit.test.recorded").at(0)!.target).toBe(`${aud} ${r.id} GOV-1: Exception, sample 10 of 52 (seed ${r.seed}) by Morgan Blake`);
+    const a = await audit(mo, aud); expect(a.tests[0]).toMatchObject({ result: "Exception", picked: r.picked, seed: r.seed }); expect(a.tests[0].byId).toBeUndefined();
+    // recorded once; the sample then stays as it is, and a new test starts with a new sample
+    expect(err(await post(`/${r.id}/result`, { result: "Pass", note: "", seed: r.seed }))).toBe("The result of this test is recorded, so its sample stays as it is. Draw a sample for a new test instead.");
+    expect((await post(`/${r.id}/redraw`, { reason: "The population was counted again" })).status).toBe(400);
+    expect((await draw()).status).toBe(200);
+  });
+  it("a stored sample is drawn again only with a written reason, kept in the audit log with both seeds; the result is for the sample as it is now", async () => {
+    const { jordan, aud, post, draw } = await setupTests(); const r = body<Drawn>(await draw());
+    for (const reason of [undefined, "", "too few"]) expect(err(await post(`/${r.id}/redraw`, { reason }))).toBe("A reason for drawing the sample again of at least 10 characters is required.");
+    expect(err(await post(`/${r.id}/redraw`, { reason: "The population left out two meetings", population: 5 }))).toMatch(/sample is a whole number/);
+    expect((await audit(jordan, aud)).tests[0].seed).toBe(r.seed);
+    const n = body<Drawn>(await post(`/${r.id}/redraw`, { reason: "The population left out two meetings", population: 54 }));
+    expect(n.seed).not.toBe(r.seed); expect(n.picked).toEqual(pickSample(n.seed, 54, 10));
+    expect(log("audit.test.sample.redrawn").at(0)!.target).toBe(`${aud} ${r.id} GOV-1: sample 10 of 52 (seed ${r.seed}) → 10 of 54 (seed ${n.seed}) by Morgan Blake; reason: The population left out two meetings`);
+    expect((await audit(jordan, aud)).tests[0]).toMatchObject({ population: 54, seed: n.seed, redraws: [{ seed: r.seed, population: 52, sample: 10, by: "Morgan Blake", reason: "The population left out two meetings" }] });
+    const old = await post(`/${r.id}/result`, { result: "Pass", note: "", seed: r.seed });
+    expect([old.status, err(old)]).toEqual([409, "The sample was drawn again since you opened it. Open the test again and record the result for the items it lists now."]);
+    expect((await post(`/${r.id}/result`, { result: "Pass", note: "" })).status).toBe(409);
+    expect((await post(`/${r.id}/result`, { result: "Pass", note: "", seed: n.seed })).status).toBe(200);
+  });
+  it("only who drew the sample or the lead takes the next step; nobody outside the engagement, and nothing once testing is over", async () => {
+    const { jordan, mo, kim, aud, post, draw } = await setupTests(); const r = body<Drawn>(await draw()); const why = { reason: "The population left out two meetings" };
+    expect((await post(`/${r.id}/redraw`, why, kim)).status).toBe(404); expect((await post(`/${r.id}/redraw`, why, jordan)).status).toBe(403);
+    expect((await call("POST", `ws/audits/${aud}/auditors`, { auditorId: kim.id }, jordan.cookie)).status).toBe(200);
+    for (const step of ["redraw", "result"]) expect(err(await post(`/${r.id}/${step}`, { ...why, result: "Pass", note: "", seed: r.seed }, kim))).toBe("Only Morgan Blake or the engagement's lead auditor can do this.");
+    expect(err(await draw({}, kim))).toBe(`${r.id} already has a sample for this control and procedure. Morgan Blake or the engagement's lead auditor records its result or draws it again.`);
+    const k = body<Drawn>(await draw({ procedure: "Compared the approvers with the board's list" }, kim));
+    expect(err(await draw({ procedure: "Compared the approvers with the board's list" }, mo))).toMatch(/Record its result, or draw it again with a reason\.$/); // the lead takes either step
+    expect((await post(`/${k.id}/result`, { result: "Pass", note: "", seed: k.seed }, mo)).status).toBe(200); // the lead
+    expect((await post(`/ET-99/result`, { result: "Pass", note: "", seed: k.seed })).status).toBe(404);
+    expect((await call("POST", `ws/audits/${aud}/auditor-access/revoke`, { reason: "The audit firm changed its people" }, jordan.cookie)).status).toBe(200);
+    expect((await post(`/${r.id}/result`, { result: "Pass", note: "", seed: r.seed })).status).toBeGreaterThanOrEqual(400);
   });
 });

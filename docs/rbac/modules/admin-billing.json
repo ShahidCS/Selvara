@@ -211,7 +211,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Billing accounts have a contact (name, email), not an owner; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide."
+      "behaviour": "Billing accounts have a contact (name, email), not an owner; when the contact's membership ends they stay the contact, the company's admins and Billing admins are told, and a warning stands beside the contact until it is changed; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide."
     },
     {
       "case": "Role downgraded mid-workflow",

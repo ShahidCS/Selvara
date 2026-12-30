@@ -243,6 +243,8 @@ describe.runIf(!!URL_)("paging phases 1c and 1a (Postgres)", () => {
     });
 
     it("the delegation sweep and acting as a delegate reach delegation #5,001", async () => {
+      // a delegation stands only while both people are active admins or owners of the company
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $4), ($1, $3, 'owner', 'Active', $4) on conflict do nothing", [E, alex, blair, T0]);
       expect(await ws.tx(alexE(), now, (t) => actsAs(t, t.actor, blair))).toMatchObject({ ok: true, onBehalfOf: "Blair Ng" });
       const a = { ...alexE(), committed: [] as NonNullable<Actor["committed"]> };
       expect(await ws.tx(a, now, (t) => sweepDelegations(t))).toEqual({ changed: 1, more: false });

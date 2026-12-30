@@ -9,12 +9,14 @@
    - An admin-level MFA reset (a company admin or owner who lost their authenticator) is asked by support or an elevated super admin, after
      three identity checks, with a ticket and a named second super admin, who alone decides it. On approval the person's authenticators and
      recovery codes are removed and every session ends; they and the company's log are told.
+   - When the person is the company's only active admin or owner, one of three contacts on record confirms the request in place of a colleague
+     (owner decision 2026-12-29, lib/soleAdmin.ts); the named second person still decides.
    - Sign-in blocks are listed for staff and lifted by an elevated super admin with a reason.
    Everything is written to the platform's log; billing changes to a company also to the company's own log. */
 import { scalarText } from "@/server/text";
 import { mailConfigured, sendMail } from "./mail";
 import { reasonBlock } from "@/lib/rules";
-import { applyFinance, appliedRate, billingStop, BILLING_STOPPED, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
+import { applyFinance, contactSince, appliedRate, billingStop, BILLING_STOPPED, twoDecimals, type Payments, stripeSignatureOk, DAY, FINANCE_DUAL_USD_CENTS, financeBlock, issueFor, METHODS, money, outstanding, priceList, ratesOf, readFeeds, judge, REFERENCE_RATES, shown, stripeFromEnv, usdCents, CYCLES,
   type Account, type Entry, type FinanceKind, type Invoice, type PriceList, type Rate } from "./billing";
 import type { Ctx, Req, Res } from "./core";
 import type { ApprovalRow } from "./directory";
@@ -26,13 +28,19 @@ import { applyPurgeDeletion, cronSecretOf, enableBlock, PURGE_KIND, purgeState, 
 import { applyErasure, blockForErasure, cancelErasure, completeErasure, ERASE_KIND, eraseBlock, erasureRecords, listErasures, pseudonymOf, requestErasure } from "./erasure";
 import { applyCancelClose, applyClose, CANCEL_CLOSE_KIND, CLOSE_KIND, EXPORT_WINDOW_MS, listClosures, openClosure, pstoreOf as closurePstore } from "./closure";
 import { recordRanOut, sweepPlatform } from "./expiry";
+import { contactLeft } from "./billingContact";
 import { closeHoldBlock, heldLabels } from "@/lib/retention";
 import { jobsView } from "./scheduler";
 import { brokenChains, CHAIN_CLEAR_KIND } from "./auditChainJob";
 import { companiesToldOfReset, removePasskeysOnReset, resetKeepsPasskeys, type ResetTold } from "./mfaReset";
+import { endRecoveryLink, recoveryEnds, recoveryLinkOf, recoveryMailBlock, recoveryRefusal, sendRecoveryLink } from "./passwordRecovery";
+import { RECOVERY, RECOVERY_ADMIN, RECOVERY_NOT_SENT, RECOVERY_REASONS } from "@/lib/passwordRecovery";
+import { billingBlock, checksText, confirmationOf, CONTACT_CHECKS, CONTACT_ENDED, contactEnded, HAS_SPONSOR, holdsPhone, keptConfirmation, NEEDS_CONTACT, NO_PHONE, SPONSOR_GONE, SPONSOR_SINCE, type BillingOnRecord, type Confirmation, type ConfirmationInput } from "@/lib/soleAdmin";
+import { sameMailbox } from "@/lib/billingContact";
 import { EXPORT_GRANT, EXPORT_KIND, type ExportGrant } from "./adminlog";
 import { addOnName, addOnOn, isAddOn } from "@/lib/vendorQuestions";
 import { elevationSession } from "./platform";
+import { settleRequirement } from "./sso/planPause";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
 export interface Admin8Helpers { signed: (h: (d: Deps, r: Req, c: Ctx) => Promise<Res>) => H; entry: (d: Deps, r: Req, p: Ctx["p"], a: Ctx["a"], action: string, target: string) => AuditRow }
@@ -54,6 +62,31 @@ const meta = (r: Req) => { const reason = s(r.body.reason); const ticket = s(r.b
 const minor = (v: unknown) => { const n = Number(String(v ?? "").replace(/,/g, "")); return Number.isFinite(n) && n > 0 && n <= 1e10 ? Math.round(n * 100) : 0; };
 const invoiceView = (i: Invoice, now: number) => ({ ...i, status: shown(i, now), outstanding: outstanding(i), due: new Date(i.dueAt).toISOString().slice(0, 10), issued: new Date(i.issuedAt).toISOString().slice(0, 10) });
 
+/* ---------------- a company's only admin (lib/soleAdmin.ts) ---------------- */
+type Resettable = Awaited<ReturnType<Deps["plat"]["mfaResetPeople"]>>;
+/** Whether the company has another active admin or owner, who confirms the request. */
+const hasSponsor = (people: Resettable, tenantId: string, userId: string) => people.some((x) => x.tenantId === tenantId && x.userId !== userId && (x.role === "admin" || x.role === "owner"));
+/** The names of the company's people whose access is suspended or ended, but for one who has it under another account. */
+async function endedNames(d: Deps, tenantId: string): Promise<string[]> {
+  const active = (await d.dir.members(tenantId, "", "Active")).map((m) => m.person); const names = [...(await d.dir.members(tenantId, "", "Suspended")).map((m) => m.person), ...(await d.dir.leavers(tenantId, "")).names];
+  return names.filter((x) => !contactEnded(x, active));
+}
+/** The billing contact on record, and whether they left or are suspended. Read outside any open unit of work (connGuard.ts). */
+async function billingOnRecord(d: Deps, by: PActor, tenantId: string): Promise<BillingOnRecord | null> {
+  const rec = await pstoreOf(d).tx(by, d.now(), (t) => t.get<Account>("billing-account", tenantId), { read: true }); if (!rec) return null;
+  return { ...rec.data.contact, since: contactSince(rec, d.now()), left: !!(await contactLeft(d, { tenantId, id: "" }, rec.data)),
+    suspended: (await d.dir.members(tenantId, "", "Suspended")).some((m) => sameMailbox(m.email, rec.data.contact.email)), reference: `Billing account ${rec.data.ref}` };
+}
+/** Why whoever confirmed the request, a colleague or a contact on record, no longer counts at the approval, or null. */
+async function contactStale(d: Deps, p: Record<string, unknown>, people: Resettable, deciderId: string): Promise<string | null> {
+  const c = keptConfirmation(p); const tenantId = String(p.tenantId); const userId = String(p.userId); const sponsor = hasSponsor(people, tenantId, userId);
+  if (!c) return sponsor ? null : SPONSOR_GONE; if (sponsor) return SPONSOR_SINCE;
+  if (contactEnded(c.name, await endedNames(d, tenantId))) return CONTACT_ENDED;
+  if (c.kind !== "billing") return null;
+  const person = people.find((x) => x.userId === userId && x.tenantId === tenantId); const b = await billingOnRecord(d, { id: deciderId, name: "", ip: "" }, tenantId);
+  return b && b.name !== c.name ? "The billing contact was changed since this was requested." : billingBlock(b, { name: person?.person ?? "", email: person?.email ?? "" }, d.now());
+}
+
 /* ---------------- what an approved group 8 request does (in the decision's transaction) ---------------- */
 /** What an approved request checks in the directory and the platform (pool connections of their own), read before the decision's
  *  transaction (connGuard.ts) for one request. The decision refuses with `block` before anything changes. */
@@ -67,9 +100,16 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
   // still an active admin or owner of that company, or a member of it and of another, when it is applied (a person who left or changed role is not reset this way)
   if (a.kind === "mfa-reset-admin") {
     const userId = String(p.userId); const tenantId = String(p.tenantId);
-    const still = (await d.plat.mfaResetPeople(deciderId)).some((x) => x.userId === userId && x.tenantId === tenantId);
-    return { id: a.id, block: still ? null : `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company. Reject this request.`,
+    const people = await d.plat.mfaResetPeople(deciderId); const still = people.some((x) => x.userId === userId && x.tenantId === tenantId);
+    const bad = still ? await contactStale(d, p, people, deciderId) : `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company.`;
+    return { id: a.id, block: bad ? `${bad} Reject this request.` : null,
       keepPasskeys: await resetKeepsPasskeys(d, userId), told: still ? await companiesToldOfReset(d, userId, { tenantId, company: String(p.company) }) : [] };
+  }
+  if (a.kind === RECOVERY_ADMIN) {
+    const userId = String(p.userId); const tenantId = String(p.tenantId);
+    const people = await d.plat.mfaResetPeople(deciderId); const still = people.some((x) => x.userId === userId && x.tenantId === tenantId);
+    const bad = !still ? `${p.person} is no longer an admin or owner of ${p.company}, or a member of it and of another company.` : (await contactStale(d, p, people, deciderId)) ?? (await recoveryRefusal(d, userId, tenantId, true, "platform"));
+    return { id: a.id, block: bad ? `${bad} Reject this request.` : recoveryMailBlock(d), told: bad ? [] : await companiesToldOfReset(d, userId, { tenantId, company: String(p.company) }) };
   }
   // owner decision 2026-12-05: an export goes only to platform staff; one who left since asking gets nothing
   if (a.kind === EXPORT_KIND) return { id: a.id, block: (await d.dir.platformRole(a.requestedBy)) ? null : `${a.requestedByName || "The requester"} is no longer platform staff. Reject this request.` };
@@ -77,8 +117,8 @@ export async function group8Check(d: Deps, a: ApprovalRow, deciderId: string): P
 }
 /** Applies an approved request in the decision's transaction. Returns what goes once the decision has committed, if anything (the caller
  *  runs it then, admin.ts): the admin MFA reset's email, whose entry in the company's log is written on another connection and would wait
- *  for the chain lock the decision holds after its own entry there (connGuard.ts). */
-export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check): Promise<(() => Promise<void>) | undefined> {
+ *  for the chain lock the decision holds after its own entry there (connGuard.ts). What it returns, if anything, is what the approver should know. */
+export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approvers: string, decider: PActor, checked: Group8Check): Promise<(() => Promise<string | void>) | undefined> {
   const p = a.payload as Record<string, unknown>; const by = `requested by ${a.requestedByName}; approved by ${approvers}`;
   if (checked.id !== a.id) throw new WsRefused("This request cannot be applied here.", 409); // deny by default: checked before the decision, for this request
   if (checked.block) throw new WsRefused(checked.block, 409);
@@ -142,10 +182,10 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
     // the record first (it fails before anything changes), then the effects, each safe to repeat if the decision is retried:
     // the person's authenticators go (Supabase), then their passkeys (GAP-076), their recovery codes and every session, in every company, and the notice
     // each company's own log names that company only: what else the person belongs to is not theirs to know
-    const what = (company: string) => `${p.person} (${company}); ticket ${p.ticket}; identity checks: call-back, sponsor, ID; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
+    const checks = keptConfirmation(p); const what = (company: string, log: "selvara" | "company" | "other" = "selvara") => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, log)}; ${by}; effects: authenticators, passkeys and recovery codes removed, sessions ended, person told`;
     await within(d, q, decider, async (t) => {
       await t.audit("mfa.reset.approved", what(String(p.company)), "Authentication");
-      for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company), "Authentication");
+      for (const x of told) await t.companyAudit(x.tenantId, "mfa.reset.approved", what(x.company, x.tenantId === String(p.tenantId) ? "company" : "other"), "Authentication");
     });
     await d.auth.resetMfa(uid); await removePasskeysOnReset(d, uid, checked.keepPasskeys === true); await d.store.replaceRecovery(uid, []);
     for (const ss of await d.store.sessionsOf(uid)) if (!ss.revokedAt) await d.store.updateSession(ss.idHash, { revokedAt: d.now(), revokedWhy: "MFA reset by the platform" });
@@ -155,6 +195,19 @@ export async function applyGroup8(d: Deps, q: Tx | null, a: ApprovalRow, approve
       const text = `Selvara support reset the two-step verification of ${p.person}. Their sessions ended, and they set up a new authenticator at their next sign-in. If you did not expect this, contact Selvara support.`;
       for (const x of told) for (const userId of x.admins) await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId, at: d.now(), text, tenantId: x.tenantId }).catch(() => undefined);
       const person = await d.store.profileById(uid); if (person) await sendMail(d, person.email, { t: "mfa-reset", by: "Selvara support", link: `${d.site.origin}/login` }, { tenantId: String(p.tenantId), actor: "Platform", ip: "platform" });
+    };
+  } else if (a.kind === RECOVERY_ADMIN) {
+    const uid = String(p.userId); const told = checked.told ?? []; const ends = await recoveryEnds(d, uid, String(p.tenantId));
+    // each company's own log names that company only; the link itself is in no log and on no screen
+    const checks = keptConfirmation(p); const what = (company: string, log: "selvara" | "company" | "other" = "selvara") => `${p.person} (${company}); reason: ${p.reason}; ticket ${p.ticket}; ${checksText(checks, log)}; ${by}; effects: a single-use link to choose a new password goes to the person's own email address`;
+    await within(d, q, decider, async (t) => {
+      await t.audit("password.recovery.approved", what(String(p.company)), "Authentication");
+      for (const x of told) await t.companyAudit(x.tenantId, "password.recovery.approved", what(x.company, x.tenantId === String(p.tenantId) ? "company" : "other"), "Authentication");
+    });
+    return async () => {
+      if (!(await sendRecoveryLink(d, { userId: uid, tenantId: String(p.tenantId), requestId: a.id, platform: true, ends }, "Selvara support").catch(() => false))) return RECOVERY_NOT_SENT;
+      const text = `Selvara support approved a password recovery of ${p.person}. They choose a new password with a link sent to their own address, then add an authenticator. If you did not expect this, contact Selvara support.`;
+      for (const x of told) for (const userId of x.admins) await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId, at: d.now(), text, tenantId: x.tenantId }).catch(() => undefined);
     };
   } else throw new WsRefused("This request cannot be applied here.", 409);
   return undefined;
@@ -219,13 +272,19 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       };
     }, { read: true }));
   });
+  /** Whether the account's billing contact was a member of the company and left: that answer only, about an address staff already see here. */
+  const contactState = staff(async (d, r, c) => {
+    const id = s(r.path[3], 40); const acc = await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.get<Account>("billing-account", id), { read: true });
+    return acc ? ok({ left: !!(await contactLeft(d, { tenantId: id, id: "" }, acc.data)) }) : err(404, "Billing account not found.");
+  });
   /** Sets up (or changes) a company's billing account: plan, cycle, currency, country (tax), contact, address, method. Changes apply from the next invoice. */
   const accountSave = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
     const tenantId = s(r.body.tenantId, 40); const co = (await d.plat.companies(c.p.id, d.now())).find((x) => x.id === tenantId); if (!co) return err(404, "Company not found.");
     const plan = s(r.body.plan, 40); const cycle = s(r.body.cycle, 20); const currency = s(r.body.currency, 3).toUpperCase(); const country = s(r.body.country, 2).toUpperCase(); const method = s(r.body.method, 40);
     const contact = { name: s(r.body.contactName, 80), email: s(r.body.contactEmail, 254).toLowerCase() }; const address = s(r.body.address, 300);
-    return pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
+    await settleRequirement(d, tenantId, r.ip); // a plan without single sign-on, not recorded yet, is recorded before another one is saved
+    const saved: Res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
       const prices = (await priceList(t)).data;
       if (!prices.plans[plan]) return err(400, "Choose a plan from the price list.");
       if (!CYCLES[cycle]) return err(400, "Choose Monthly, Quarterly or Annual.");
@@ -236,12 +295,15 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       if (!contact.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.email)) return err(400, "Enter the billing contact's name and email.");
       const rec = await t.get<Account>("billing-account", tenantId); const today = new Date(t.now).toISOString().slice(0, 10);
       const trialDays = Math.max(0, Math.min(90, Number(r.body.trialDays) || 0));
-      const next: Account = rec ? { ...rec.data, plan, cycle, currency, country, contact, address, method }
-        : { tenantId, ref: co.ref, company: co.name, plan, cycle, currency, country, contact, address, method, status: trialDays ? "Trial" : "Active", trialEnds: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : undefined, nextPeriod: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : today, createdBy: c.p.person, at: t.now };
+      const moved = !!rec && !(contact.name === rec.data.contact.name && sameMailbox(contact.email, rec.data.contact.email));
+      const next: Account = rec ? { ...rec.data, plan, cycle, currency, country, contact, address, method, contactAt: moved ? t.now : contactSince(rec, t.now) }
+        : { tenantId, ref: co.ref, company: co.name, plan, cycle, currency, country, contact, address, method, status: trialDays ? "Trial" : "Active", trialEnds: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : undefined, nextPeriod: trialDays ? new Date(t.now + trialDays * DAY).toISOString().slice(0, 10) : today, createdBy: c.p.person, at: t.now, contactAt: t.now };
       if (rec) await t.update("billing-account", tenantId, next, rec.version); else await t.insert("billing-account", tenantId, tenantId, next);
-      await t.audit(rec ? "billing.account.updated" : "billing.account.created", `${co.ref}: ${plan}, ${cycle}, ${currency}, tax country ${country}, ${method}${trialDays && !rec ? `, trial ${trialDays} days` : ""}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
+      await t.audit(rec ? "billing.account.updated" : "billing.account.created", `${co.ref}: ${plan}, ${cycle}, ${currency}, tax country ${country}, ${method}${moved ? ", billing contact changed" : ""}${trialDays && !rec ? `, trial ${trialDays} days` : ""}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
       return ok(next);
     });
+    if (saved.status === 200) await settleRequirement(d, tenantId, r.ip); // the plan may include single sign-on now, or no longer
+    return saved;
   });
   const pricing = elevated(async (d, r, c) => {
     const m = meta(r); if (m.bad) return err(400, m.bad);
@@ -273,16 +335,20 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     // a suspended, closing or closed company gets no new invoice (issueFor refuses it; a company the platform does not list as Active is
     // refused too); each refusal is in the platform's log
     const statusOf = await companyStatuses(d, c);
+    // as when staff change the plan: one without single sign-on, not recorded yet, is recorded before the asked-for one comes into force
+    for (const a of await pstoreOf(d).tx(actorOf(c, r), d.now(), (t) => t.list<Account>("billing-account"), { read: true })) if (a.data.pendingPlan) await settleRequirement(d, a.data.tenantId, r.ip);
     const res = await pstoreOf(d).tx(actorOf(c, r), d.now(), async (t) => {
-      const issued: string[] = []; const skipped: string[] = []; const mails: { to: string; inv: Invoice }[] = [];
+      const issued: string[] = []; const skipped: string[] = []; const planned = new Set<string>(); const mails: { to: string; inv: Invoice }[] = [];
       for (const acc of await t.list<Account>("billing-account")) {
+        if (acc.data.pendingPlan) planned.add(acc.data.tenantId);
         for (let n = 0; n < 12; n++) { const out = await issueFor(t, acc as never, upTo, c.p.person, statusOf.get(acc.data.tenantId) ?? null);
           if (out.stopped) { skipped.push(`${acc.data.ref}: ${out.skipped}`); await t.audit("invoice.refused", `${acc.data.ref}: no invoice issued up to ${upTo}, ${out.skipped}; requested by ${c.p.person}`); break; }
           if (out.invoice) { issued.push(out.invoice.id); mails.push({ to: acc.data.contact.email, inv: out.invoice }); const fresh = await t.get<Account>("billing-account", acc.id); if (fresh) Object.assign(acc, fresh); } else { if (n === 0 && out.skipped !== "not due yet") skipped.push(`${acc.data.ref}: ${out.skipped}`); break; } }
       }
       await t.audit("invoices.issued", `${issued.length} invoices up to ${upTo}${skipped.length ? `; skipped: ${skipped.join("; ")}` : ""}`);
-      return { issued, skipped, mails };
+      return { issued, skipped, mails, planned };
     });
+    for (const id of res.planned) await settleRequirement(d, id, r.ip); // another plan came into force with its invoice
     // after the invoices are saved: each billing contact is emailed when email is set up (a failure never undoes an invoice)
     let emailed = 0; for (const m of res.mails) if ((await mailInvoice(d, r, c, m.to, m.inv, false)).sent) emailed++;
     return ok({ issued: res.issued, skipped: res.skipped, emailed, mail: mailConfigured(d) });
@@ -359,7 +425,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
         price = `, ${money(p.monthly, "USD")}/month from the next invoice`;
       }
       const list = (Array.isArray(a.addOns) ? a.addOns : []).filter((x) => x !== addOn);
-      const next: Account = { ...a, addOns: action === "on" ? [...list, addOn] : list };
+      const next: Account = { ...a, contactAt: contactSince(rec, t.now), addOns: action === "on" ? [...list, addOn] : list };
       await t.update("billing-account", rec.id, next, rec.version);
       await t.audit(action === "on" ? "billing.addon.enabled" : "billing.addon.disabled", `${a.ref}: ${addOnName(addOn)} turned ${action}${price}; reason: ${m.reason}; ticket ${m.ticket}`, "Billing", tenantId);
       return ok(next);
@@ -372,7 +438,7 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
       const rq = await t.get<{ plan: string; at: number; status?: string; byName?: string }>("billing-plan-request", s(r.path[3], 60)); if (!rq) return err(404, "Request not found.");
       if (await t.get("billing-plan-answer", rq.id)) return err(409, "This request has already been decided.");
       const acc = rq.tenantId ? await t.get<Account>("billing-account", rq.tenantId) : null; if (!acc) return err(409, "This company has no billing account yet.");
-      if (accept) { if (!(await priceList(t)).data.plans[rq.data.plan]) return err(400, "That plan is no longer on the price list."); acc.data.pendingPlan = { plan: rq.data.plan, requestedBy: rq.data.byName ?? "company admin", at: rq.data.at, source: rq.id }; await t.update("billing-account", acc.id, acc.data, acc.version); }
+      if (accept) { if (!(await priceList(t)).data.plans[rq.data.plan]) return err(400, "That plan is no longer on the price list."); acc.data.pendingPlan = { plan: rq.data.plan, requestedBy: rq.data.byName ?? "company admin", at: rq.data.at, source: rq.id }; acc.data.contactAt = contactSince(acc, t.now); await t.update("billing-account", acc.id, acc.data, acc.version); }
       // the request row is the company's; the platform's answer is kept beside it
       await t.insert("billing-plan-answer", rq.id, rq.tenantId, { accepted: accept, by: c.p.person, at: t.now, reason: why });
       await t.audit(accept ? "billing.plan_change.accepted" : "billing.plan_change.declined", `${acc.data.ref}: ${rq.data.plan} from the next period; ${why}`, "Billing", rq.tenantId);
@@ -439,38 +505,76 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
     const people = [...new Set(admins.map((a) => a.userId))].slice(0, MFA_LOOKUPS);
     const enrolled = new Map(await Promise.all(people.map(async (id) => [id, await d.auth.mfaEnrolled(id).catch(() => false)] as const)));
     const supers = await Promise.all((await d.plat.superAdmins(c.p.id)).map(async (id) => ({ id, name: (await d.store.profileById(id))?.person ?? "" })));
-    const reqs = (await d.plat.approvals(c.p.id)).filter((a) => a.kind === "mfa-reset-admin");
+    const reqs = (await d.plat.approvals(c.p.id)).filter((a) => a.kind === "mfa-reset-admin" || a.kind === RECOVERY_ADMIN);
+    const links = new Map<string, number>(); // when an approved recovery's unused link ends: until then its requester may withdraw it
+    for (const x of reqs) if (x.kind === RECOVERY_ADMIN && x.status === "Approved" && x.createdAt > d.now() - 24 * HOUR - RECOVERY.LINK_MS) { const l = await recoveryLinkOf(d, String(x.payload.userId), x.id); if (l) links.set(x.id, l.expires); }
     return ok({
-      admins: admins.map((a) => ({ ...a, mfa: enrolled.has(a.userId) ? (enrolled.get(a.userId) ? "Enrolled" : "Not enrolled") : "Not checked", pending: reqs.some((x) => x.status === "Pending" && x.expiresAt > d.now() && x.subject === a.userId) })),
-      supers: supers.filter((x) => x.id !== c.p.id), checks: MFA_CHECKS, reasons: MFA_REASONS,
-      requests: reqs.map((x) => ({ id: x.id, status: x.status === "Pending" && x.expiresAt <= d.now() ? "Expired" : x.status, title: x.title, requestedBy: x.requestedByName, mine: x.requestedBy === c.p.id, named: x.payload.namedName, namedId: x.payload.named, ticket: x.payload.ticket, reason: x.payload.reason, person: x.payload.person, company: x.payload.company, at: x.createdAt, expiresAt: x.expiresAt, decided: x.decidedReason ?? null })),
+      admins: admins.map((a) => ({ ...a, sponsor: hasSponsor(admins, a.tenantId, a.userId), mfa: enrolled.has(a.userId) ? (enrolled.get(a.userId) ? "Enrolled" : "Not enrolled") : "Not checked", pending: reqs.some((x) => x.status === "Pending" && x.expiresAt > d.now() && x.subject === a.userId) })),
+      supers: supers.filter((x) => x.id !== c.p.id), checks: MFA_CHECKS, reasons: MFA_REASONS, recoveryReasons: RECOVERY_REASONS,
+      requests: reqs.map((x) => ({ id: x.id, recovery: x.kind === RECOVERY_ADMIN, ...(links.has(x.id) ? { linkUntil: links.get(x.id) } : {}), status: x.status === "Pending" && x.expiresAt <= d.now() ? "Expired" : x.status, title: x.title, requestedBy: x.requestedByName, mine: x.requestedBy === c.p.id, named: x.payload.namedName, namedId: x.payload.named, ticket: x.payload.ticket, reason: x.payload.reason, person: x.payload.person, company: x.payload.company, at: x.createdAt, expiresAt: x.expiresAt, decided: x.decidedReason ?? null })),
     });
   });
-  /** Support (no elevation needed: it only asks) or an elevated super admin asks; the named super admin decides. */
+  /** Whether the billing contact on record can confirm the request for a company's only admin, or why not (lib/soleAdmin.ts). */
+  const mfaContact = staff(async (d, r, c) => {
+    const tenantId = s(r.path[3], 40); const userId = s(r.path[4], 40); const who = (await d.plat.mfaResetPeople(c.p.id)).find((x) => x.userId === userId && x.tenantId === tenantId); if (!who) return err(404, "Person not found.");
+    const b = await billingOnRecord(d, actorOf(c, r), tenantId); return ok({ billing: b ? { name: b.name } : null, why: billingBlock(b, { name: who.person, email: who.email }, d.now()) });
+  });
+  /** Support (no elevation needed: it only asks) or an elevated super admin asks; the named super admin decides. `recovery`: for someone who
+   *  forgot their password before adding an authenticator (passwordRecovery.ts); the same checks, another change when it is approved. */
   const mfaRequest = staff(async (d, r, c) => {
     if (c.a.role === "super" && !(await d.plat.elevation(c.p.id, d.now(), elevationSession(c.s.idHash)))) return err(403, ELEVATE);
     const checks = Array.isArray(r.body.checks) ? r.body.checks.map(String) : [];
-    if (!MFA_CHECKS.every((x) => checks.includes(x))) return err(400, "Confirm all three identity checks before submitting.");
-    const reason = s(r.body.reason, 80); if (!MFA_REASONS.includes(reason)) return err(400, "Choose a reason from the list.");
+    const confirmation = r.body.confirmation && typeof r.body.confirmation === "object" ? (r.body.confirmation as Record<string, unknown>) : null;
+    if (!(confirmation ? CONTACT_CHECKS : MFA_CHECKS).every((x) => checks.includes(x))) return err(400, "Confirm all three identity checks before submitting.");
+    const recovery = r.body.recovery === true;
+    const reason = s(r.body.reason, 80); if (!(recovery ? [...RECOVERY_REASONS] as string[] : MFA_REASONS).includes(reason)) return err(400, "Choose a reason from the list.");
     const details = s(r.body.details); if (details.length < 10) return err(400, "Describe what you verified (at least 10 characters).");
     const ticket = s(r.body.ticket, 20).toUpperCase(); if (!TICKET.test(ticket)) return err(400, "Enter a ticket reference like SEC-1234.");
     const userId = s(r.body.userId, 40); const tenantId = s(r.body.tenantId, 40); const named = s(r.body.named, 40);
-    const who = (await d.plat.mfaResetPeople(c.p.id)).find((x) => x.userId === userId && x.tenantId === tenantId); if (!who) return err(404, "Person not found: platform staff reset company admins and owners, and members of more than one company.");
+    const people = await d.plat.mfaResetPeople(c.p.id); const who = people.find((x) => x.userId === userId && x.tenantId === tenantId); if (!who) return err(404, "Person not found: platform staff reset company admins and owners, and members of more than one company.");
+    if (recovery && userId === c.p.id) return err(403, "You cannot ask to restore your own sign-in.");
     if (userId === c.p.id) return err(403, "You cannot reset your own MFA.");
+    const no = recovery ? recoveryMailBlock(d) ?? (await recoveryRefusal(d, userId, tenantId, true, r.ip)) : null; if (no) return err(409, no);
     const supers = await d.plat.superAdmins(c.p.id);
     if (!supers.includes(named) || named === c.p.id || named === userId) return err(400, "Choose a named approver from the eligible people.");
     if (await d.plat.pendingApproval(c.p.id, "mfa-reset-admin", userId, d.now())) return err(409, "A reset is already pending for this person.");
+    if (recovery && (await d.plat.pendingApproval(c.p.id, RECOVERY_ADMIN, userId, d.now()))) return err(409, "A password recovery is already pending for this person.");
     const namedName = (await d.store.profileById(named))?.person ?? "";
+    // another active admin or owner confirms it; with none, a contact on record (lib/soleAdmin.ts)
+    const sponsor = hasSponsor(people, tenantId, userId); if (sponsor === !!confirmation) return err(409, sponsor ? HAS_SPONSOR : NEEDS_CONTACT);
+    if (confirmation && holdsPhone(details)) return err(400, NO_PHONE);
+    const given = confirmation && confirmationOf({ kind: s(confirmation.kind, 20), name: s(confirmation.name, 80), reference: s(confirmation.reference, 120), recordDate: s(confirmation.recordDate, 10), calledOnRecord: confirmation.calledOnRecord === true, notThePerson: confirmation.notThePerson === true } as ConfirmationInput,
+      { person: { name: who.person, email: who.email }, staff: [c.p.person, namedName], ended: await endedNames(d, tenantId), billing: confirmation.kind === "billing" ? await billingOnRecord(d, actorOf(c, r), tenantId) : null, now: d.now() });
+    if (given && "error" in given) return err(400, given.error); const kept = given as Confirmation | null;
+    const asked = kept ? { checks: CONTACT_CHECKS, confirmation: kept } : { checks: MFA_CHECKS };
+    // nobody else in the company would be told: the person is, at their own address (a mail that does not go does not stop the request)
+    const tell = () => (kept ? sendMail(d, who.email, { t: "reset-asked", recovery, company: who.company, link: `${d.site.origin}/login` }, { tenantId, actor: "Platform", ip: "platform" }).catch(() => undefined) : undefined);
+    if (recovery) {
+      const title = `Password recovery for ${who.person} (${who.role}, ${who.company})`;
+      const id = await d.plat.requestApproval(c.p.id, { kind: RECOVERY_ADMIN, title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
+        payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, ...asked } },
+        d.now(), h.entry(d, r, c.p, c.a, `approval.${RECOVERY_ADMIN}.requested`, `${title}; reason: ${reason}; ticket ${ticket}; named approver ${namedName}; ${checksText(kept)}`));
+      await endRecoveryLink(d, userId); // a newer request ends an earlier link
+      await d.store.insertNotice({ id: `n${d.now().toString(36)}${crypto.randomUUID().slice(0, 8)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve a password recovery for ${who.person} (${who.company}), ticket ${ticket}.` }); await tell();
+      return { status: 202, body: { pending: true, id } };
+    }
     const title = `Reset MFA of ${who.person} (${who.role}, ${who.company})`;
     const id = await d.plat.requestApproval(c.p.id, { kind: "mfa-reset-admin", title, subject: userId, ttlMs: 24 * HOUR, forbid: [userId],
-      payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, checks: MFA_CHECKS } },
-      d.now(), h.entry(d, r, c.p, c.a, "approval.mfa-reset-admin.requested", `${title}; ticket ${ticket}; named approver ${namedName}; identity checks: call-back, sponsor, ID`));
-    await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve an MFA reset of ${who.person} (${who.company}), ticket ${ticket}.` });
+      payload: { userId, tenantId, person: who.person, company: who.company, reason, details, ticket, named, namedName, ...asked } },
+      d.now(), h.entry(d, r, c.p, c.a, "approval.mfa-reset-admin.requested", `${title}; reason: ${reason}; ticket ${ticket}; named approver ${namedName}; ${checksText(kept)}`));
+    await d.store.insertNotice({ id: `n${d.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, userId: named, at: d.now(), text: `${c.p.person} asks you to approve an MFA reset of ${who.person} (${who.company}), ticket ${ticket}.` }); await tell();
     return { status: 202, body: { pending: true, id } };
   });
-  /** The requester withdraws (safe direction: support may, without elevation). */
+  /** The requester withdraws (safe direction: support may, without elevation); an approved password recovery too, while its link is unused. */
   const mfaWithdraw = staff(async (d, r, c) => {
-    const o = await d.plat.withdrawApproval({ id: c.p.id, role: c.a.role }, s(r.path[3], 60), d.now(), (action, target) => h.entry(d, r, c.p, c.a, action, target));
+    const row = await d.plat.approval(c.p.id, s(r.path[3], 60)); let ended = false;
+    if (row?.kind === RECOVERY_ADMIN && row.status === "Approved") {
+      if (row.requestedBy !== c.p.id) return err(403, "Only the requester can withdraw a request.");
+      if (!(await endRecoveryLink(d, String(row.payload.userId), { requestId: row.id }))) return err(409, "Its link was used or has ended, so there is nothing left to withdraw.");
+      ended = true; const entry = h.entry(d, r, c.p, c.a, "password.recovery.withdrawn", `${row.payload.person} (${row.payload.company}); the unused link was ended; request ${row.id}`);
+      await d.store.audit(entry); await d.store.audit({ ...entry, tenantId: String(row.payload.tenantId), space: "ws" });
+    }
+    const o = await d.plat.withdrawApproval({ id: c.p.id, role: c.a.role }, s(r.path[3], 60), d.now(), (action, target) => h.entry(d, r, c.p, c.a, action, target), ended);
     return "error" in o ? err(o.code, o.error) : ok({ status: o.status });
   });
 
@@ -575,11 +679,11 @@ export function admin8Routes(h: Admin8Helpers): Record<string, H> {
   void reasonBlock; void ({} as Entry);
 
   return {
-    "GET admin/billing": billingData, "POST admin/billing/accounts": accountSave, "POST admin/billing/pricing": pricing, "POST admin/billing/issue": issue,
+    "GET admin/billing": billingData, "POST admin/billing/accounts": accountSave, "POST admin/billing/pricing": pricing, "POST admin/billing/issue": issue, "GET admin/billing/accounts/:id/contact": contactState,
     "POST admin/billing/invoices/:id/:action": finance, "POST admin/billing/invoices/:id/payment-link/create": payLink, "POST admin/billing/invoices/:id/email/send": sendInvoice, "POST admin/billing/plan-requests/:id/:decision": planDecide,
     "POST admin/billing/accounts/:id/add-ons/:action": addOnSwitch,
     "GET admin/rates": ratesData, "POST admin/rates/refresh": refresh, "POST admin/rates/:code/:action": rateAction,
-    "GET admin/mfa": mfaData, "POST admin/mfa/requests": mfaRequest, "POST admin/mfa/requests/:id/withdraw": mfaWithdraw,
+    "GET admin/mfa": mfaData, "POST admin/mfa/requests": mfaRequest, "POST admin/mfa/requests/:id/withdraw": mfaWithdraw, "GET admin/mfa/contact/:tenantId/:userId": mfaContact,
     "GET admin/security/blocks": blocks, "POST admin/security/blocks/:ip/lift": lift,
     "GET admin/erasures": erasures, "POST admin/erasures": erasureRequest, "POST admin/erasures/:id/cancel": erasureCancel, "POST admin/erasures/:id/complete": erasureComplete,
     "GET admin/closures": closures, "POST admin/closures": closeRequest, "POST admin/closures/:id/cancel": closeCancel,

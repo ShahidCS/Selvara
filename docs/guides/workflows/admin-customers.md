@@ -177,7 +177,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Create / suspend / reactivate requested | none (listed under Requests for the other super admins) | none |
 | Email first admin pressed | the invited first admin (one-time link) | email |
 | Company suspended or reactivated | nobody directly; the company's own audit log records tenant.suspended / tenant.reactivated | none |
-| Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access) | in-app (audit log) |
+| Support session started, viewed, ended | the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System) | in-app (audit log) |
 | Help question asked | the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only) | email |
 | Help question answered | the asker | in-app and email |
 

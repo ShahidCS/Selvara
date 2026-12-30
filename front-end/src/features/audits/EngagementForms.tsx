@@ -1,13 +1,15 @@
 import { useState } from "react";
-import { Chip, Segmented, SelectList, Icon } from "@/components/ui";
+import { Chip, Segmented, SelectList, StatusChip, Icon } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { bumpData } from "@/lib/store";
 import { uiMessage } from "@/lib/grcSod";
 import { AUDIT_TYPES, ENGAGEMENT_TEST_RESULTS, auditPeriodText } from "@/lib/rulesWs";
+import { HAND_OVER_LABEL } from "@/lib/engagementWork";
+import { API_ON } from "@/lib/rbac";
 import * as svc from "@/services/audits";
 
 /* Phase 4e (ROLE_JOURNEYS_REVIEW.md section 1.1 item 7): the engagement type and period (management), the auditor's verdict on shared
-   evidence and the auditor's control test records. Production only: the server enforces every rule; these forms explain. */
+   evidence, the auditor's control tests, and the lead auditor's access. The server enforces every rule; these forms explain. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** The engagement's type and period in words, or null before they are set. */
@@ -70,32 +72,101 @@ export const openVerdict = (L: LayerApi, a: any, evidenceId: string) => L.openMo
 export const VerdictChip = ({ v }: { v?: { verdict: string; ver?: number } }) =>
   !v ? <span style={{ color: "var(--muted)" }}>No verdict</span> : <Chip cls={v.verdict === "Sufficient" ? "ok" : "bad"} icon={v.verdict === "Sufficient" ? "check" : "alert"}>{v.verdict}{v.ver ? ` (v${v.ver})` : ""}</Chip>;
 
-function TestForm({ L, a, close }: { L: LayerApi; a: any; close: () => void }) {
+/** The items a sample picked, in words. */
+export const itemsText = (picked: number[], max = 40): string => `${picked.slice(0, max).join(", ")}${picked.length > max ? `, and ${picked.length - max} more` : ""}`;
+/** A test's result as a chip with its icon and word; a sample without a result says so. */
+export const TestResultChip = ({ result }: { result?: string }) => (!result ? <Chip cls="info" icon="clock">Sample drawn</Chip> : <StatusChip s={result === "Exception" ? "Fail" : result} />);
+const num = (v: string) => v.replace(/\D/g, "");
+function SampleFields({ population, sample, set }: { population: string; sample: string; set: (x: { population?: string; sample?: string }) => void }) {
+  return (
+    <div style={{ display: "flex", gap: 12 }}>
+      <div className="field" style={{ flex: 1 }}><label htmlFor="et-pop">Population</label><input className="input" id="et-pop" inputMode="numeric" value={population} onChange={(e) => set({ population: num(e.target.value) })} /></div>
+      <div className="field" style={{ flex: 1 }}><label htmlFor="et-s">Sample size</label><input className="input" id="et-s" inputMode="numeric" value={sample} onChange={(e) => set({ sample: num(e.target.value) })} /></div>
+    </div>
+  );
+}
+
+/* A control test has two steps (owner decision 2026-12-29): the sample is drawn and stored, then its result is recorded. */
+function DrawForm({ L, a, close }: { L: LayerApi; a: any; close: () => void }) {
   const controls: string[] = svc.sharedOf(a).controls;
-  const [ctrl, setCtrl] = useState<string>(controls[0] ?? ""); const [procedure, setProcedure] = useState(""); const [population, setPopulation] = useState(""); const [sample, setSample] = useState("");
-  const [result, setResult] = useState<string>("Pass"); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [ctrl, setCtrl] = useState<string>(controls[0] ?? ""); const [procedure, setProcedure] = useState(""); const [size, setSize] = useState({ population: "", sample: "" });
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const save = async () => {
     if (busy) return; setBusy(true);
-    try {
-      const r = await svc.recordEngagementTest(a.id, { controlId: ctrl, procedure, population: Number(population), sample: Number(sample), result, note });
-      close(); L.toast(`${r.id} recorded. Sample items: ${r.picked.slice(0, 20).join(", ")}${r.picked.length > 20 ? ", …" : ""}`); bumpData();
-    } catch (e) { setErr(uiMessage(e)); setBusy(false); }
+    try { const r = await svc.drawEngagementSample(a.id, { controlId: ctrl, procedure, population: Number(size.population), sample: Number(size.sample) }); close(); L.toast(`${r.id}: sample drawn, items ${itemsText(r.picked, 20)}`); bumpData(); } catch (e) { setErr(uiMessage(e)); setBusy(false); }
   };
-  const num = (v: string) => v.replace(/\D/g, "");
   return (
     <>
       <div className="field"><label htmlFor="et-c">Control (shared with this engagement)</label><SelectList className="select" id="et-c" data-focus value={ctrl} onChange={(e) => { setCtrl(e.target.value); setErr(""); }}>{controls.map((x) => <option key={x} value={x}>{x}</option>)}</SelectList></div>
-      <div className="field"><label htmlFor="et-p">Procedure (at least 10 characters)</label><textarea className="input" id="et-p" rows={2} maxLength={1000} style={{ resize: "vertical" }} value={procedure} onChange={(e) => { setProcedure(e.target.value); setErr(""); }} /></div>
-      <div style={{ display: "flex", gap: 12 }}>
-        <div className="field" style={{ flex: 1 }}><label htmlFor="et-pop">Population</label><input className="input" id="et-pop" inputMode="numeric" value={population} onChange={(e) => { setPopulation(num(e.target.value)); setErr(""); }} /></div>
-        <div className="field" style={{ flex: 1 }}><label htmlFor="et-s">Sample size</label><input className="input" id="et-s" inputMode="numeric" value={sample} onChange={(e) => { setSample(num(e.target.value)); setErr(""); }} /></div>
-      </div>
-      <p className="field help">Selvara picks the sample items from a seed it keeps with the test, so anyone can pick the same items again.</p>
-      <div className="field"><Segmented<string> label="Result" value={result} onChange={(v) => { setResult(v); setErr(""); }} options={ENGAGEMENT_TEST_RESULTS.map((x) => ({ value: x, label: x }))} /></div>
-      <div className="field"><label htmlFor="et-n">{result === "Exception" ? "The exception (at least 10 characters)" : "Note (optional)"}</label><textarea className="input" id="et-n" rows={2} maxLength={1000} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-describedby="et-err" /></div>
+      <div className="field"><label htmlFor="et-p">Procedure (at least 10 characters)</label><textarea className="input" id="et-p" rows={2} maxLength={1000} style={{ resize: "vertical" }} value={procedure} onChange={(e) => { setProcedure(e.target.value); setErr(""); }} aria-describedby="et-err" /></div>
+      <SampleFields {...size} set={(x) => { setSize({ ...size, ...x }); setErr(""); }} />
+      <p className="field help">Selvara picks the items and keeps them with the test. Look at those items, then record the result. Drawing the sample again needs a reason, which the audit log keeps.</p>
       <Err id="et-err" err={err} />
-      <Actions close={close} busy={busy} save={save} label="Record test" />
+      <Actions close={close} busy={busy} save={save} label="Draw sample" />
     </>
   );
 }
-export const openEngagementTest = (L: LayerApi, a: any) => L.openModal("Record a control test", (close) => <TestForm L={L} a={a} close={close} />);
+export const openDrawSample = (L: LayerApi, a: any) => L.openModal("Draw a sample for a control test", (close) => <DrawForm L={L} a={a} close={close} />);
+
+function ResultForm({ L, a, t, close }: { L: LayerApi; a: any; t: any; close: () => void }) {
+  const [result, setResult] = useState<string>("Pass"); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return; setBusy(true);
+    try { await svc.recordEngagementResult(a.id, t.id, { result, note, seed: t.seed }); close(); L.toast(`${t.id}: ${result} recorded`); bumpData(); } catch (e) { setErr(uiMessage(e)); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 10px" }}><strong>{t.ctrl}</strong>: {t.procedure}</p>
+      <p style={{ margin: "0 0 10px" }}>Sample of {t.sample} from {t.population}, items <span className="num">{t.picked.join(", ")}</span>.</p>
+      <div className="field"><Segmented<string> label="Result" value={result} onChange={(v) => { setResult(v); setErr(""); }} options={ENGAGEMENT_TEST_RESULTS.map((x) => ({ value: x, label: x }))} /></div>
+      <div className="field"><label htmlFor="et-n">{result === "Exception" ? "The exception (at least 10 characters)" : "Note (optional)"}</label><textarea className="input" id="et-n" data-focus rows={2} maxLength={1000} style={{ resize: "vertical" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} aria-describedby="et-err" /></div>
+      <p className="field help">The result is for these items and is recorded once.</p>
+      <Err id="et-err" err={err} />
+      <Actions close={close} busy={busy} save={save} label="Record result" />
+    </>
+  );
+}
+export const openTestResult = (L: LayerApi, a: any, t: any) => L.openModal(`Result of ${t.id}`, (close) => <ResultForm L={L} a={a} t={t} close={close} />);
+
+function RedrawForm({ L, a, t, close }: { L: LayerApi; a: any; t: any; close: () => void }) {
+  const [reason, setReason] = useState(""); const [size, setSize] = useState({ population: String(t.population), sample: String(t.sample) }); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (busy) return; setBusy(true);
+    try { const r = await svc.redrawEngagementSample(a.id, t.id, { reason, population: Number(size.population), sample: Number(size.sample) }); close(); L.toast(`${r.id}: sample drawn again, items ${itemsText(r.picked, 20)}`); bumpData(); } catch (e) { setErr(uiMessage(e)); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 10px" }}>Replaces the sample of <strong>{t.id}</strong> on {t.ctrl} with a new one. The audit log keeps your reason, the earlier sample and the new one.</p>
+      <SampleFields {...size} set={(x) => { setSize({ ...size, ...x }); setErr(""); }} />
+      <div className="field"><label htmlFor="et-r">Reason for drawing again (at least 10 characters)</label><textarea className="input" id="et-r" data-focus rows={2} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-describedby="et-err" /></div>
+      <Err id="et-err" err={err} />
+      <Actions close={close} busy={busy} save={save} label="Draw again" />
+    </>
+  );
+}
+export const openRedrawSample = (L: LayerApi, a: any, t: any) => L.openModal(`Draw the sample of ${t.id} again`, (close) => <RedrawForm L={L} a={a} t={t} close={close} />);
+
+/** Management gives the lead auditor access (owner decision 2026-12-29): the dialog says what they will see, and an earlier auditor's work is
+ *  handed over only when the box is ticked. */
+function GrantForm({ L, a, close }: { L: LayerApi; a: any; close: () => void }) {
+  const people = svc.leadCandidates(a); const [who, setWho] = useState<string>(people[0]?.id ?? ""); const [until, setUntil] = useState(""); const [hand, setHand] = useState(false);
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const earlier = who ? svc.earlierWorkFor(a, who) : "";
+  const save = async () => {
+    if (busy) return; if (!who) { setErr("Invite the external auditor in Team & Rules with the Auditor role first."); return; } if (API_ON && !until) { setErr("Choose a date."); return; } setBusy(true);
+    try { await svc.grantAuditorAccess(a.id, who, until, !!earlier && hand); close(); L.toast("Auditor access granted"); bumpData(); } catch (e) { setErr(uiMessage(e)); setBusy(false); }
+  };
+  return (
+    <>
+      <p style={{ margin: "0 0 10px" }}>{people.length ? <>For <strong>{a.name}</strong>. The auditor leads this engagement: they raise requests, draft findings, close requests and generate the report. You can then assign more auditors to the same access. {API_ON ? "Access ends by itself on its last day." : ""}</> : "Invite the external auditor in Team & Rules with the Auditor role first."}</p>
+      {people.length ? <div className="field"><label htmlFor="ga-who">External auditor</label><SelectList className="select" id="ga-who" data-focus value={who} onChange={(e) => { setWho(e.target.value); setHand(false); setErr(""); }}>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</SelectList></div> : null}
+      {API_ON ? <div className="field"><label htmlFor="ga-until">Access ends on</label><input className="input" id="ga-until" type="date" value={until} onChange={(e) => { setUntil(e.target.value); setErr(""); }} aria-describedby="ga-err" /></div> : null}
+      <div className="sectitle" id="ga-sees">They will see</div>
+      <ul aria-labelledby="ga-sees" style={{ margin: "0 0 10px", paddingLeft: 18 }}>{svc.grantShows(a).map((x) => <li key={x}>{x}</li>)}{earlier && hand ? <li>The earlier work: {earlier}</li> : null}</ul>
+      {earlier ? <div className="field"><label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={hand} onChange={(e) => setHand(e.target.checked)} />{HAND_OVER_LABEL}</label>
+        <p className="field help">{hand ? "They see the earlier auditor's work listed above." : `They will not see an earlier auditor's work: ${earlier}. You keep seeing it.`}</p></div> : null}
+      <Err id="ga-err" err={err} />
+      <Actions close={close} busy={busy} save={save} label="Grant access" />
+    </>
+  );
+}
+export const openGrantAccess = (L: LayerApi, a: any) => L.openModal("Send to auditor", (close) => <GrantForm L={L} a={a} close={close} />);

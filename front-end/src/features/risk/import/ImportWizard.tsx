@@ -8,7 +8,8 @@ import { bumpData } from "@/lib/store";
 import { safeFileName, validateUpload } from "@/lib/security";
 import { SodError } from "@/lib/sod";
 import { commitRiskImport, noOwnerNote } from "@/features/risk/services/riskImport";
-import { type Counts, type Parsed, compute } from "./convert";
+import { IMPORT_SCALES, IMPORT_SCALE_LABEL, aboveScaleText, convertedText, scoreRange, type ImportScale } from "@/lib/riskImportScale";
+import { type Counts, type Parsed, compute, scoreCells } from "./convert";
 import { IMP_FIELDS, ImportError, LIMITS, autoMap, buildGrid, importMessage, parseCSV, readXlsx, type Grid } from "./parse";
 import { rband, riskCanEdit } from "./riskLocal";
 
@@ -57,6 +58,8 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
   const [grid, setGrid] = useState<Grid | null>(null);
   const [map, setMap] = useState<Record<string, number>>({});
   const [autoCount, setAutoCount] = useState(0);
+  /** the scale of the file's scores: the person's choice, one for the whole file */
+  const [scale, setScale] = useState<ImportScale | "">("");
   const [conflict, setConflict] = useState<"update" | "new">("update");
   const [parsed, setParsed] = useState<Parsed[] | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -72,7 +75,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
   const setGridFrom = (matrix: string[][]) => {
     try {
       const g = buildGrid(matrix); const am = autoMap(g.headers);
-      setGrid(g); setMap(am.map); setAutoCount(am.autoCount); setErr(""); setReading(false); setStep(2);
+      setGrid(g); setMap(am.map); setAutoCount(am.autoCount); setScale(""); setErr(""); setReading(false); setStep(2);
     } catch (e) { fail(e); }
   };
 
@@ -102,17 +105,24 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
     try { setFileName("sample-risk-register.csv"); setErr(""); setGridFrom(parseCSV(SAMPLE_CSV)); } catch (e) { fail(e); }
   };
 
+  const range = grid ? scoreRange(scoreCells(grid, map), scale) : { max: null, above: 0, first: null };
+  const asked = range.max != null; // the file has scores written as numbers
+  const usedScale: ImportScale | "" = asked ? scale : "none";
+  /** 1 to 10 is offered when the file has such a score (or it is chosen already). */
+  const scales = IMPORT_SCALES.filter((x) => x !== "1-10" || (range.max ?? 0) > 5 || scale === x);
+  const scaleOk = !!usedScale && !range.above;
+
   const runCompute = (c: "update" | "new" = conflict, m = map) => {
-    if (!grid) return;
-    try { const r = compute(grid, m, c); setParsed(r.parsed); setCounts(r.counts); }
-    catch { setParsed([]); setCounts({ total: 0, nNew: 0, nUpd: 0, nWarn: 0, nErr: 0 }); setErr("Could not check the rows."); }
+    if (!grid || !usedScale) return;
+    try { const r = compute(grid, m, c, usedScale); setParsed(r.parsed); setCounts(r.counts); }
+    catch { setParsed([]); setCounts({ total: 0, nNew: 0, nUpd: 0, nWarn: 0, nErr: 0, nConv: 0, nConvRows: 0 }); setErr("Could not check the rows."); }
   };
   const run = async () => {
-    if (!parsed || busy.current) return;
+    if (!parsed || !usedScale || busy.current) return;
     if (!riskCanEdit()) { L.toast("You do not have permission to import risks", false); return; }
     busy.current = true;
     try {
-      const { nNew, nUpd, staged, approvalId, nNoOwner } = await commitRiskImport(parsed, fileName);
+      const { nNew, nUpd, staged, approvalId, nNoOwner } = await commitRiskImport(parsed, fileName, usedScale);
       L.closeLayer();
       if (staged) L.toast("Import " + approvalId + " is waiting for approval by a second admin. No risk has been changed yet.", "info");
       else L.toast("Imported " + nNew + " new" + (nUpd ? " and updated " + nUpd : "") + " risk" + (nNew + nUpd !== 1 ? "s" : "") + noOwnerNote(nNoOwner), nNoOwner ? "info" : undefined);
@@ -139,7 +149,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
           </label>
           {reading ? <p className="field help" aria-live="polite" style={{ marginTop: 10 }}>Reading the file in your browser…</p> : null}
           {err ? <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>{err}</span></p> : null}
-          <p className="field help" style={{ marginTop: 12 }}>Any column names work; you match them in the next step. Useful columns: Risk ID, Title, Category, Owner, Likelihood, Impact, Residual likelihood, Residual impact, Treatment, Status, Due date, Controls. 3-point, 5-point, 10-point and High/Medium/Low ratings are converted to the 5×5 scale.</p>
+          <p className="field help" style={{ marginTop: 12 }}>Any column names work; you match them in the next step. Useful columns: Risk ID, Title, Category, Owner, Likelihood, Impact, Residual likelihood, Residual impact, Treatment, Status, Due date, Controls. Selvara scores risks from 1 to 5. You choose the scale your file uses, and see every score that is converted before you import. High, Medium and Low are converted too.</p>
           <button className="btn btn-ghost sm" onClick={sample} style={{ marginTop: 2 }}>Try with a sample register</button>
         </>
       )}
@@ -172,19 +182,32 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
               </tbody>
             </table>
           </div>
+          {asked ? (
+            <fieldset style={{ border: 0, margin: "14px 0 0", padding: 0, minWidth: 0 }} aria-describedby="iw-scale-help">
+              <legend className="strong" style={{ padding: 0, fontSize: "var(--type-body-sm-size)" }}>Which scale do the scores in this file use? <span style={{ color: "var(--bad-ink)" }}>*</span></legend>
+              <div style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 6, fontSize: "var(--type-body-sm-size)" }}>
+                {scales.map((x) => <label key={x} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}><input type="radio" name="impscale" checked={scale === x} onChange={() => setScale(x)} /> {IMPORT_SCALE_LABEL[x]}</label>)}
+              </div>
+              <p className="field help" id="iw-scale-help" style={{ margin: "6px 0 0" }}>One scale applies to the whole file. The highest score in it is {range.max}. Scores on another scale than 1 to 5 are converted, and marked in the next step.</p>
+            </fieldset>
+          ) : null}
+          {range.above && range.first && scale ? <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>{aboveScaleText(range.above, range.first, scale)}</span></p> : null}
           {titleOk ? null : <p className="field help errmsg" role="alert" style={{ marginTop: 10 }}><Icon name="alert" /><span>Map a column to <strong>Risk title</strong> to continue.</span></p>}
         </>
       )}
       {step === 3 && parsed && counts && (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-            {([[counts.total, "Rows read", ""], [counts.nNew, "New risks", "var(--ok-ink)"], [counts.nUpd, "Update existing", "var(--info-ink)"], [counts.nWarn, "With warnings", "var(--warn-ink)"], [counts.nErr, "Skipped, errors", "var(--bad-ink)"]] as [number, string, string][]).map(([v, l, cl]) => (
+            {([[counts.total, "Rows read", ""], [counts.nNew, "New risks", "var(--ok-ink)"], [counts.nUpd, "Update existing", "var(--info-ink)"], [counts.nConv, "Scores converted", "var(--info-ink)"], [counts.nWarn, "With warnings", "var(--warn-ink)"], [counts.nErr, "Skipped, errors", "var(--bad-ink)"]] as [number, string, string][]).map(([v, l, cl]) => (
               <div key={l} style={{ flex: "1 1 92px", background: "var(--surface-2)", borderRadius: 10, padding: "10px 12px" }}>
                 <div style={{ fontSize: "var(--type-headline-sm-size)", fontWeight: 400, color: cl || "var(--ink)" }}>{v}</div>
                 <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{l}</div>
               </div>
             ))}
           </div>
+          <p role="note" className="field help" style={{ margin: "0 0 12px", display: "flex", gap: 6, alignItems: "flex-start" }}><Icon name={counts.nConv ? "alert" : "check"} /><span>{counts.nConv
+            ? `${counts.nConv} score${counts.nConv === 1 ? "" : "s"} in ${counts.nConvRows} row${counts.nConvRows === 1 ? "" : "s"} ${counts.nConv === 1 ? "was" : "were"} converted to the 1 to 5 scale${asked && usedScale ? ` (scale of the file: ${IMPORT_SCALE_LABEL[usedScale]})` : ""}. Check the rows marked Converted before you import.`
+            : `No score was converted${asked && usedScale ? ` (scale of the file: ${IMPORT_SCALE_LABEL[usedScale]})` : ""}.`}</span></p>
           <div role="radiogroup" aria-label="When a Risk ID already exists" style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: "var(--type-body-sm-size)" }}>
             <span className="strong">When a Risk ID already exists</span>
             <label style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer" }}><input type="radio" name="impconf" checked={conflict === "update"} onChange={() => { setConflict("update"); runCompute("update"); }} /> Update the existing risk</label>
@@ -207,7 +230,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
                     <td style={{ padding: "6px 10px", fontSize: "var(--type-caption-size)" }}>{p.owner || ""}</td>
                     <td style={{ padding: "6px 10px" }}>{p.inh ? <ScoreChip score={p.inh as number} /> : "—"}</td>
                     <td style={{ padding: "6px 10px" }}>{p.res ? <ScoreChip score={p.res as number} /> : "—"}</td>
-                    <td style={{ padding: "6px 10px", fontSize: "var(--type-caption-size)", color: p.result === "Skip" ? "var(--bad-ink)" : "var(--muted)" }}>{p.notes || ""}</td>
+                    <td style={{ padding: "6px 10px", fontSize: "var(--type-caption-size)", color: p.result === "Skip" ? "var(--bad-ink)" : "var(--muted)" }}>{p._apply?.was ? <span style={{ display: "block" }}><Chip cls="info" icon="refresh">Converted</Chip> {convertedText(p._apply.was, p._apply)}{p.notes ? "; " : ""}</span> : null}{p.notes || ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -222,7 +245,7 @@ export function ImportWizard({ L, onDone }: { L: LayerApi; onDone?: () => void }
         {step === 2 && (
           <>
             <button className="btn btn-secondary" onClick={() => { setStep(1); setErr(""); }}>Choose another file</button>
-            <button className="btn btn-primary" disabled={!titleOk} onClick={() => { runCompute(); setStep(3); }}>Check rows</button>
+            <button className="btn btn-primary" disabled={!titleOk || !scaleOk} onClick={() => { runCompute(); setStep(3); }}>Check rows</button>
           </>
         )}
         {step === 3 && (

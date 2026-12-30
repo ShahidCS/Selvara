@@ -5,7 +5,8 @@ import { actsAs, delegations, DELEGATION, DAY_MS, givenBy, givenTo } from "@/lib
 import { WS_AUDIT } from "@/lib/audit";
 import { SodError } from "@/lib/sod";
 import { appStore } from "@/lib/store";
-import { createDelegation, eligibleDelegates, extendDelegation, revokeDelegation, sweepDelegations } from "@/services/delegation";
+import { DATA } from "@/lib/data";
+import { createDelegation, eligibleDelegates, endDelegationsOf, extendDelegation, revokeDelegation, sweepDelegations } from "@/services/delegation";
 import { confirmStepUp, stepUpOptions } from "@/services/exports";
 
 /* Delegation of a named approver slot. Personas: admin = Jordan Avery, admin2 = Casey Morgan, owner = Owen Hart, owner2 = Taylor Reed,
@@ -161,5 +162,24 @@ describe("WS1: a fresh step-up for every change, and extending within the maximu
     expect(x.until - x.createdAt).toBe(14 * DAY_MS);
     expect(WS_AUDIT.some((e) => e.action === "delegation.extended" && e.target.includes(d.id))).toBe(true);
     await expect(extendDelegation(d.id, { days: 1, reason: "One more day please" }, await token("delegation:extend"))).rejects.toThrow(/already does/);
+  });
+});
+
+describe("when a person's role no longer allows it (SOD_MATRIX section 9)", () => {
+  const people = DATA.people as { name: string; wsRole?: string }[]; const roleOf = (name: string, role?: string) => { const p = people.find((x) => x.name === name)!; if (role) p.wsRole = role; else delete p.wsRole; };
+  afterEach(() => { roleOf("Owen Hart"); roleOf("Jordan Avery"); });
+  it("the delegation ends with the role, with the reason in the log, and stays while the role still allows it", async () => {
+    const d = await delegate("owner", "Jordan Avery");
+    roleOf("Owen Hart", "Company Admin"); endDelegationsOf("Owen Hart", "role"); expect(givenBy("Owen Hart")?.id).toBe(d.id);
+    roleOf("Owen Hart", "Member"); endDelegationsOf("Owen Hart", "role"); expect(givenBy("Owen Hart")).toBeUndefined();
+    expect(WS_AUDIT.filter((e) => e.action === "delegation.revoked").at(-1)!.target).toBe(`${d.id}: Owen Hart → Jordan Avery, ended: Owen Hart is no longer a Company Admin or Process Owner`);
+  });
+  it("nothing is decided by it, it is not extended, and nobody delegates to that person", async () => {
+    const d = await delegate("owner", "Jordan Avery"); const a = raise({ named: "Owen Hart" });
+    as("admin"); expect(actsAs("Owen Hart", a)).toBe(true);
+    roleOf("Owen Hart", "Member"); expect(actsAs("Owen Hart", a)).toBe(false); roleOf("Owen Hart");
+    roleOf("Jordan Avery", "Risk Analyst"); as("owner");
+    await expect((async () => extendDelegation(d.id, { days: 1, reason }))()).rejects.toThrow(/This delegation has ended: Jordan Avery is no longer a Company Admin or Process Owner/);
+    await end(d.id); as("owner"); expect(eligibleDelegates()).not.toContain("Jordan Avery"); await expect(delegate("owner", "Jordan Avery")).rejects.toThrow(/another admin or owner/);
   });
 });

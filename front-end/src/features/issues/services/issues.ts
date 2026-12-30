@@ -3,7 +3,8 @@
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
-import { approve as engineApprove, getApproval, reject as engineReject, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
+import { getApproval, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
+import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
 import { closureSignedOff, issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";

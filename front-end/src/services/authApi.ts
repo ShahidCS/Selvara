@@ -2,6 +2,7 @@
    lib/session.ts. Production (NEXT_PUBLIC_API_MODE=http) calls the server, which owns every rule: accounts, password hashing (Argon2id), MFA secrets,
    recovery codes, lockout, network blocking, sessions (Secure, HttpOnly, SameSite=Strict cookie) and the audit log. The contract is listed in
    docs/security/CONTROLS.md ("Authentication API contract"). Demo accounts do not exist in production. */
+import { RECOVERY_BAD } from "@/lib/passwordRecovery";
 import * as local from "@/lib/session";
 import { ChallengeRequired, SIGNIN_FAILED, type SignInResult, type SignInStep } from "@/lib/session";
 import { acct, activeSessions, issueChallenge, MFA, noticesFor, solveChallenge } from "@/lib/accountSecurity";
@@ -82,8 +83,8 @@ export const signIn = (email: string, password: string, challenge?: { seed: stri
   mode(() => local.signIn(email, password, challenge), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/sign-in", { email, password, challenge }))));
 export async function completeSignIn(ticket: string, code: string, opts: { recovery?: boolean } = {}): Promise<SignInResult> {
   return mode(() => local.completeSignIn(ticket, code, opts), async () => {
-    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
-    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // the shell then confirms the session, which also lists the companies
+    const r = await call(() => post<SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }>("/auth/sign-in/verify", { ticket, code, recovery: !!opts.recovery }));
+    signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return r; // the shell then confirms the session, which also lists the companies
   });
 }
 /** Passkey step (super admins), or a passkey used instead of the code (everyone else, GAP-076). Production: POST /auth/sign-in/passkey; the
@@ -92,9 +93,9 @@ export async function completeSignIn(ticket: string, code: string, opts: { recov
 export type PasskeyOutcome = SignInResult | Extract<SignInStep, { step: "mfa" }>;
 export async function completePasskey(ticket: string, p: Parameters<typeof local.completePasskey>[1]): Promise<PasskeyOutcome> {
   return mode(() => local.completePasskey(ticket, p), async () => {
-    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number } }>("/auth/sign-in/passkey", { ticket, ...p }));
+    const r = await call(() => post<PasskeyOutcome & { who?: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }>("/auth/sign-in/passkey", { ticket, ...p }));
     if ("step" in r) return r;
-    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return r; // a member may be in a closing company (GAP-077)
+    signIns += 1; local.applyServerSession(r.roleId, r.who ?? null, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return r; // a member may be in a closing company (GAP-077)
   });
 }
 /** SSO phase S2b: single sign-on is a production service (the server talks to the company's identity provider); the demonstration has none. */
@@ -110,11 +111,11 @@ export async function ssoStart(email: string): Promise<string> {
  *  (the session is applied here), or, for an admin's connection test, its result. */
 export type SsoOutcome = { kind: "step"; step: SignInStep } | { kind: "signedIn" } | { kind: "test"; test: { ok: boolean; detail: string; email: string; name: string; mfa: boolean } };
 export async function ssoCallback(query: string): Promise<SsoOutcome> {
-  let r: (SignInStep | (SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number } }) | { test: Extract<SsoOutcome, { kind: "test" }>["test"] });
+  let r: (SignInStep | (SignInResult & { who: string | null; company?: Company | null; closing?: { exportUntil: number }; me?: string }) | { test: Extract<SsoOutcome, { kind: "test" }>["test"] });
   try { r = await post<typeof r>("/auth/sso/callback", { query }); } catch (e) { return ssoMessage(e, "Could not finish single sign-on."); }
   if ("test" in r) return { kind: "test", test: r.test };
   if ("step" in r) return { kind: "step", step: r };
-  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null); tellTabs(r.company, r.roleId); return { kind: "signedIn" };
+  signIns += 1; local.applyServerSession(r.roleId, r.who, r.company ?? null, undefined, r.closing ?? null, r.me ?? null); tellTabs(r.company, r.roleId); return { kind: "signedIn" };
 }
 /* ---------- email-first sign-in, sign-in links and the invitation page's context (CONTROLS AUTH-30, AUTH-31) ---------- */
 /** Which first step the page shows for this address: the company's single sign-on or the password. The server decides by the address's
@@ -129,14 +130,21 @@ export const requestMagicLink = (email: string): Promise<{ token: string | null 
 export const openMagicLink = (token: string): Promise<SignInStep> =>
   mode(() => local.openMagicLink(token), () => afterSignOut().then(() => call(() => post<SignInStep>("/auth/magic-link/verify", { token }))));
 export interface InviteContext { company: string; role: string; invitedBy: string; expiresAt: number }
+/** The invitation is open but cannot be accepted now; `refused` says why and what to do. */
+export interface InviteRefused { refused: string }
 /** What the invitation page shows before the person accepts (production only): "invalid" when the server says the link is not valid or has
  *  expired; null when it could not be asked (the network, a limit), in which case the page shows the form without the details. */
-export const inviteContext = (token: string): Promise<InviteContext | "invalid" | null> =>
-  mode<InviteContext | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : null)));
+export const inviteContext = (token: string): Promise<InviteContext | InviteRefused | "invalid" | null> =>
+  mode<InviteContext | InviteRefused | "invalid" | null>(() => null, () => post<InviteContext>("/auth/invitations/context", { token }).then((r) => r, (e: unknown) => (e instanceof ApiError && e.status === 404 ? "invalid" : e instanceof ApiError && e.status === 409 ? { refused: e.message } : null)));
+/** The support address the operator published for people who cannot sign in, or null (none, or it could not be asked). */
+export const supportContact = (): Promise<string | null> => mode<string | null>(() => null, () => apiFetch<{ email: string | null }>("/auth/support-contact").then((r) => r.email, () => null));
 export const requestToJoin = (input: local.JoinInput) => mode(() => local.requestToJoin(input), () => call(() => post<void>("/auth/join-requests", input)));
 export const requestReset = (email: string) => mode(() => local.requestReset(email), () => call(() => post<void>("/auth/password/reset-request", { email })).then(() => ({ token: null })));
 export const resetLinkValid = (token: string) => mode(() => local.resetLinkValid(token), () => call(() => apiFetch<{ valid: boolean }>(`/auth/password/reset/${encodeURIComponent(token)}`)).then((r) => r.valid));
 export const completeReset = (token: string, code: string, password: string) => mode(() => local.completeReset(token, code, password), () => call(() => post<void>("/auth/password/reset", { token, code, password })));
+/** An approved password recovery (lib/passwordRecovery.ts): whether its link still opens, then the new password. The demonstration sends no such links. */
+export const recoveryLinkValid = (token: string) => mode(() => false, () => post<{ valid: boolean }>("/auth/account-recovery/check", { token }).then((r) => r.valid));
+export const recoverPassword = (token: string, password: string) => mode<void>(() => { throw new Error(RECOVERY_BAD); }, () => call(() => post<void>("/auth/account-recovery", { token, password })));
 export const reauthenticate = (password: string) => mode(() => local.reauthenticate(password), () => call(() => post<void>("/me/reauth", { password })));
 export const changePassword = (current: string, next: string) => mode(() => local.changePassword(current, next), () => call(() => post<void>("/me/password", { current, next })));
 export const regenerateRecoveryCodes = () => mode(() => local.regenerateRecoveryCodes(), () => call(() => post<{ codes: string[] }>("/me/recovery-codes", {})).then((r) => r.codes));
@@ -158,10 +166,10 @@ export async function signOut(): Promise<void> {
   confirmedHere = false; local.signOut();
 }
 /** The server's answer about this session (GET auth/session). */
-interface SessionInfo { roleId: string; who: string | null; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
+interface SessionInfo { roleId: string; who: string | null; /** an opaque mark of the person (lib/pageCompany.ts) */ me?: string; company?: Company | null; companies?: (Company & { role: string })[]; closing?: { exportUntil: number }; timeZone?: { user: string | null; company: string | null }; duties?: string[] }
 function applySession(r: SessionInfo) {
   setDutyMods((r.duties ?? []).includes("internal_auditor") ? AUDITOR_READ_MODS : []); // the Internal Auditor's read-only modules (0037)
-  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null);
+  local.applyServerSession(r.roleId, r.who, r.company ?? null, r.companies ?? [], r.closing ?? null, r.me ?? null);
   setZones({ user: r.timeZone?.user ?? null, company: r.timeZone?.company ?? null }); // WS7: the zone times are shown in
 }
 /** Production: the server refused a module this page's role opens. When the person's role in this company has changed, the page takes the new

@@ -17,7 +17,7 @@ React: `src/features/risk/import/{openImportWizard.tsx, ImportWizard.tsx, parse.
 | Sample CSV (5 rows incl. existing RK-01) | 2861-2867 | ImportWizard `SAMPLE_CSV` | done | verbatim |
 | Grid build: drop blank rows, "no data rows" error, header fallback `Column n`, pad rows | 2869-2875 | parse.ts `buildGrid` | done | source silently truncated to 2,000 rows; now rejects > 5,000 with a message |
 | Auto-map (exact synonym, then word/phrase match, each column used once) | 2876-2882 | parse.ts `autoMap`, `IMP_FIELDS` | done | synonym lists verbatim |
-| Scale conversion (text words, 3/5/10/other scale detection) | 2884-2890 | convert.ts `textScore`, `scaleMax`, `toFive` | done | results clamped 1..5 and NaN-guarded |
+| Scale conversion (text words, 1 to 3, 1 to 5, 1 to 10) | 2884-2890 | `src/lib/riskImportScale.ts` | done | the person chooses the scale, see "Changed vs prototype" |
 | Treatment / status / date normalisation (Excel serials, ISO, free text) | 2891-2896 | convert.ts `treatOf`, `statusOf`, `dateOf` | done | date now positively validated (1900-2200, real calendar date) |
 | `impNeutral` apostrophe prefix on `= + - @ tab CR` | 2897 | convert.ts `neutral` | done | applied to every mapped cell as in source |
 | Compute preview: Skip "No risk title — row skipped", ID conflict update/new, warnings, residual defaults, category fallback, counts | 2899-2922 | convert.ts `compute` | done | + id format check (new warning, see below) |
@@ -32,6 +32,7 @@ React: `src/features/risk/import/{openImportWizard.tsx, ImportWizard.tsx, parse.
 * Step 3 of the wizard shows a notice and the button reads "Submit n risks for approval" when updates are present; the toast names the request id and says nothing changed yet. Parsing, limits and preview are untouched.
 * **Pending imports** panel at the top of the Register tab (`risk/PendingImports.tsx`): list with importer, counts and ids; Approve / Reject (reason >= 10 chars) for an admin who is not the importer, otherwise disabled with the reason; the importer can Withdraw. Approving applies the staged rows once (`decideRiskImport` -> `applyImport`), rejecting changes nothing.
 * `applyImport` hardening for the update path: status of an Accepted risk is kept and the acceptance re-validated against the new scores; "Closed" is ignored while treatment actions are open; `lastEditedBy` is set to the importer.
+* **Score scale (owner decision 2026-12-29):** step 2 asks which scale the file's scores use, 1 to 3 or 1 to 5 (1 to 10 when the file has a score above 5). One scale applies to all four score columns; nothing is chosen in advance. A score above the scale stops the check and names its row. Step 3 counts the converted scores and marks each of them with what the file says. A file whose scores are only words asks nothing. The server refuses scores without a scale and checks every converted score; the scale and the count are in the audit entry and in the approver's changes, each converted score is in the risk's history.
 * Audit: `risk.import.staged / approved / rejected` (request id, counts, clamped file name), plus the approval engine's `approval.risk.import.*` and the existing `risk.register.imported` on apply.
 
 ## Conflicts resolved by owner decision

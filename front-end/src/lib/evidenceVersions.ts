@@ -2,6 +2,8 @@
    the server (which decides) and the screens and demonstration. An auditor sees accepted content only: the item as it is while it is
    accepted, or, while a newer version waits for review or was rejected, the last version that was accepted. */
 
+import { withoutAccessReason } from "./engagementWork";
+
 /** An attachment as both builds store it (the demonstration's have no id). */
 export interface FileLike { id?: string; localId?: string; name: string; scan?: { status?: string } }
 /** The accepted content of an item, kept from the moment a change sends it back to review until it is accepted again. Files are named by key:
@@ -69,7 +71,7 @@ const withoutFreezeMark = (target: string) => target.replace(/; (added after the
  *  that the request was answered or returned; never the files, notes or changes of a version that is not accepted (null: left out). */
 export function auditorEntry<E extends { action: string; target: string; actor: string; changes?: object | null }>(kind: string, e: E): E | null {
   if (kind === "evidence") return ["evidence.accepted", "evidence.expired"].includes(e.action) ? { ...e, target: withoutFreezeMark(e.target), changes: null } : null;
-  if (kind !== "evidence-request") return { ...e, target: neutralEntry(e.action, e.target) };
+  if (kind !== "evidence-request") return withoutAccessReason({ ...e, target: neutralEntry(e.action, e.target) });
   if (e.action.startsWith("evidence.request.file.") || !e.action.startsWith("evidence.request.")) return null;
   const id = /^[A-Za-z0-9-]+/.exec(e.target)?.[0] ?? "";
   if (e.action === "evidence.request.submitted") return { ...e, target: `${id}: answered by ${e.actor}; under the company's review`, changes: null };

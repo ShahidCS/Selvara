@@ -190,9 +190,9 @@ const ASKS: Record<string, string[]> = {
   "vendor.request.critical": BOTH, "vendor.gate": BOTH, "vendor.tier": BOTH, "vendor.waiver": BOTH, "vendor.portal.mfa-reset": BOTH, "trust.publish": BOTH, "trust.public-page": BOTH, "trust.section-controls": BOTH, "trust.nda": BOTH, "q.send": BOTH, "q.publish": BOTH,
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
   "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
-  "mfa-reset-member": BOTH, offboard: BOTH, "access-request": BOTH,
+  "mfa-reset-member": BOTH, "password-recovery-member": BOTH, offboard: BOTH, "access-request": BOTH,
 };
-const MOD: Record<string, string> = { "report.domain": "reports", "policy.approve": "policies", "risk.acceptance.committee": "risk" };
+const MOD: Record<string, string> = { "policy.approve": "policies", "risk.acceptance.committee": "risk" };
 const modOf = (k: string) => fourEyesMod(k) ?? FOUR_EYES_DECIDED_IN[k] ?? MOD[k];
 const KINDS = [...new Set([...fourEyesKinds(), ...Object.keys(FOUR_EYES_DECIDED_IN), ...SERVER_KINDS, ...RISK_KINDS, "report.domain"])].sort();
 
@@ -273,7 +273,7 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
     expect((await call("POST", `ws/issues/${iss}/closure/decision`, { decision: "verify", note: WHY }, priya.cookie)).status).toBe(200);
 
     await call("POST", "ws/risks", { title: "Core outage", ownerId: owen.id, l: 3, i: 3, rl: 2, ri: 2 }, ana.cookie);
-    const imp = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [{ id: "RK-01", title: "Core banking outage", l: 3, i: 3, rl: 2, ri: 2 }] }, ana.cookie)).approvalId;
+    const imp = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [{ id: "RK-01", title: "Core banking outage", l: 3, i: 3, rl: 2, ri: 2 }] }, ana.cookie)).approvalId;
     expect((await mine(priya.cookie, "risk.import"))!.facts).toContainEqual({ label: "File", value: "reg.csv" });
     expect((await call("GET", `ws/risk-imports/${imp}`, {}, priya.cookie)).status).toBe(200); expect((await call("GET", `ws/risk-imports/${imp}`, {}, casey.cookie)).status).toBe(403);
     expect((await call("POST", `ws/risk-imports/${imp}/approve`, { reason: WHY }, casey.cookie)).status).toBe(403);
@@ -311,7 +311,7 @@ describe("BP-003: a Compliance Lead decides on the Regulated plan", () => {
   it("a Compliance Lead never decides their own request, nor a workspace one", async () => {
     const { jordan, priya, ana } = await people(); regulated(); duty(priya.id, "compliance_lead"); duty(ana.id, "compliance_lead");
     await call("POST", "ws/risks", { title: "Core outage", ownerId: jordan.id, l: 3, i: 3, rl: 2, ri: 2 }, ana.cookie);
-    const own = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", rows: [{ id: "RK-01", title: "Core banking outage" }] }, ana.cookie)).approvalId;
+    const own = body<{ approvalId: string }>(await call("POST", "ws/risks/import", { fileName: "reg.csv", scale: "1-5", rows: [{ id: "RK-01", title: "Core banking outage" }] }, ana.cookie)).approvalId;
     expect(error(await call("POST", `ws/risk-imports/${own}/approve`, { reason: WHY }, ana.cookie))).toMatch(/cannot approve your own request/);
     await call("POST", "ws/reports/domains", { domain: "acme.example.org" }, jordan.cookie);
     const dom = body<{ approvals: { id: string; kind: string }[] }>(await call("GET", "ws/data/reports", {}, jordan.cookie)).approvals.find((x) => x.kind === "report.domain")!; expect(dom).toBeTruthy();

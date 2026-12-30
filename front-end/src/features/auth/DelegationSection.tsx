@@ -36,6 +36,7 @@ export function DelegationSection() {
               <li>Every decision they make for you is recorded as made on your behalf.</li>
               <li>Starting, extending or ending a delegation asks you to confirm it&apos;s you with your authenticator app or a passkey.</li>
               <li>It lasts at most {DELEGATION.MAX_DAYS} days from its start, extensions included. The person you delegate to and your company&apos;s other admins and owners are told when it starts, is extended, ends or runs out.</li>
+              <li>It ends when either of you is no longer an active Company Admin or Process Owner.</li>
             </ul>
           </details>
           {mine ? <Current d={mine} /> : <StartForm />}

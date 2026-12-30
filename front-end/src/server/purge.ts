@@ -26,7 +26,7 @@ import { WsRefused } from "./ws/store";
 import { runCheckpoint } from "./checkpoint";
 import { runReminders } from "./ws/evidenceRequests";
 import { logFailure } from "./errors";
-import { recordAllRanOut, sweepPlatformAll } from "./expiry";
+import { endAllSupport, recordAllRanOut, sweepPlatformAll } from "./expiry";
 
 export const PURGE_KIND = "platform-purge-delete";
 export const REPORT_ONLY_DAYS = 30;
@@ -65,7 +65,8 @@ export async function cronPurge(d: Deps, r: { headers: Record<string, string | u
   const requestsExpired = await sweepPlatformAll(d);
   // GAP-086 (batch 3a follow-up): elevations whose holder never came back are closed and recorded at their end time
   const elevationsExpired = await recordAllRanOut(d);
-  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), requestsExpired, elevationsExpired, ...(trustUpdates ? { trustUpdates } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
+  const supportSessionsEnded = await endAllSupport(d); // 0051: support sessions whose holder never came back
+  return { status: 200, body: { id: x.id, ...(reminders ? { reminders } : {}), requestsExpired, elevationsExpired, supportSessionsEnded, ...(trustUpdates ? { trustUpdates } : {}), mode: x.mode, due: x.due, deleted: x.deleted, files: x.files, filesFailed: x.filesFailed, ...(x.refused ? { refused: x.refused } : {}),
     companiesDeleted: x.closures?.companies ?? 0, ...(x.closures?.refused.length ? { closuresRefused: x.closures.refused } : {}), checkpoint } };
 }
 

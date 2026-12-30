@@ -16,6 +16,7 @@ import type { Db, Tx } from "./db";
 import { auditArgs, auditSql, type Company, type Lockout, type MemoryDirectory } from "./directory";
 import { UpstreamError } from "./errors";
 import { guardStandIn } from "./connGuard";
+import { recordRanOut } from "./expiry";
 import type { MemoryPlatform } from "./platform";
 import type { AuditRow, Deps, Profile, Store } from "./types";
 
@@ -49,6 +50,9 @@ export interface Support {
   open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult>;
   /** Ends the person's live session, if any. False when none was live. */
   close(userId: string, note: string, ip: string, at: number, entry: AuditRow): Promise<boolean>;
+  /** Closes support sessions whose time ran out; the database records each end, once, in both logs (0051). A person's own ones, or with null
+   *  (the scheduled jobs) the oldest one of anybody. Returns how many it closed. */
+  closeRanOut(userId: string | null, at: number): Promise<number>;
   /** Reads one part of the session's company and records the view in its log. Null when no session is live for that company. */
   view(userId: string, companyId: string, what: SupportWhat, ip: string, at: number): Promise<SupportView | null>;
 }
@@ -120,6 +124,11 @@ export class PgSupport implements Support {
       return true;
     });
   }
+  async closeRanOut(userId: string | null, at: number) {
+    if (userId) return (await this.plat(userId, null, (q) => q.query("update elevations set ended_ms = expires_ms where user_id = $1 and tenant_id is not null and ended_ms is null and expires_ms <= $2 returning id", [userId, at]))).length;
+    const r = await this.db.tx({ tenantId: null, userId: null, platform: true, system: "retention-purge" }, (q) => q.query<{ id: string | null }>("select close_ran_out_support_session() as id"));
+    return r[0]?.id ? 1 : 0;
+  }
   async view(userId: string, companyId: string, what: SupportWhat, ip: string): Promise<SupportView | null> {
     try {
       return await this.plat(userId, companyId, async (q): Promise<SupportView> => {
@@ -160,7 +169,7 @@ export class MemorySupport implements Support {
   async revoke(tenantId: string, actorId: string, id: string, at: number, entry: AuditRow) {
     const g = this.grantsList.find((x) => x.tenantId === tenantId && x.id === id && x.revokedAt === null && x.expiresAt > at); if (!g) return false;
     g.revokedAt = at; g.revokedBy = await this.person(actorId);
-    for (const e of this.plat.elevations) if (e.grantId === id && !e.endedAt) e.endedAt = Math.min(at, e.expiresAt);
+    for (const e of this.plat.elevations) if (e.grantId === id) await this.plat.supportEnded(e, at, at);
     await this.store.audit(entry); return true;
   }
   async accessLog(tenantId: string) { return this.log().filter((x) => x.tenantId === tenantId && x.action.startsWith("support.")).reverse().slice(0, 100).map((x) => ({ at: x.at, actor: x.actor, action: x.action, target: x.target })); }
@@ -180,6 +189,7 @@ export class MemorySupport implements Support {
     if (!this.dir.staff.get(userId)) return "no-grant";
     const g = this.liveGrant(companyId, at); if (!g) return "no-grant";
     if (this.plat.anyLive(userId, at)) return "busy";
+    await this.closeRanOut(userId, at);
     const ends = Math.min(at + e.minutes * 60_000, g.expiresAt);
     this.plat.elevations.push({ id: `s${this.plat.elevations.length + 1}`, userId, tenantId: companyId, grantId: g.id, reason: e.reason, ticket: e.ticket, startedAt: at, expiresAt: ends });
     await this.store.audit({ at, actor: `${await this.person(userId)} (Selvara platform)`, actorId: userId, tenantId: companyId, action: "support.access.started", target: `Read-only support session; ticket ${e.ticket}; reason: ${e.reason}`, cat: "Access", space: "ws", ip });
@@ -188,11 +198,16 @@ export class MemorySupport implements Support {
   }
   async close(userId: string, note: string, ip: string, at: number, entry: AuditRow) {
     const e = this.plat.elevations.find((x) => x.userId === userId && x.tenantId && !x.endedAt && x.expiresAt > at);
-    for (const x of this.plat.elevations) if (x.userId === userId && x.tenantId && !x.endedAt && x.expiresAt <= at) x.endedAt = x.expiresAt;
+    await this.closeRanOut(userId, at);
     if (!e) return false;
     e.endedAt = at;
     await this.store.audit({ at, actor: `${await this.person(userId)} (Selvara platform)`, actorId: userId, tenantId: e.tenantId, action: "support.access.ended", target: `Ticket ${e.ticket}; ${note}`, cat: "Access", space: "ws", ip });
     await this.store.audit(entry); return true;
+  }
+  async closeRanOut(userId: string | null, at: number) {
+    const due = this.plat.elevations.filter((e) => e.tenantId && !e.endedAt && e.expiresAt <= at && (!userId || e.userId === userId)).sort((a, b) => a.expiresAt - b.expiresAt).slice(0, userId ? undefined : 1);
+    for (const e of due) await this.plat.supportEnded(e, at, e.expiresAt);
+    return due.length;
   }
   async view(userId: string, companyId: string, what: SupportWhat, ip: string, at: number): Promise<SupportView | null> {
     const s = await this.session(userId, at); if (!s || s.company.id !== companyId) return null;
@@ -223,7 +238,11 @@ export const SUPPORT_SESSION_ROUTES = new Set(["POST admin/support/close", "GET 
 const WHATS: SupportWhat[] = ["members", "settings", "audit"];
 
 export function supportRoutes(h: SupportHelpers): Record<string, H> {
-  const staff = (fn: Handler) => h.signed(async (d, r, c) => (c.a.platform ? fn(d, r, c) : err(403, "Not permitted.")));
+  const staff = (fn: Handler) => h.signed(async (d, r, c) => {
+    if (!c.a.platform) return err(403, "Not permitted.");
+    await recordRanOut(d, c.p, c.a.role); // what ran out is recorded first (expiry.ts)
+    return fn(d, r, c);
+  });
 
   /* ---------- the company's side ---------- */
   const companyGet = h.companyAdmin(async (d, _r, c) => {

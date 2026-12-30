@@ -38,11 +38,23 @@ export const serverFirstBad = () => g4Meta.get().auditlog.firstBad;
 /** Production: when the chain was last verified (null = never). */
 export const lastVerified = () => g4Meta.get().auditlog.verifiedAt;
 
-/** A link is sealed only if its hash matches its fields AND it points at its predecessor's hash (genesis for the first). */
-export function linkOk(l: WsEntry, i: number): boolean {
-  if (API_ON) { const bad = serverFirstBad(); return bad == null || l.seq < bad; } // the server verified the chain
+/** What is known of the chain now: nothing before a check has run ("unchecked"); then what the last check found, for the entries it read
+ *  (`checked`; null: not known) and how many were added since. The demonstration checks its own chain on every view. */
+export function chainStatus(): { state: "unchecked" | "intact" | "broken"; checked: number | null; since: number | null } {
+  if (!API_ON) return { state: verifyWsChain() ? "intact" : "broken", checked: WS_AUDIT.length, since: 0 };
+  const newest = WS_AUDIT.at(-1)?.seq ?? 0;
+  if (!lastVerified()) return { state: "unchecked", checked: 0, since: newest };
+  const checked = g4Meta.get().auditlog.checked ?? null;
+  return { state: serverFirstBad() == null ? "intact" : "broken", checked, since: checked === null ? null : Math.max(0, newest - checked) };
+}
+/** "3 entries checked, 2 added since", or "" when the number checked is not known. */
+export const checkedText = (c: { checked: number | null; since: number | null }): string => c.checked === null ? "" : `${c.checked} ${c.checked === 1 ? "entry" : "entries"} checked${c.since ? `, ${c.since} added since` : ""}`;
+/** A link is sealed only if its hash matches its fields AND it points at its predecessor's hash (genesis for the first). In production the
+ *  server's last check says so, for the entries it read; an entry added since (or before any check) is not checked yet. */
+export function linkState(l: WsEntry, i: number): "sealed" | "broken" | "unchecked" {
+  if (API_ON) { const c = chainStatus(); const bad = serverFirstBad(); return c.checked === null || l.seq > c.checked ? "unchecked" : bad == null || l.seq < bad ? "sealed" : "broken"; }
   const prev = i === 0 ? "0".repeat(8) : WS_AUDIT[i - 1].hash;
-  return l.prev === prev && l.hash === hashStr(wsChainBody(l, l.prev, l.seq));
+  return l.prev === prev && l.hash === hashStr(wsChainBody(l, l.prev, l.seq)) ? "sealed" : "broken";
 }
 
 /** GAP-069: the head an export records. The demonstration build's chain lives in this browser (FNV-1a, 8-character hashes). */

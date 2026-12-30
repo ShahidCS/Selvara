@@ -44,7 +44,7 @@ type Space = "ws" | "admin";
 const ADMIN_HOMES: { kind: (k: string) => boolean; mod: string; icon: string; path: (a: Approval) => string }[] = [
   { kind: (k) => k.startsWith("billing."), mod: "billing", icon: "billing", path: (a) => { const cid = String(a.subject || "").split("/")[0]; return cid ? `/admin/billing/${encodeURIComponent(cid)}` : "/admin/billing"; } },
   { kind: (k) => k.startsWith("rates."), mod: "rates", icon: "rates", path: () => "/admin/rates" },
-  { kind: (k) => k === "mfa-reset-admin", mod: "mfa", icon: "access", path: () => "/admin/mfa" },
+  { kind: (k) => k === "mfa-reset-admin" || k === "password-recovery-admin", mod: "mfa", icon: "access", path: () => "/admin/mfa" },
 ];
 
 /** Admin Console requests this person can decide: write-offs and other finance changes, held rates and rate overrides, MFA resets. Deciding still

@@ -195,7 +195,7 @@ describe("GAP-076: a passkey or an authenticator code completes a member's secon
 });
 
 /** A company admin imports rows (only new risks: applied at once). */
-const importRows = (c: Jar, rows: Record<string, unknown>[], fileName = "register.csv") => call("POST", "ws/risks/import", { fileName, rows }, c);
+const importRows = (c: Jar, rows: Record<string, unknown>[], fileName = "register.csv") => call("POST", "ws/risks/import", { fileName, scale: "1-5", rows }, c);
 const risks = async (c: Jar) => body<{ risks: { id: string; title: string; owner: string; ownerId: string }[] }>(await call("GET", "ws/data/risk", {}, c)).risks;
 const row = (id: string, title: string, owner: string) => ({ id, title, cat: "Operational", owner, l: 3, i: 3, rl: 2, ri: 2, treat: "Mitigate" });
 
@@ -212,7 +212,7 @@ describe("GAP-035: an import sets an owner only when that member's role can work
     expect(byTitle["Laptop theft"]).toMatchObject({ owner: "Erin Test", ownerId: erin });
     expect(byTitle["Model drift"]).toMatchObject({ owner: "Ana Test", ownerId: ana });
     for (const t of ["Supplier outage", "Audit scope gap", "Key person risk", "Shared name", "No owner named"]) expect(byTitle[t]).toMatchObject({ owner: "Unassigned", ownerId: "" });
-    expect(log("risk.register.imported").map((x) => x.target)).toEqual([`7 new, 0 updated (register.csv); 4 owners not set (${NO_OWNER_WHY})`]);
+    expect(log("risk.register.imported").map((x) => x.target)).toEqual([`7 new, 0 updated (register.csv); 4 owners not set (${NO_OWNER_WHY}); score scale: 1 to 5, 0 scores converted`]);
   });
 
   it("an update applied after a second admin's approval checks the owner's role as it is then", async () => {
@@ -226,7 +226,7 @@ describe("GAP-035: an import sets an owner only when that member's role can work
     const decided = await call("POST", `ws/risk-imports/${body<{ approvalId: string }>(staged).approvalId}/approve`, { reason: "Checked against the board pack" }, casey.c);
     expect(decided.status).toBe(200); expect(body(decided)).toEqual({ nNew: 0, nUpd: 1, nNoOwner: 1 });
     expect((await risks(jordan.c))[0]).toMatchObject({ owner: "Erin Test", ownerId: erin }); // kept
-    expect(log("risk.register.imported").at(-1)!.target).toBe(`0 new, 1 updated (update.csv); 1 owner not set (${NO_OWNER_WHY})`);
+    expect(log("risk.register.imported").at(-1)!.target).toBe(`0 new, 1 updated (update.csv); 1 owner not set (${NO_OWNER_WHY}); score scale: 1 to 5, 0 scores converted`);
   });
 });
 

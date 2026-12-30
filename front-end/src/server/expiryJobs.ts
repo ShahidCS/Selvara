@@ -25,6 +25,9 @@ import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type 
 import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
 import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
+import { afterLeaving, tellContactLeft } from "./billingContact";
+import { breakGlassDaily } from "./sso/breakGlass";
+import { settleRequirement } from "./sso/planPause";
 
 const DAY = 86_400_000;
 /** Warnings before the end (review section 13.5). */
@@ -169,6 +172,7 @@ export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
       const reason = `No live engagement for ${days} days (since ${day(idleFrom)})`;
       c.after.push(async (d) => {
         await d.dir.expireMember(c.tenantId, m.id, "auditor", reason, d.now(), { at: d.now(), actor: "System", actorId: null, tenantId: c.tenantId, action: "member.auditor.expired", target: `${m.name}: ${reason}`, cat: "Access", space: "ws", ip: "system" });
+        await afterLeaving(d, t.actor); await settleRequirement(d, c.tenantId, "system");
       });
       for (const a of admins(c)) await t.notify(a.id, `${m.name}'s External Auditor membership ended: ${reason.toLowerCase()}. Invite them again for a new engagement.`, "/ws/team");
       n++;
@@ -179,6 +183,15 @@ export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
     }
   }
   return n;
+}
+
+/** Job 28: the billing contact who left, for one that could not be told when their membership ended. */
+export async function billingContactLeft(t: WsTx, c: ExpiryCtx): Promise<number> { const a = t.actor; c.after.push((d) => tellContactLeft(d, a)); return 0; }
+
+/** Job 29: "Single sign-on required", its break-glass list and the plan, for what no change settled at once (sso/breakGlass.ts, planPause.ts). */
+export async function ssoRequirementPause(_t: WsTx, c: ExpiryCtx): Promise<number> {
+  if (settingOf<string>(c.settings, "sso.enforce") !== "off") c.after.push(async (d) => { await breakGlassDaily(d, c.tenantId, "system"); await settleRequirement(d, c.tenantId, "system"); });
+  return 0;
 }
 
 /** Job 19: a person's Trust Center documents under NDA end after trust.grantDays from their latest approval; they are told 14 days before and

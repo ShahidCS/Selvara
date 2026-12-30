@@ -7,19 +7,18 @@ import { downloadText } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
-import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { runPack } from "@/components/kit/TableExport";
 import { ENGAGEMENT_REPORT } from "@/lib/reportPacks";
-import { g4Meta } from "@/services/ws";
 import * as svc from "@/services/audits";
+import { NOT_HANDED_OVER } from "@/lib/engagementWork";
 import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaiseIr, openRejectFinding, openRespondIr, openRevokeAccess } from "./AuditModals";
 import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
 import { AssignedAuditors } from "./AssignedAuditors";
-import { engagementText, openEngagementPeriod, openEngagementTest } from "./EngagementForms";
+import { TestResultChip, engagementText, itemsText, openEngagementPeriod, openDrawSample, openGrantAccess, openRedrawSample, openTestResult } from "./EngagementForms";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
@@ -48,11 +47,10 @@ export function AuditDetail({ id }: { id: string }) {
   useData();
   const L = useLayer(); const go = useGo();
   const role = useApp((s) => s.role);
-  const auditors = useSyncExternalStore(g4Meta.subscribe, () => g4Meta.get().auditors, () => g4Meta.get().auditors);
   const [tab, setTab] = useModState("audits.tab", "over"); const history = useCanSeeActivity("audit");
-  const a = svc.findAudit(id);
-  if (!a || !svc.auditorMaySee(a)) return <AuditNotFound />; // an auditor sees only the engagements they lead or are assigned to (production: the server sends no other)
-  svc.auditInit(a);
+  const rec = svc.findAudit(id);
+  if (!rec || !svc.auditorMaySee(rec)) return <AuditNotFound />; // an auditor sees only the engagements they lead or are assigned to (production: the server sends no other)
+  const a = svc.auditSeen(svc.auditInit(rec)); // an auditor: without an earlier auditor's work that was not handed over
   const canManage = auditCanManage(role);
   const manageWhy = svc.whyCannotManage() || svc.whyLocked(a); // GAP-026: the lock reason once complete
   const audWhy = svc.whyCannotAuditorAct(a);
@@ -66,12 +64,7 @@ export function AuditDetail({ id }: { id: string }) {
   const askWhy = whyCannotRequestFor(a.id);
   const askEvidence = () => openRequestEvidence(L, { engagementId: a.id, label: `${a.id} ${a.name}` }, (rid) => go(requestPath(encodeURIComponent(rid))));
 
-  const grant = () => API_ON ? askReason(L, { title: "Send to auditor", label: "Access ends on", textType: "date", min: 10, confirm: "Grant access", select: auditors, selectLabel: "External auditor",
-    intro: auditors.length ? "The auditor leads this engagement: they see it only, until the end date, raise requests, draft findings, close requests and generate the report. You can then assign more auditors to the same access window. Access ends by itself." : "Invite the external auditor in Team & Rules with the Auditor role first.",
-    run: async (until, auditorId) => { await svc.grantAuditorAccess(id, auditorId, until); return "Auditor access granted"; } }) : attempt(L, async () => {
-    await svc.grantAuditorAccess(id);
-    wsLog("audit.auditor.access.granted", a.name + " → " + a.auditor, "Audit"); L.toast("Auditor access granted for " + a.auditor); bumpData();
-  });
+  const grant = () => openGrantAccess(L, a);
   const end = () => openEndAccess(L, id, svc.needsCloseReason(a));
   const revoke = () => openRevokeAccess(L, id, a.access?.auditor ?? "");
   /* GAP-025: freezing locks what the engagement shares until it is complete, so it is confirmed first */
@@ -200,16 +193,21 @@ export function AuditDetail({ id }: { id: string }) {
       </>
     );
   } else if (tab === "tests") {
+    const testingWhy = a.stage === "Fieldwork" || a.stage === "Reporting" ? null : "Control testing takes place during fieldwork or reporting."; const steps = API_ON && a.tests.some((t: any) => svc.myTestStep(a, t));
     body = (
       <>
         <div className="sectitle" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>Control tests
-          {API_ON && role === "auditor" ? <IconAction icon="plus" label="Record a test" sm {...dis(audWhy || (svc.sharedOf(a).controls.length ? null : "Management has not shared a control with this engagement yet."))} onClick={() => openEngagementTest(L, a)} /> : null}</div>
+          {API_ON && role === "auditor" ? <IconAction icon="plus" label="Draw a sample" sm {...dis(audWhy || testingWhy || (svc.sharedOf(a).controls.length ? null : "Management has not shared a control with this engagement yet."))} onClick={() => openDrawSample(L, a)} /> : null}</div>
         {a.tests.length ? (
-          <Table cols={[{ t: "Test" }, { t: "Control" }, { t: "Procedure" }, { t: "Sample" }, { t: "Result" }, { t: "Note" }]}>
+          <Table cols={[{ t: "Test" }, { t: "Control" }, { t: "Procedure" }, { t: "Sample" }, { t: "Items" }, { t: "Result" }, { t: "Note" }, ...(steps ? [{ t: "" }] : [])]}>
             {a.tests.map((t: any) => (
               <tr key={t.id}><td className="strong num">{t.id}</td><td className="num">{t.ctrl}</td><td>{t.procedure ?? ""}</td>
-                <td className="num" title={t.picked ? `Items ${t.picked.join(", ")} (seed ${t.seed})` : undefined}>{t.population ? `${t.sample} of ${t.population}` : ""}</td>
-                <td><StatusChip s={t.result === "Pass" ? "Pass" : t.result === "Exception" ? "Fail" : t.result} /></td><td>{t.note}</td></tr>
+                <td className="num">{t.population ? `${t.sample} of ${t.population}` : ""}{t.redraws?.length ? <div className="field help" style={{ margin: 0 }}>Drawn again {t.redraws.length === 1 ? "once" : `${t.redraws.length} times`}: {t.redraws.at(-1).reason}</div> : null}</td>
+                <td className="num" style={{ whiteSpace: "normal", minWidth: 120 }} title={t.seed ? `Seed ${t.seed}` : undefined}>{t.picked ? itemsText(t.picked) : ""}</td>
+                <td><TestResultChip result={t.result} /></td><td>{t.note}</td>
+                {steps ? <td className="r">{svc.myTestStep(a, t) ? <div className="btngrp" style={{ justifyContent: "flex-end" }}>
+                  <button className="btn btn-secondary sm" {...dis(testingWhy)} aria-label={`Record result: ${t.id}`} onClick={() => openTestResult(L, a, t)}><Icon name="check" />Record result</button>
+                  <button className="btn btn-ghost sm" {...dis(testingWhy)} aria-label={`Draw again: ${t.id}`} onClick={() => openRedrawSample(L, a, t)}><Icon name="refresh" />Draw again</button></div> : null}</td> : null}</tr>
             ))}
           </Table>
         ) : <Empty icon="controls" title="No tests recorded">Control testing begins once fieldwork is underway.</Empty>}
@@ -269,7 +267,7 @@ export function AuditDetail({ id }: { id: string }) {
             ))}
           </div>
         </div>
-        <div className="c-body scroll" id="audDtBody" role="tabpanel" aria-labelledby={`aud-tab-${tab}`}><RecordStamps stamps={stampsOf("audit", a, API_ON)} />{body}</div>
+        <div className="c-body scroll" id="audDtBody" role="tabpanel" aria-labelledby={`aud-tab-${tab}`}><RecordStamps stamps={stampsOf("audit", a, API_ON)} />{a.earlierHeld ? <p className="banner info" role="note" style={{ margin: "0 0 12px" }}>{NOT_HANDED_OVER}</p> : null}{body}</div>
       </div>
     </Page>
   );

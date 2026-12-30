@@ -102,7 +102,10 @@ test("a real account: a recovery code signs in once; forgot password needs the l
   await p.getByRole("button", { name: /^Account:/ }).click(); await p.getByRole("menuitem", { name: "Sign out" }).click(); await p.waitForURL(/\/login$/);
   // sign in again with a recovery code (the authenticator code from the set-up minute is already used)
   await fill(p, email, pw);
-  await p.getByRole("button", { name: "Use a recovery code instead" }).click();
+  // the way back without either is on the page, the same in both views
+  const lost = p.getByRole("button", { name: "Lost your authenticator and recovery codes?" }); await lost.click();
+  await expect(p.getByRole("region", { name: "Getting back in" })).toContainText("Ask a company admin of your company");
+  await p.getByRole("button", { name: "Use a recovery code instead" }).click(); await expect(p.getByRole("region", { name: "Getting back in" })).toContainText("contact in your company's agreement with Selvara");
   await p.getByLabel("Recovery code").fill(codes[0]); await p.getByRole("button", { name: "Verify" }).click();
   await p.waitForURL(/\/ws\/work$/);
   await p.getByRole("button", { name: /^Account:/ }).click(); await p.getByRole("menuitem", { name: "Sign out" }).click(); await p.waitForURL(/\/login$/);

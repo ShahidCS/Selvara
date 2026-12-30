@@ -30,6 +30,6 @@ export const EXAMPLES: Record<"attention" | Exclude<TourId, "controls">, { title
   vendors: { title: "Vendor assessments", rows: [["Example Cloud Hosting", "Approved"], ["Example Payroll Services", "In review"], ["Example Courier", "Expired"]] },
 };
 export const NEXT_STEPS = {
-  invite: [["Set your password", "On this page. Common passwords are refused."], ["Sign in", "With the email address the invitation was sent to."], ["Set up your authenticator", "Required at your first sign-in, then used every time."]],
+  invite: [["Enter a password", "New to Selvara: choose one. With an account: its current password."], ["Sign in", "With the email address the invitation was sent to."], ["Confirm with your authenticator", "You set one up at your first sign-in, then use it every time."]],
   join: [["You send a request", "With your company code, name and work email."], ["A company admin reviews it", "Nobody joins a workspace without an approval."], ["You sign in and set up your authenticator", "Once approved. You start as a Member."]],
 } as const;

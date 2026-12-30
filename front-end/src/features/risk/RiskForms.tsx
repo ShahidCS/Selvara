@@ -30,10 +30,11 @@ export function AddRiskForm({ close }: { close: () => void }) {
   const [l, setL] = useState(3), [i, setI] = useState(3), [rl, setRl] = useState(2), [ri, setRi] = useState(2); const [treat, setTreat] = useState(RISK_NEW_TREATS[0]);
   const [err, setErr] = useState(false);
   const pf = usePrefilled();
-  const fill = (v: Record<string, string>) => {
+  const fill = (all: Record<string, string>, rest?: boolean) => {
+    const v = pf.take(all, rest);
     if (v.title !== undefined) setTitle(v.title); if (v.desc !== undefined) setDesc(v.desc); if (v.cat !== undefined) setCat(v.cat); if (v.treat !== undefined) setTreat(v.treat);
     if (v.l !== undefined) setL(Number(v.l)); if (v.i !== undefined) setI(Number(v.i)); if (v.rl !== undefined) setRl(Number(v.rl)); if (v.ri !== undefined) setRi(Number(v.ri));
-    pf.mark(Object.keys(v));
+    return Object.keys(v).length;
   };
   const save = () => attempt(L, async () => {
     if (!title.trim()) { setErr(true); document.getElementById("rk-title")?.focus(); return; }

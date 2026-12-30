@@ -1,4 +1,6 @@
 import { Children, Fragment, useEffect, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { CHOICE_EVENT, RESTORE_EVENT } from "@/lib/restoreEvent";
 
 /** Toggle switch (`role="switch"`). The label is always visible text; the state is also written (On or Off) so it never rests on position or colour alone. */
 export function Switch({ checked, onChange, label, id, disabled, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; id?: string; disabled?: boolean; hint?: string }) {
@@ -55,9 +57,15 @@ export function Listbox({ id, label, value, options, onChange, describedBy, inva
   const [act, setAct] = useState(cur);
   const btn = useRef<HTMLButtonElement>(null); const list = useRef<HTMLUListElement>(null);
   useEffect(() => { if (open) list.current?.focus(); }, [open]);
+  // the choice kept when a session ended comes back like a typed text does (lib/sessionEnd.ts), if the list still offers it
+  useEffect(() => {
+    const el = btn.current; if (!el) return;
+    const back = (e: Event) => { const o = options.find((x) => x.value === (e as CustomEvent<unknown>).detail); if (o && !o.disabled && !disabled && o.value !== value) flushSync(() => onChange(o.value)); };
+    el.addEventListener(RESTORE_EVENT, back); return () => el.removeEventListener(RESTORE_EVENT, back);
+  });
   const show = () => { setAct(cur); setOpen(true); };
   const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus(); };
-  const pick = (i: number) => { const o = options[i]; if (!o || o.disabled) return; onChange(o.value); close(); };
+  const pick = (i: number) => { const o = options[i]; if (!o || o.disabled) return; btn.current?.dispatchEvent(new CustomEvent(CHOICE_EVENT, { bubbles: true })); onChange(o.value); close(); };
   const step = (from: number, d: 1 | -1) => { let i = from; for (let n = 0; n < options.length; n++) { i = (i + d + options.length) % options.length; if (!options[i].disabled) return i; } return from; };
   const onBtnKey = (e: KeyboardEvent) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); show(); } };
   const onListKey = (e: KeyboardEvent) => {
@@ -73,7 +81,7 @@ export function Listbox({ id, label, value, options, onChange, describedBy, inva
   const shown = chosen?.label || placeholder || "";
   return (
     <div className="lb" data-lb-open={open ? "" : undefined}>
-      <button ref={btn} type="button" id={id} className={`input lb-btn${invalid ? " bad" : ""}${className ? " " + className : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-label={label ? `${label}: ${shown}` : undefined}
+      <button ref={btn} type="button" id={id} data-lb-value={value} className={`input lb-btn${invalid ? " bad" : ""}${className ? " " + className : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-controls={`${id}-list`} aria-label={label ? `${label}: ${shown}` : undefined}
         aria-describedby={describedBy} disabled={disabled} title={title} data-focus={focusFirst ? "" : undefined} onClick={() => (open ? close() : show())} onKeyDown={onBtnKey}>
         <span className="lb-v">{shown}</span><svg className="lb-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
       </button>

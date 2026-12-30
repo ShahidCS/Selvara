@@ -50,6 +50,8 @@ for (const [role, email, name] of [["employee", "priya@northwind.example", "Priy
       const want = expected[p.split("/")[2]]; if (want) await expect(page.locator("main#content").getByText(want).first(), p).toBeVisible();
     }
     expect(problems).toEqual([]);
+    // the last of them, an engagement: its Activity too, read only
+    await page.getByRole("tab", { name: "Activity" }).click(); await expect(page.locator("#audDtBody").getByText("Jordan Avery").first()).toBeVisible({ timeout: 30_000 }); expect(api.failures).toEqual([]);
   });
 }
 

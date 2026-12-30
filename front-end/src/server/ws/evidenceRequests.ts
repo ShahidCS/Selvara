@@ -52,6 +52,7 @@
      auditor an admin added, with a reason (POST .../co-requesters/<member id>/remove): they lose sight of the request at once and are told;
      the due date stays. One who joined by themselves withdraws. Audited evidence.request.coRequester.added / .removed (co-requesters by user
      id before and after). The list sends a company admin the eligible auditors (active, with a live engagement).
+   - An external auditor is told about a request, and is sent the people to ask, only while an engagement of theirs is live for it.
    - BP-013: until a submission is accepted, an external auditor sees that the request was answered and waits for the company's review: no
      file, file name, note or evidence id, and not why a reviewer returned it. The same for requests about a control or requirement.
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */
@@ -132,9 +133,16 @@ const viewRole = (role: string) => (ER_VIEW_ROLES as readonly string[]).includes
 /** The page a notice to this person links to, or none when they cannot open the request (an auditor's scope is checked when they open it). */
 const linkFor = (p: { id: string; role: string }, x: EvidenceRequest): string | undefined =>
   erAuditor(p.role) ? (x.requesterId === p.id || coOf(x, p.id) ? erPathFor(x.id, p.role) : undefined) : erLibrary(p.role) || x.assigneeId === p.id || x.requesterId === p.id || coOf(x, p.id) ? erPath(x.id) : undefined;
-/** Tells every co-requester still on the request (external auditors: their page is under Evidence; their scope is checked when they open it). */
+/** Whether an external auditor hears about the request now: only while they may open it, as `sees` decides (a live engagement whose scope
+ *  holds it). */
+const auditorHears = async (t: WsTx, x: EvidenceRequest, userId: string) => erInScopeOf(await auditorScopeOf(t, userId), x);
+/** Tells the person who asked: a member of the company always, an external auditor while they may open the request. */
+export async function tellRequester(t: WsTx, x: EvidenceRequest, text: string, link?: string) {
+  if (!x.byAuditor || await auditorHears(t, x, x.requesterId)) await t.notify(x.requesterId, text, link);
+}
+/** Tells every co-requester still on the request who may open it now (external auditors: their page is under Evidence). */
 async function tellCo(t: WsTx, x: EvidenceRequest, text: string) {
-  for (const c of erCoRequesters(x)) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
+  for (const c of erCoRequesters(x)) if (await auditorHears(t, x, c.userId)) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
 }
 /** The engagements whose auditor access is live now (an engagement-level request outside them is left to the company admins). */
 async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
@@ -212,12 +220,12 @@ async function sweepIn(t: WsTx, people: Map<string, Person>, lim: SweepLimits = 
     if (!first) return true;
     const ownerId = x.controlId ? (await t.get<Control>("control", x.controlId))?.data.ownerId ?? null : null;
     for (const uid of new Set([x.requesterId, ownerId, x.assigneeId].filter((v): v is string => !!v))) {
-      const p = people.get(uid); if (!p) continue; // only active members
+      const p = people.get(uid); if (!p || (erAuditor(p.role) && !(await auditorHears(t, x, uid)))) continue; // only active members; an auditor while they may open it
       const link = linkFor(p, x);
       await t.notify(uid, uid === x.assigneeId ? `Overdue: ${x.title}, due ${x.due}. Upload and submit the evidence.` : `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, link);
       if (uid !== x.assigneeId && p.email) mails.push({ to: p.email, stage: "overdue", title: x.title, due: x.due, path: link ?? erPath(x.id) });
     }
-    for (const c of erCoRequesters(x)) if (people.has(c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
+    for (const c of erCoRequesters(x)) if (people.has(c.userId) && await auditorHears(t, x, c.userId)) await t.notify(c.userId, `Overdue: ${x.assignee} has not submitted ${x.title} (due ${x.due}).`, erPathFor(x.id, "auditor")); // in the app only
     return true;
   }, lim);
   const soon = days > 0 ? await sweepDue<EvidenceRequest>(t, ER_KIND, { status: WAITING, reminderSent: false, dueAt: { gt: t.now, lte: t.now + days * 86_400_000 } }, async (rec) => {
@@ -405,7 +413,7 @@ async function joinIn(t: WsTx, rec: { data: EvidenceRequest; version: number }, 
   await t.audit("evidence.request.joined", `${x.id}: ${me.name} (external auditor) joined as a co-requester; ${kept}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
   const when = moved ? ` The due date is now ${x.due}.` : "";
   await t.notify(x.assigneeId, `${me.name} also asked you for ${x.title}. Read their note on the request.${when}`, erPath(x.id));
-  await t.notify(x.requesterId, `${me.name} (external auditor) joined your request ${x.id} for ${x.title}.${when}`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+  await tellRequester(t, x, `${me.name} (external auditor) joined your request ${x.id} for ${x.title}.${when}`, x.byAuditor ? requesterPath(x) : erPath(x.id));
   const p = people.get(x.assigneeId);
   return { title: x.title, due: x.due, mails: moved && p?.email ? [{ to: p.email, stage: "due-changed" as const, title: x.title, due: x.due, path: erPath(x.id) }] : [] };
 }
@@ -443,14 +451,14 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
       }
       await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}`, requesterPath(x));
+      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}`, requesterPath(x));
       await tellCo(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.`);
     } else {
       x.status = "Rejected"; x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.returned", `${id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${me.name}: ${note}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`, requesterPath(x));
+      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`, requesterPath(x));
       await tellCo(t, x, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
@@ -483,8 +491,9 @@ export function evidenceRequestRoutes(h: WsHelpers) {
       return {
         requests: mine.map((x) => view(x, c.actor, files, liveIds)).reverse(),
         ...(await settingsIn(t)), filesConfigured: d.files.configured, uploadMax: uploadLimitBytes(await uploadLimitMb(t)),
-        // phase 4c: an external auditor gets no member list (GET ws/members): the people they may ask, by name and reference only
-        ...(people && erAuditor(c.actor.role) ? { assignees: assigneesFor(d, c.actor, people) } : {}),
+        // phase 4c: an external auditor gets no member list (GET ws/members): the people they may ask, by name and reference only, while they
+        // have a live engagement to ask for (nobody otherwise)
+        ...(people && erAuditor(c.actor.role) ? { assignees: scope?.engagements.size ? assigneesFor(d, c.actor, people) : [] } : {}),
         // follow-up 3: for a company admin, the External Auditors who may be added to a request (member ids, as admins receive them)
         ...(people && admin ? { auditors: await eligibleAuditorsIn(t, people) } : {}),
       };
@@ -611,7 +620,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         await t.update(ER_KIND, id, x, rec.version);
         await t.audit("evidence.request.submitted", `${id}: ${from} → Submitted by ${me.name}; ${files.length} file${files.length === 1 ? "" : "s"} as ${ev.id} v${ev.ver}, waiting for review`, CAT, false, { record: { kind: ER_KIND, id } });
         // BP-013: an external auditor is told that it was answered, never the evidence's id; it is shared when a reviewer accepts it
-        await t.notify(x.requesterId, x.byAuditor ? ER_ANSWERED_TEXT(me.name, x.title) : `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
+        await tellRequester(t, x, x.byAuditor ? ER_ANSWERED_TEXT(me.name, x.title) : `${me.name} submitted evidence for ${x.title} (${ev.id}). It is waiting for review.`, x.byAuditor ? requesterPath(x) : `/ws/evidence/${ev.id}`);
         await tellCo(t, x, ER_ANSWERED_TEXT(me.name, x.title));
         if (ev.reviewer?.userId && ev.reviewer.userId !== x.requesterId) await t.notify(ev.reviewer.userId, `${me.name} submitted evidence ${ev.id} for ${x.title}. Review it.`, `/ws/evidence/${ev.id}`);
         else if (!ev.reviewer && (x.byAuditor || reviewerCleared || !people!.has(x.requesterId))) { // nobody may review it yet: every company admin is told to assign a reviewer (My Work lists it too when an auditor asked)
@@ -628,7 +637,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
         x.events.push({ status: "Withdrawn", at, by: me.name, note: reason });
         await t.update(ER_KIND, id, x, rec.version);
         await t.audit("evidence.request.withdrawn", `${id}: ${me.name} withdrew as a co-requester; due ${x.due} kept; reason: ${reason}`, CAT, false, { record: { kind: ER_KIND, id } });
-        await t.notify(x.requesterId, `${me.name} is no longer a co-requester of ${x.title} (${id}).`, x.byAuditor ? requesterPath(x) : erPath(id));
+        await tellRequester(t, x, `${me.name} is no longer a co-requester of ${x.title} (${id}).`, x.byAuditor ? requesterPath(x) : erPath(id));
         await t.notify(x.assigneeId, `${me.name} no longer needs ${x.title}. The request stays open for ${x.requester}.`, erPath(id));
         return ok({ withdrawn: true });
       }
@@ -668,7 +677,6 @@ export function evidenceRequestRoutes(h: WsHelpers) {
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.cancelled", `${id}: ${from} → Cancelled by ${me.name}${orphan ? ` (company admin; engagement ${x.engagementId} no longer live)` : ""}; reason: ${reason}${drop.length ? `; ${drop.length} unsubmitted file(s) discarded` : ""}`, CAT);
       await t.notify(x.assigneeId, `${me.name} cancelled the request for ${x.title}. You no longer need to provide it.`, erPath(id));
-      if (orphan) await t.notify(x.requesterId, `${me.name} cancelled the request for ${x.title} (${id}).`); // they may no longer see it: no link
       await tellCo(t, x, `${me.name} cancelled the request for ${x.title}.`);
       return ok({ status: "Cancelled" });
     });
@@ -702,7 +710,7 @@ export function evidenceRequestRoutes(h: WsHelpers) {
       await t.audit("evidence.request.coRequester.added", `${x.id}: ${who.name} (external auditor) added as a co-requester by ${me.name} (company admin)${again}; due ${x.due} unchanged${note ? "; with a note" : ""}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
       await t.notify(who.id, `${me.name} added you to the evidence request ${x.id} for ${x.title}, due ${x.due}.`, erPathFor(x.id, "auditor"));
       if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} added ${who.name} (external auditor) as a co-requester of ${x.title}.`, erPath(x.id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} added ${who.name} (external auditor) as a co-requester of your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
       if (who.email) mails = [{ to: who.email, stage: "co-requester-added", title: x.title, due: x.due, path: erPathFor(x.id, "auditor") }];
       return ok({ added: who.name, due: x.due });
     });
@@ -723,9 +731,9 @@ export function evidenceRequestRoutes(h: WsHelpers) {
       x.events.push({ status: "Removed", at, by: me.name, note: `${co.name} removed as a co-requester; due ${x.due} kept: ${reason}` });
       await t.update(ER_KIND, x.id, x, rec.version);
       await t.audit("evidence.request.coRequester.removed", `${x.id}: ${co.name} (external auditor) removed as a co-requester by ${me.name} (company admin); due ${x.due} kept; reason: ${reason}`, CAT, false, { record: { kind: ER_KIND, id: x.id } });
-      await t.notify(co.userId, `${me.name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`); // no link: they cannot open it now
+      if (await auditorHears(t, x, co.userId)) await t.notify(co.userId, `${me.name} removed you from the evidence request ${x.id} for ${x.title}. You no longer see it.`); // no link: they cannot open it now
       if (x.assigneeId !== me.id) await t.notify(x.assigneeId, `${me.name} removed ${co.name} (external auditor) from ${x.title}.`, erPath(x.id));
-      if (x.requesterId !== me.id) await t.notify(x.requesterId, `${me.name} removed ${co.name} (external auditor) from your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
+      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} removed ${co.name} (external auditor) from your request ${x.id} for ${x.title}.`, x.byAuditor ? requesterPath(x) : erPath(x.id));
       return ok({ removed: co.name });
     });
   });

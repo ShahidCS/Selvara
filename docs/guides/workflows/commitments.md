@@ -104,7 +104,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Run contract analysis * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Advisory comparison with the standard terms; audited. · Control, Policy & Risk Owner: Advisory comparison with the standard terms; audited. |
 | Start incident clock * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when no incident is active. · Control, Policy & Risk Owner: Only when no incident is active. |
 | Close incident * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An active incident; outcome of 10+ characters; the starter may close it. · Control, Policy & Risk Owner: An active incident; outcome of 10+ characters; the starter may close it. |
-| View activity * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). |
+| View activity * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Risk Analyst: Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only. · Member: Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only. |
 
 ## 6. Approval and segregation of duties
 

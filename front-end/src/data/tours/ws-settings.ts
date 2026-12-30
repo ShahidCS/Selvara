@@ -72,7 +72,7 @@ export const TOURS: Tours = {
     title: "Audit Logs",
     steps: [
       { target: "main#content h1", title: "Your company's audit log", body: "Every change in your workspace is recorded here, with who did it and when. Entries cannot be edited or deleted." },
-      { target: "[data-tour=\"auditlog-status\"]", title: "Chain status", body: "Each entry is sealed in a hash chain with the one before it. This says whether the chain is intact, or still needs verifying, and how many entries it holds." },
+      { target: "[data-tour=\"auditlog-status\"]", title: "Chain status", body: "Each entry is sealed in a hash chain with the one before it. This says how many entries the last check read, how many were added since, or that the chain is not verified yet." },
       { target: "[data-tour=\"auditlog-views\"]", title: "Views", body: "Audit log lists the entries, and Chain integrity shows how they are sealed. A Company Admin also has the RoPA register, which holds your processing activities, and Evidence export, which builds a package for auditors." },
       { target: "[data-tour=\"auditlog-body\"]", title: "Search the log", body: "Use the category tabs and search to find an entry by actor, action or target. For a Company Admin, a RoPA tag points to the processing activity an entry likely belongs to; click it to open the register." },
       { target: "[data-tour=\"auditlog-ropa\"]", title: "RoPA register", body: "Your Record of Processing Activities (GDPR Article 30). Where your company keeps its own, each version is a draft until a different Company Admin approves it (a Compliance Lead on the Regulated plan), and every approved version is kept.", roles: ["admin"] },

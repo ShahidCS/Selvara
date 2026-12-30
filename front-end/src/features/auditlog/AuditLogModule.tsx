@@ -1,5 +1,5 @@
 import { Chip, DataTable, Icon, Page, When, activate, type DTColumn, ExportMenu } from "@/components/ui";
-import { WS_AUDIT, entryInstant, onBehalfOfEntry, verifyWsChain } from "@/lib/audit";
+import { WS_AUDIT, entryInstant, onBehalfOfEntry } from "@/lib/audit";
 import { ropaById, ropaFor } from "@/lib/ropa";
 import { useApp, useData, useModState } from "@/lib/store";
 import { subNavFor } from "@/lib/subnav";
@@ -30,7 +30,7 @@ export default function AuditLogModule() {
   const nav = subNavFor("auditlog", role)!; const VIEWS = nav.items; // the sidebar sub-nav shares this state key
   const [v, setV] = useModState<string>(nav.stateKey, nav.initial);
   const view = VIEWS.some((x) => x[0] === v) ? v : "log";
-  const chainOk = API_ON ? svc.serverFirstBad() == null : verifyWsChain();
+  const chain = svc.chainStatus(); const checked = svc.checkedText(chain);
   const run = async (fn: () => Promise<unknown>, done: (r: unknown) => void) => {
     try { done(await fn()); } catch (e) { L.toast(API_ON ? uiMessage(e) : RISKY, false); }
   };
@@ -80,12 +80,12 @@ export default function AuditLogModule() {
         <div className="c-head" style={{ flexWrap: "wrap", gap: 8 }}>
           <div className="tabs" role="tablist" aria-label="Audit log views" data-tour="auditlog-views">{VIEWS.map((x) => <button key={x[0]} className="tab" role="tab" data-tour={x[0] === "ropa" ? "auditlog-ropa" : undefined} aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div>
           <span className="r" style={{ marginLeft: "auto", fontSize: "var(--type-body-sm-size)" }} role="status" data-tour="auditlog-status">
-            {API_ON && !svc.lastVerified() ? <span style={{ color: "var(--muted)" }}><Icon name="clock" /> Not verified yet{can ? ": use Chain integrity" : ""}</span>
-              : chainOk ? <span style={{ color: "var(--ok-ink)" }}><Icon name="check" /> {API_ON ? `Verified ${svc.lastVerified()}, ` : ""}Chain intact, {WS_AUDIT.length}{API_ON && WS_AUDIT.length >= 500 ? `+ (newest 500 shown${can ? "; export for all" : ""})` : ""} entries</span> : <span style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> Chain broken</span>}
+            {chain.state === "unchecked" ? <span style={{ color: "var(--muted)" }}><Icon name="clock" /> Not verified yet{can ? ": use Chain integrity" : ""}</span>
+              : chain.state === "intact" ? <span style={{ color: "var(--ok-ink)" }}><Icon name="check" /> {API_ON ? `Verified ${svc.lastVerified()}: Chain intact${checked ? `, ${checked}` : ""}${WS_AUDIT.length >= 500 ? ` (newest 500 shown${can ? "; export for all" : ""})` : ""}` : `Chain intact, ${WS_AUDIT.length} entries`}</span> : <span style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> Chain broken</span>}
           </span>
         </div>
         <div className={`c-body ${view === "log" ? "flush" : ""} scroll`} style={view === "log" ? { padding: 0 } : undefined} id="audBodyL" data-tour="auditlog-body" tabIndex={0} role="region" aria-label="Audit log entries">
-          {view === "chain" ? <ChainView ok={chainOk} onVerify={doVerify} can={can} />
+          {view === "chain" ? <ChainView chain={chain} onVerify={doVerify} can={can} />
             : view === "ropa" ? (API_ON ? <ApiRopaRegister /> : <RopaRegister entries={WS_AUDIT} intro="Record of Processing Activities under GDPR Article 30: the product's reference template, a synthetic sample. In production each company keeps its own register here, and a second company admin approves every version. Each event is tagged to one of these activities; confirm with the DPO before relying on it." />)
             : view === "exp" ? <EvidenceView onGenerate={doPackage} can={can} />
             : (

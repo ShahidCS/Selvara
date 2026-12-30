@@ -48,7 +48,7 @@ export function PlanPage() {
               return (
                 <label key={pn} style={{ display: "block", border: `1px solid ${pick === pn ? "var(--accent)" : "var(--line)"}`, borderRadius: 10, padding: 12, marginBottom: 8, cursor: "pointer" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <input type="radio" name="planpick" value={pn} checked={pick === pn} onChange={() => setPick(pn)} style={{ accentColor: "var(--accent)" }} />
+                    <input type="radio" id={`plan-${pn}`} name="planpick" value={pn} checked={pick === pn} onChange={() => setPick(pn)} style={{ accentColor: "var(--accent)" }} />
                     <span style={{ fontWeight: 600 }}>{pn}</span>{cur ? <Chip cls="ok" icon="check">Current</Chip> : null}
                     <span style={{ marginLeft: "auto" }} className="num">{money(p.price)}/mo</span>
                   </div>

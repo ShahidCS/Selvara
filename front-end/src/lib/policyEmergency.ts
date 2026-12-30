@@ -9,6 +9,12 @@
    A normal approval that was started settles the matter only while it is under way: sent back to draft after its review, or with another text
    than the one in force, it leaves the decision with the admins again. A change that returns to draft takes a new number: a number
    stands for one text.
+   Owner decision 2026-12-29: once an emergency change was rejected or ran out, another emergency publication of that policy is refused until a
+   version published after that change went through the normal approval (approved by its named approver, then published). Putting the last
+   approved version back, the retrospective approval of another emergency change, and a normal approval that is only started or given but not
+   published do not count.
+   Owner decision 2026-12-29: one emergency change of a policy waits for its retrospective approval at a time. While one waits, in force or
+   already replaced, another emergency publication of that policy is refused.
    Shared by the server (server/ws/policies.ts) and the demonstration build. Pure: it changes the versions it is given and says what it did;
    the caller saves, logs and tells the owner. */
 
@@ -26,7 +32,11 @@ export interface EmergencyVersion {
 }
 /** On the draft of such a normal approval: who published its text as an emergency change (never its approver). */
 export interface EmergencyPublisher { by: string; byId?: string }
-export interface EmergencyException { id?: string; ver: string; status: string }
+export interface EmergencyException {
+  id?: string; ver: string; status: string; /** when it was published */ at?: string;
+  /** The end of this day is the deadline for its retrospective approval. */ dueBy?: string;
+  /** The first version published through the normal approval after this emergency change (none on older records: read by their dates). */ normallyApproved?: string;
+}
 type Outcome = "rejected" | "lapsed";
 /** `unmatched`: the version the exception published could not be told apart, so nothing was changed. */
 export type Unwound<V> = { changed: false; unmatched?: true } | { changed: true; restored: V | null; /** the number of the draft it returned to */ toDraft: string | null };
@@ -95,6 +105,28 @@ export function previousVersion<V extends EmergencyVersion>(versions: V[], w: V,
   const i = versions.indexOf(w);
   return versions.slice(0, i < 0 ? versions.length : i).reverse().find((v) => (v.status === "Published" || v.status === "Superseded") && !v.withdrawn
     && (!v.emergency || !["Rejected", "Expired"].includes(standing(v, versions, exceptions)))) ?? null;
+}
+
+/* ---------- another emergency publication while one waits, or after a rejected or lapsed one ---------- */
+/** Why the policy cannot have another emergency publication while one waits for its retrospective approval (null: none waits). The callers
+ *  lapse what ran out first. An older record can have several waiting: the latest is named, and each is decided on its own text. */
+export function emergencyWaitingBlock(exceptions: EmergencyException[] | undefined): string | null {
+  const x = [...(exceptions ?? [])].reverse().find((e) => e.status === "Pending");
+  return x ? `Emergency change ${nameOf(x)} of this policy still waits for its retrospective approval${x.dueBy ? `, due by ${x.dueBy}` : ""}. Only one waits at a time. An admin or owner who did not write, edit or publish it decides (on the Regulated plan, an owner or a Compliance Lead). If its text is wrong, ask them to reject it, or have a corrected version approved and published the normal way.` : null;
+}
+const nameOf = (x: EmergencyException) => (x.id ? `${x.id} (v${x.ver})` : `v${x.ver}`);
+/** Notes on the policy's emergency changes that version `ver` was published through the normal approval after them. */
+export function noteNormalApproval(exceptions: EmergencyException[], ver: string): void {
+  for (const x of exceptions) if (!x.normallyApproved) x.normallyApproved = ver;
+}
+/** A record without that note: a version in force now or before was approved the normal way after the emergency change was published. Two
+ *  dates of the same day do not say which came first, so they do not count (deny by default). */
+const approvedAfter = (versions: (EmergencyVersion & { approvedAt?: string })[], x: EmergencyException) =>
+  versions.some((v) => !v.emergency && ["Published", "Superseded"].includes(v.status) && !!v.approvedAt && !!x.at && Date.parse(v.approvedAt) > Date.parse(x.at));
+/** Why the policy cannot have another emergency publication after a rejected or lapsed one (null: it can). */
+export function emergencyRepeatBlock(versions: EmergencyVersion[] | undefined, exceptions: EmergencyException[] | undefined): string | null {
+  const x = [...(exceptions ?? [])].reverse().find((e) => (e.status === "Rejected" || e.status === "Expired") && !e.normallyApproved && !approvedAfter(versions ?? [], e));
+  return x ? `Emergency change ${nameOf(x)} of this policy was ${x.status === "Rejected" ? "rejected" : "not approved in time"}. This version needs the normal approval. Another emergency change is possible once a version has been approved and published that way.` : null;
 }
 
 /* ---------- an emergency version in force without an approval: a Company Admin decides ---------- */

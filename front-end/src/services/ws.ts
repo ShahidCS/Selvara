@@ -49,7 +49,7 @@ export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: s
   controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean }[]; ndaCount?: number;
   account: { company: string; nda: string; access: string[] } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; /** BP-022: the company's own privacy notice ("" for none) */ privacyUrl?: string; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
-export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; packages: { id: string; at: string; by: string; entries: number; sha: string }[];
+export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; /** the entries the last verification read (missing: not known) */ checked?: number; packages: { id: string; at: string; by: string; entries: number; sha: string }[];
   /** GAP-072: the company's RoPA activities by the reference activity each was adopted from (the log's suggested "RoPA activity" column) */ ropa?: { id: string; template: string | null; status: string }[] }
 /** A vendor portal contact as admins and owners see them: the vendors they answer for, whether an authenticator app is set up, a pending reset. */
 export interface WsPortalContact { email: string; vendors: string[]; mfa: boolean; resetPending: string | null }
@@ -138,7 +138,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   auditlog(b) {
     fill(WS_AUDIT, (b.entries as any[]).slice().reverse());
     const v = b.verification; // the last verification (verifying recomputes the whole chain, so it runs only when asked)
-    g4Meta.set({ auditlog: { firstBad: v?.firstBad ?? null, verifiedAt: v?.at ?? null, verifiedBy: v?.by, packages: b.packages ?? [], ropa: b.ropa ?? [] } });
+    g4Meta.set({ auditlog: { firstBad: v?.firstBad ?? null, verifiedAt: v?.at ?? null, verifiedBy: v?.by, checked: v?.entries, packages: b.packages ?? [], ropa: b.ropa ?? [] } });
     setApprovals("auditlog", b.ropaApprovals ?? []); // GAP-072: the RoPA register's requests (Audit Logs › RoPA approvals)
   },
   /** AI governance: the register (systems carry their derived lifecycle, obligations and pending markers) and discovered AI. */
@@ -171,7 +171,7 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
 const PATHS: Record<string, string> = { work: "actionable" };
 /** The requests each module's answer lists, by their kind. */
 const APPROVAL_KINDS: Record<string, readonly string[]> = {
-  controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
+  controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "password-recovery-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
   risk: ["risk.board-evidence", "risk.import"], issues: ["issue.close"], reports: ["report.distribution", "report.domain"],
   vendors: ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], questionnaires: ["q.send", "q.publish"],
   trust: ["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], auditlog: ROPA_KINDS, ai: ["ai.guardrail", "ai.archive"],

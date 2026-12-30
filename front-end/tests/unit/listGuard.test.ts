@@ -68,7 +68,7 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 /** Lists of other stores, never the workspace store: the platform's own records (PTx, server/platstore.ts, read by platform staff and jobs),
  *  a company's view of them (CompanyView), stored files and CSP reports. Listed so that a workspace list never hides among them. */
 const OTHER_STORES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
-  "src/server/admin8.ts": { t: { "billing-entry": 3, "billing-account": 2, "billing-invoice": 1, "billing-plan-answer": 1, "billing-plan-request": 1, "billing-checkout": 2 } },
+  "src/server/admin8.ts": { t: { "billing-entry": 3, "billing-account": 3, "billing-invoice": 1, "billing-plan-answer": 1, "billing-plan-request": 1, "billing-checkout": 2 } },
   "src/server/billing.ts": { t: { "billing-rate": 1 } },
   "src/server/closure.ts": { t: { "company-closure": 2 } },
   "src/server/erasure.ts": { t: { "account-erasure": 1 } },

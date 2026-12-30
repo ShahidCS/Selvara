@@ -13,10 +13,11 @@ import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
 import { actsAs, onBehalfOf } from "@/lib/delegation";
-import { approvals, approve as engineApprove, reject as engineReject, requestApproval, getApproval, sweepExpired } from "@/lib/approvals";
+import { approvals, requestApproval, getApproval, sweepExpired } from "@/lib/approvals";
+import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
 import { approveReason, ownerReason, editorsOf, excludedFrom, isPublisher, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
-import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
+import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyEmergencyBlock, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
@@ -30,8 +31,9 @@ import { reasonBlock } from "@/lib/rules";
 import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import {
-  emergencyVersionOf, normalApprovalBlock, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
+  emergencyRepeatBlock, emergencyVersionOf, emergencyWaitingBlock, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
 } from "@/lib/policyEmergency";
+import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Production: the same change on the server (under /api/ws), then the workspace reloads. */
@@ -59,6 +61,7 @@ export interface PolicyVersion {
 }
 export interface PolicyException {
   id: string; ver: string; by: string; at: string; reason: string; dueBy: string; approvalId: string; status: "Pending" | "Approved" | "Rejected" | "Expired"; decidedBy?: string; decidedAt?: string;
+  /** The first version published through the normal approval after this emergency change. */ normallyApproved?: string;
 }
 export const REVIEW_CYCLES = [6, 12, 24];
 export const EMERGENCY_DAYS = 5;
@@ -126,7 +129,7 @@ export function lapseEmergencies(): void {
     x.status = "Expired"; x.decidedAt = today();
     const what = unwind(p, x, "lapsed");
     p.changeLog.push({ at: today(), ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
-    wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy");
+    wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy", "System");
   }
 }
 
@@ -159,7 +162,7 @@ export function lapseReviews(): Map<string, number> {
     const hours = requestWindowH(a); const what = policyReviewExpiredText(w.approver ?? "", hours);
     w.status = "Draft"; w.approver = undefined; w.approverRole = undefined; delete w.requestId; syncTop(p);
     p.changeLog.push({ at: today(), ver: w.ver, by: "Deadline passed", action: "Review request expired", reason: what });
-    wsLog("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy");
+    wsLog("policy.review.expired", `${p.id} v${w.ver} (${a.id}): ${what}`, "Policy", "System");
     changed.set(p.id, hours);
   }
   return changed;
@@ -179,8 +182,10 @@ export function whyCannotSubmit(p: any): string | null {
   const w = workVersion(p);
   if (!w) return "There is no draft to submit.";
   if (w.status !== "Draft") return `The version is already ${w.status.toLowerCase()}.`;
-  return roleReason("submitting a policy", "admin", "owner") || (isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can submit it.`);
+  return roleReason("submitting a policy", "admin", "owner") || (isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can submit it.`) || policyTextBlock(w, NO_TEXT_SUBMIT);
 }
+/** Why the working version cannot be approved as it is, for the person who may decide it (they can still send it back). */
+export const whyNoApproval = (p: any): string | null => policyTextBlock(workVersion(p), NO_TEXT_APPROVE);
 /** The policy rules, then the queue's checks on the version's request (lib/policyApprovals.ts, shared with the one inbox). */
 export const whyCannotApprove = (p: any): string | null => approveReason(p);
 export function whyCannotPublish(p: any): string | null {
@@ -194,9 +199,12 @@ export function whyCannotPublish(p: any): string | null {
 }
 export function whyCannotEmergency(p: any): string | null {
   const w = workVersion(p);
-  if (!w || (w.status !== "Draft" && w.status !== "In review")) return "An emergency change needs a draft or in-review version.";
-  return roleReason("an emergency change", "admin");
+  return policyEmergencyBlock(getActor().base, w?.status ?? null, emergencyWaitingBlock(p?.exceptions as PolicyException[] | undefined)) || whyNoRepeat(p) || policyTextBlock(w, NO_TEXT_EMERGENCY);
 }
+/** Why another emergency publication of this policy is refused: one still waits for its decision, or a rejected or lapsed one waits for a normal
+ *  approval (null: neither). */
+export const whyNoRepeat = (p: any): string | null => emergencyWaitingBlock(p?.exceptions as PolicyException[] | undefined)
+  || emergencyRepeatBlock(p?.versions as PolicyVersion[] | undefined, p?.exceptions as PolicyException[] | undefined);
 export const whyCannotReassign = (p: any): string | null => roleReason("reassigning ownership", "admin") || (p ? null : "Policy not found.");
 /** The version an emergency change published (the one that names the exception); none once a rejection or lapse returned it to draft. */
 const emergencyOf = (p: any, x: PolicyException): PolicyVersion | undefined => emergencyVersionOf((p?.versions || []) as PolicyVersion[], x, (p?.exceptions || []) as PolicyException[]);
@@ -270,7 +278,7 @@ export function setApprover(id: string, approverName: string) {
   return viaApi(() => {
     const p = need(id); assertNotFrozen("policy", id, "policy change"); lapsedNow(id); const w = workVersion(p);
     if (!w || w.status !== "In review") throw new SodError("Only a version in review has an approver.");
-    guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`);
+    guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`, policyTextBlock(w, NO_TEXT_APPROVER));
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
     guard(policyPublisherBlock(isPublisher(w, person.name)));
@@ -402,7 +410,7 @@ export async function deferDecision(id: string, input: { remarks: string; hash: 
 export async function approveVersion(id: string, input: { reason: string; effective?: string; hash?: string }) {
   const now = await demoHash(id);
   return viaApi(() => {
-    lapsedNow(id); const p = need(id); guard(whyCannotApprove(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
+    lapsedNow(id); const p = need(id); guard(whyCannotApprove(p), whyNoApproval(p)); assertNotFrozen("policy", id, "policy approve"); const w = workVersion(p) as PolicyVersion;
     const reason = reasonText(input.reason, 10, "An approval reason");
     const eff = input.effective || today();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(eff) || Number.isNaN(parseIso(eff).getTime())) throw new SodError("Enter a valid effective date.");
@@ -426,6 +434,12 @@ export async function publishVersion(id: string, hash?: string) {
   const now = await demoHash(id);
   return viaApi(() => {
     const p = need(id); guard(whyCannotPublish(p)); assertNotFrozen("policy", id, "policy publish"); const w = workVersion(p) as PolicyVersion;
+    if (policyTextBlock(w, NO_TEXT_PUBLISH)) { // as on the server: the approval does not count, and the owner writes the text
+      w.status = "Draft"; for (const k of APPROVAL_FIELDS) delete (w as unknown as Record<string, unknown>)[k];
+      syncTop(p); log(p, w.ver, "Approval withdrawn, returned to draft", "The version has no written text");
+      wsLog("policy.approval.invalidated", `${p.id} v${w.ver}: no written text; back in draft`, "Policy");
+      throw new SodError(NO_TEXT_PUBLISH);
+    }
     if (w.approvedHash && w.approvedHash !== now) {
       w.status = "In review"; for (const k of ["approvedBy", "approvedOnBehalfOf", "approvedAt", "approvalReason", "effective", "approvedHash", "requestId"] as const) delete w[k]; // decided on its record, as on the server
       syncTop(p); log(p, w.ver, "Approval invalidated", "The text changed after it was approved; it needs a new approval");
@@ -435,7 +449,7 @@ export async function publishVersion(id: string, hash?: string) {
     assertReadDemo(p.id, w.ver, now, hash);
     const prev = liveVersion(p); if (prev) { prev.status = "Superseded"; prev.supersededAt = today(); }
     const proxy = w.approver ? onBehalfOf(w.approver) : null;
-    w.status = "Published"; w.publishedBy = getActor().name; w.publishedAt = today(); w.publishedHash = now;
+    w.status = "Published"; w.publishedBy = getActor().name; w.publishedAt = today(); w.publishedHash = now; noteNormalApproval(p.exceptions, w.ver);
     syncTop(p); p.body = w.body; DRAFTS.delete(draftKey(p.id, w.ver));
     p.review = fmtDay(addMonths(parseIso(w.effective || today()), w.cycle));
     p.acceptance = { required: 42, done: 0 };
@@ -448,7 +462,8 @@ export async function publishVersion(id: string, hash?: string) {
 /** Emergency change: admin publishes immediately; an exception record needs retrospective approval within 5 business days by a different person. */
 export function emergencyPublish(id: string, reason: string) {
   return viaApi(() => {
-    const p = need(id); guard(whyCannotEmergency(p)); assertNotFrozen("policy", id, "policy emergency"); const w = workVersion(p) as PolicyVersion;
+    lapseEmergencies(); const p = need(id); guard(whyCannotEmergency(p)); assertNotFrozen("policy", id, "policy emergency"); // one that ran out counts, as on the server
+    const w = workVersion(p) as PolicyVersion;
     const r = reasonText(reason, 20, "An emergency justification");
     const me = getActor();
     const due = addBusinessDays(new Date(), EMERGENCY_DAYS);
@@ -501,7 +516,7 @@ export async function decideException(id: string, exId: string, decision: "appro
     const p = need(id); const x = (p.exceptions as PolicyException[]).find((e) => e.id === exId); if (!x) throw new SodError("Exception not found.");
     guard(whyCannotDecideException(p, x)); if (decision === "approve") assertNotFrozen("policy", id, "exception approval");
     const v = emergencyOf(p, x); if (!v) throw new SodError("Emergency version not found."); // deny by default: nothing to have read
-    if (decision === "reject") reasonText(reason, 10, "A reason"); else guard(reasonBlock(String(reason ?? "")));
+    if (decision === "reject") reasonText(reason, 10, "A reason"); else guard(policyTextBlock(v, NO_TEXT_EXCEPTION), reasonBlock(String(reason ?? "")));
     assertReadDemo(p.id, v.ver, now, hash);
     const me = getActor().name;
     if (decision === "approve") engineApprove(x.approvalId, reason); else engineReject(x.approvalId, reason);

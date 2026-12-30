@@ -29,7 +29,7 @@ export interface StepUpHelpers {
   entry: (d: Deps, r: Req, p: Profile, a: Ctx["a"], action: string, target: string) => AuditRow;
   randomId: (bytes?: number) => string;
   sha256Hex: (s: string) => Promise<string>;
-  /** The address is blocked (too many failures). */ blocked: (d: Deps, ip: string) => Promise<boolean>;
+  /** The address is blocked (too many failures), and not a trusted network of a company this person is in. */ blocked: (d: Deps, ip: string, userId: string) => Promise<boolean>;
   /** The account is locked after too many wrong passwords or codes. */ locked: (d: Deps, email: string) => Promise<boolean>;
   /** A wrong password or code: counted against the address and the account, logged. */ fail: (d: Deps, r: Req, p: Profile) => Promise<void>;
 }
@@ -90,7 +90,7 @@ export function stepUpRoutes(h: StepUpHelpers): Record<string, H> {
     const purpose = s(r.body.purpose, 80); if (!validPurpose(purpose)) return err(400, "Unknown action.");
     const at = await logAccess(d, c, purpose); if (!at) return err(400, "Unknown action.");
     const withPassword = purposeNeedsPassword(purpose);
-    if (await h.blocked(d, r.ip)) return err(403, "Too many failed attempts from this network. Try again later.");
+    if (await h.blocked(d, r.ip, c.p.id)) return err(403, "Too many failed attempts from this network. Try again later.");
     const method = r.body.method === "passkey" ? "passkey" : r.body.method === "totp" ? "totp" : null;
     if ((withPassword || method === "totp") && (await h.locked(d, c.p.email))) return err(423, "Too many attempts. Wait a few minutes, then try again.");
     if (!method) return err(400, "Choose your authenticator app or a passkey.");

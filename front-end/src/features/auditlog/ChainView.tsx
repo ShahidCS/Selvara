@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Chip, Icon, Table, When } from "@/components/ui";
 import { WS_AUDIT, entryInstant, wsLastHash } from "@/lib/audit";
 import { API_ON } from "@/lib/rbac";
-import { CHECKPOINT_DEMO_NOTE, DEMO_HASH_NOTE, checkExportedHead, checkSignedCheckpoint, linkOk } from "@/features/auditlog/services/auditlog";
+import { CHECKPOINT_DEMO_NOTE, DEMO_HASH_NOTE, checkExportedHead, checkSignedCheckpoint, checkedText, linkState, type chainStatus } from "@/features/auditlog/services/auditlog";
 import { uiMessage } from "@/lib/grcSod";
 import { CheckpointInput } from "@/components/kit/CheckpointInput";
 
@@ -61,18 +61,27 @@ function CheckCheckpoint({ can }: { can: boolean }) {
 /** Hashes in the links table: 8 characters (the full value is in the cell's title). */
 const short = (h: string) => (h && h.length > 8 ? h.slice(0, 8) + "…" : h);
 
+/** How each state of the chain looks: always an icon and words, never colour alone. */
+const STATE = {
+  unchecked: { bg: "var(--surface-2)", ink: "var(--ink-2)", icon: "clock", title: "Not verified yet", cls: "neutral", chip: "clock", word: "Not verified yet" },
+  intact: { bg: "var(--ok-bg)", ink: "var(--ok-ink)", icon: "check", title: "Chain intact", cls: "ok", chip: "check", word: "Intact" },
+  broken: { bg: "var(--bad-bg)", ink: "var(--bad-ink)", icon: "alert", title: "Chain broken — tampering detected", cls: "bad", chip: "x", word: "Broken" },
+} as const;
+const LINK = { sealed: <Chip cls="ok" icon="check">Sealed</Chip>, broken: <Chip cls="bad" icon="x">Broken</Chip>, unchecked: <Chip cls="neutral" icon="clock">Not checked yet</Chip> };
+
 /** Prototype: wsChainView. The algorithm row says FNV-1a (the source said "SHA-256 (demo)", which was inaccurate; see checklist). */
 /** `can`: a Company Admin. Someone who only reads the log sees the state of the chain, without the checks (each one is recorded in the log). */
-export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => void; can: boolean }) {
+export function ChainView({ chain, onVerify, can }: { chain: ReturnType<typeof chainStatus>; onVerify: () => void; can: boolean }) {
+  const look = STATE[chain.state]; const checked = API_ON && chain.state !== "unchecked" ? checkedText(chain) : "";
   const genesis = WS_AUDIT.length ? (API_ON ? WS_AUDIT[0].prev.slice(0, 16) + "…" : WS_AUDIT[0].prev) : "—";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div className="card" style={{ boxShadow: "none", background: ok ? "var(--ok-bg)" : "var(--bad-bg)", borderColor: "transparent" }}>
+      <div className="card" style={{ boxShadow: "none", background: look.bg, borderColor: "transparent" }}>
         <div className="c-body" style={{ display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-          <Icon name={ok ? "check" : "alert"} style={{ color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} />
+          <Icon name={look.icon} style={{ color: look.ink }} />
           <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-            <div style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)", color: ok ? "var(--ok-ink)" : "var(--bad-ink)" }} role="status">{ok ? "Chain intact" : "Chain broken — tampering detected"}</div>
-            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", overflowWrap: "anywhere" }}>{WS_AUDIT.length} entries sealed. Anchored head: <span className="num">{wsLastHash()}</span></div>
+            <div style={{ fontWeight: 600, fontSize: "var(--type-title-lg-size)", color: look.ink }} role="status">{look.title}</div>
+            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", overflowWrap: "anywhere" }}>{checked ? `${checked}.` : chain.state === "unchecked" ? (can ? "Verify the chain to check its entries." : "A Company Admin verifies the chain.") : `${WS_AUDIT.length} entries sealed.`} Anchored head: <span className="num">{wsLastHash()}</span></div>
           </div>
           {can ? <button className="btn btn-primary sm" onClick={onVerify}><Icon name="check" />Verify chain</button> : null}
         </div>
@@ -86,8 +95,8 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
           <li>The log is append-only. Verifying walks the chain from the genesis hash to the newest entry and checks that it is the head the log keeps, so removing the newest entries is detected too.</li>
         </ul></div></div>
         <div className="card"><div className="c-head"><h2>Chain summary</h2></div><div className="c-body"><dl className="meta-grid">
-          <dt>Status</dt><dd>{ok ? <Chip cls="ok" icon="check">Intact</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</dd>
-          <dt>Entries sealed</dt><dd className="num">{WS_AUDIT.length}</dd><dt>Genesis hash</dt><dd className="num">{genesis}</dd>
+          <dt>Status</dt><dd><Chip cls={look.cls} icon={look.chip}>{look.word}</Chip></dd>
+          {API_ON ? <><dt>Entries checked</dt><dd className="num">{chain.checked ?? "Not known"}</dd><dt>Added since</dt><dd className="num">{chain.since ?? "Not known"}</dd></> : <><dt>Entries sealed</dt><dd className="num">{WS_AUDIT.length}</dd></>}<dt>Genesis hash</dt><dd className="num">{genesis}</dd>
           <dt>Anchored head</dt><dd className="num">{API_ON ? wsLastHash().slice(0, 16) + "…" : wsLastHash()}</dd><dt>Algorithm</dt><dd>{API_ON ? "SHA-256 (server, per company)" : "FNV-1a 32-bit (demo, not cryptographic)"}</dd>
         </dl></div></div>
       </div>
@@ -97,7 +106,7 @@ export function ChainView({ ok, onVerify, can }: { ok: boolean; onVerify: () => 
             {WS_AUDIT.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => (
               <tr key={l.seq}>
                 <td className="num" style={{ color: "var(--muted)" }}>{l.seq}</td>
-                <td>{linkOk(l, i) ? <Chip cls="ok" icon="check">Sealed</Chip> : <Chip cls="bad" icon="x">Broken</Chip>}</td>
+                <td>{LINK[linkState(l, i)]}</td>
                 <td className="num" style={{ color: "var(--muted)" }}><When at={entryInstant(l)} stack /></td>
                 <td className="strong" style={{ whiteSpace: "nowrap" }}>{l.actor}</td><td className="num">{l.action}</td><td>{l.target}</td>
                 <td className="num" title={l.prev} style={{ color: "var(--muted)", fontSize: "var(--type-caption-size)" }}>{short(l.prev)}</td><td className="num" title={l.hash} style={{ fontSize: "var(--type-caption-size)" }}>{short(l.hash)}</td>

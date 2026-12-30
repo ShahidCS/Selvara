@@ -99,6 +99,7 @@ export function PolicyDetail({ id }: { id: string }) {
   const request = reviewRequestOf(work); // owner decision 2026-12-06 (item 7): the review's request in the approvals queue
   const remind = async () => { try { const out = await svc.remindOutstanding(id); L.toast("Reminder sent to " + out + " people"); } catch (e) { L.toast(uiMessage(e), false); } };
   const editWhy = svc.whyCannotEdit(p), submitWhy = svc.whyCannotSubmit(p), apprWhy = svc.whyCannotApprove(p), pubWhy = svc.whyCannotPublish(p), emWhy = svc.whyCannotEmergency(p), rejWhy = svc.whyCannotReject(p);
+  const repeatWhy = svc.whyNoRepeat(p); // one emergency change waits for its decision, or a rejected or lapsed one for a normal approval
   /* WS6: every decision is taken in the policy viewer, on the version the server served (its content hash); the service refuses it otherwise */
   const decide = async (r: PolicyReading, d: Decision): Promise<string> => {
     switch (d.kind) {
@@ -173,7 +174,7 @@ export function PolicyDetail({ id }: { id: string }) {
                     /* `ix`: a low-consequence action, shown as its icon with the label on hover and focus; a decision keeps its label */
                     const acts: { label: string; icon: string; why: string | null; run: () => void; cls?: string; ix?: boolean }[] = [
                       { label: "Submit for review", icon: "ext", why: submitWhy, run: () => L.openModal("Submit for review", <SubmitForm id={id} L={L} />), cls: "btn-primary" },
-                      { label: "Approve", icon: "check", why: apprWhy, cls: "btn-primary", run: () => review("approve") },
+                      { label: "Approve", icon: "check", why: apprWhy || svc.whyNoApproval(p), cls: "btn-primary", run: () => review("approve") },
                       { label: "Publish", icon: "ext", why: pubWhy, run: () => review(), cls: "btn-primary" },
                       { label: !work && live ? "New draft version" : "Edit", icon: "edit", why: editWhy, ix: true, run: () => go(`/ws/policies/${encodeURIComponent(id)}/edit`) },
                       { label: "Request changes", icon: "back", why: apprWhy, ix: true, run: () => review("changes") },
@@ -196,7 +197,8 @@ export function PolicyDetail({ id }: { id: string }) {
                       </>
                     );
                   })()}
-                  <Why t={editWhy || (work?.status === "In review" ? apprWhy : work?.status === "Approved" ? pubWhy : submitWhy)} />
+                  <Why t={editWhy || (work?.status === "In review" ? apprWhy || svc.whyNoApproval(p) : work?.status === "Approved" ? pubWhy : submitWhy)} />
+                  {me.base === "admin" && (work?.status === "Draft" || work?.status === "In review") ? <Why t={repeatWhy} /> : null}
                 </>
               ) : <p className="field help" role="note">Read-only for your role. Members read and acknowledge policies; auditors have read access.</p>}
             </div></div>
