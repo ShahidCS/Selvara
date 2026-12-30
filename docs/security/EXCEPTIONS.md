@@ -273,6 +273,9 @@ warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is remo
   limited to the integrity of the build output, which the shipped-artifact check, the attestation and the smoke tests
   cover. The residual risk for the token becomes the uploader script (about 170 reviewed lines, Node's built-in
   `fetch`) and Node itself. The baseline and the blocking binary scan stay in place for the build step.
+- *2026-12-30.* `npm audit` reported two more High advisories for `tar` 8.0.4 (GHSA-q6pp-gp3x-fc7h, GHSA-qxp6-2fh7-hvwj).
+  The owner approved the override `tar` 8.1.12, which clears both. They start at `tar` 8.0.0, so they do not cover the
+  `tar` 7 copies inside the native binary; no baseline entry was added.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 
