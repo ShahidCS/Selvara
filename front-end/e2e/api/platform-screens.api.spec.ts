@@ -131,3 +131,24 @@ test("a question's notice opens the question again after the person closed its c
   await card.locator("summary").click(); await expect(card).not.toHaveAttribute("open", "");
   await open(); await expect(card).toHaveAttribute("open", ""); await expect(card.getByLabel(/^Reply to/)).toHaveValue("One more thing"); expect(b.errors).toEqual([]); await b.close();
 });
+
+test("a member's reset that nobody else in the company could approve is asked for in People and decided by an elevated super admin", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000); const api = world(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); await api.member("kai@northwind.example", "employee", "Kai Bright");
+  const kai = api.dir.memberships.find((m) => m.role === "employee")!.userId; const ravi = await superAdmin(api, "ravi@platform.example", "Ravi Shah");
+  const a = await as(browser, api, jordan.cookie, `/ws/people/${kai}`); await a.page.getByRole("button", { name: /Reset MFA/ }).first().click();
+  const form = a.page.getByRole("dialog").filter({ hasText: "Identity checks" }); await expect(form.getByText("Nobody else in your company can approve this, so Selvara platform staff decide it.", { exact: false })).toBeVisible(); await expect(form.getByLabel("Named second approver")).toHaveCount(0);
+  if (process.env.SHOT_DIR) await form.screenshot({ path: `${process.env.SHOT_DIR}/assisted-form.png` });
+  for (const box of await form.getByRole("checkbox").all()) await box.check();
+  await form.getByLabel("Ticket reference").fill("SEC-52"); await form.getByLabel("Reason details (at least 10 characters)").fill("Called back on the number on file"); await form.getByRole("button", { name: "Request reset" }).click();
+  await expect(a.page.getByText("Reset requested for Kai Bright, Selvara platform staff decide it")).toBeVisible(); await push(a.page, "/ws/people"); const list = a.page.locator("main#content");
+  await expect(list.getByText("Selvara platform staff decide this request, because nobody else in your company can approve it.")).toBeVisible({ timeout: 30_000 }); await expect(list.getByRole("button", { name: /^Withdraw/ })).toBeVisible();
+  if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/assisted-people.png` });
+
+  const s = await as(browser, api, ravi.cookie, "/admin/customers"); await push(s.page, "/admin/customers/assisted"); const main = s.page.locator("main#content");
+  await expect(main.getByText("MFA reset", { exact: true })).toBeVisible({ timeout: 30_000 }); await main.getByRole("button", { name: /Reset MFA/ }).last().click(); await s.page.getByRole("menuitem", { name: /^Approve/ }).click();
+  const box = s.page.getByRole("dialog", { name: "Approve assisted request" }); await expect(box.getByText("SEC-52")).toBeVisible(); await expect(box.getByText("Called back on the number on file")).toBeVisible();
+  if (process.env.SHOT_DIR) await box.screenshot({ path: `${process.env.SHOT_DIR}/assisted-decide.png` });
+  await box.getByRole("textbox").fill("Checked with the company on a call"); await box.getByRole("button", { name: "Approve", exact: true }).click(); await expect(s.page.getByText("Approved and applied in the company")).toBeVisible({ timeout: 30_000 });
+  await push(a.page, "/ws/work"); await a.page.reload(); await settle(a.page); await push(a.page, "/ws/people"); await expect(list.getByText("Reset MFA for Kai Bright", { exact: false }).or(list.getByText("Ticket SEC-52")).first()).toBeVisible({ timeout: 30_000 }); await expect(list.getByText("Ravi Shah")).toHaveCount(0);
+  expect([...a.errors, ...s.errors]).toEqual([]); await a.close(); await s.close();
+});

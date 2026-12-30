@@ -94,7 +94,7 @@ The later migrations are named in the deploy notes of the release that needs the
   select (select max(version) from public.schema_version) as version, has_function_privilege('selvara_app', 'public.platform_reset_requests()', 'execute') as list_ok, has_function_privilege('selvara_app', 'public.platform_reset_decide(uuid, boolean, text)', 'execute') as decide_ok, has_function_privilege('authenticated', 'public.platform_reset_decide(uuid, boolean, text)', 'execute') as open_to_browsers;
   ```
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (52 for v0.8.0).
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (51 for v0.8.0, 52 for the release after it).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 

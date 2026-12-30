@@ -72,6 +72,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
     <div className="card" style={pending.length ? { borderLeft: "3px solid var(--warn-ink)" } : undefined}>
       <div className="c-head"><h2>{title}</h2><div className="r"><span className={`chip ${pending.length ? "warn" : "neutral"}`}><Icon name="alert" />{pending.length} awaiting approval</span></div></div>
       <div className="c-body flush" style={{ padding: 0 }}>
+        {assisted ? null : pending.filter((a) => isAssisted(a.approverRoles)).map((a) => <p key={a.id} className="field help" role="note" style={{ margin: 0, padding: "10px 16px 0" }}><span><b>{a.title}:</b> {assistedText(a)}</span></p>)}
         <Table cols={[{ t: "Request" }, { t: subjectLabel }, { t: "Details" }, { t: "Requested by" }, { t: "Requested on" }, { t: "Approvals" }, ...(anyNamed ? [{ t: "Named approver" }] : []), { t: "Status" }, { t: "" }]}>
           {pending.concat(recent).map((a) => {
             const mine = myRequest(a); const live = a.status === "Pending";
@@ -86,7 +87,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
                 <td className="num" style={{ fontSize: "var(--type-caption-size)", whiteSpace: "nowrap" }}>{new Date(a.createdAt).toISOString().slice(0, 16).replace("T", " ")} UTC</td>
                 <td style={{ fontSize: "var(--type-caption-size)" }}>{a.approvals.length}/{a.needs}<ApproverReasons votes={votesOf(a)} label="" /></td>
                 {anyNamed ? <td style={{ fontSize: "var(--type-caption-size)" }}>{named || "—"}</td> : null}
-                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}{theirs ? <p className="help" style={{ margin: "4px 0 0", fontSize: "var(--type-caption-size)" }}>{assistedText(a)}</p> : null}</td>
+                <td>{live ? <Chip cls="warn" icon="clock">Pending, expires in {hoursLeft(a)} h</Chip> : <Chip cls={a.status === "Approved" ? "ok" : "neutral"} icon={a.status === "Approved" ? "check" : "x"}>{a.status}{link ? `, link unused until ${new Date(link).toISOString().slice(11, 16)} UTC` : ""}</Chip>}</td>
                 <td className="r" style={{ whiteSpace: "nowrap" }}>
                   {live || (link && mine) ? (mine ? (
                     <button className="btn btn-ghost sm" disabled={adminLocked} title={adminLocked ? (elev.canElevate ? "Elevate to make changes" : READ_ONLY_TEXT) : "Withdraw your request (this is not a rejection)"} aria-label={`Withdraw ${a.id}`} onClick={() => withdrawIt(a)}><Icon name="x" />Withdraw</button>

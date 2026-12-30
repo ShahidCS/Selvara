@@ -70,6 +70,7 @@ describe("the notes on an identity request", () => {
     requestApproval({ kind: RECOVERY_MEMBER, title: "Password recovery for Riley Test", subject: "Riley Test", approverRoles: ["admin", "owner"], ticket: "SEC-9", payload: { reason: RECOVERY_REASONS[0], reasonText: NOTES } });
     const seen = (role: string) => { appStore.set({ role }); return html(<LayerProvider><PendingApprovals kinds={[RECOVERY_MEMBER]} /></LayerProvider>); };
     const asOwner = seen("owner"); expect(asOwner).toContain(NOTES); expect(asOwner.split(RECOVERY_REASONS[0])).toHaveLength(2); expect(asOwner).toContain("Ticket SEC-9");
+    approvals.get().list[0].payload.ticket = "SEC-9"; delete approvals.get().list[0].ticket; expect(seen("owner")).toContain("Ticket SEC-9"); // production keeps it with what was asked
     const asMember = seen("employee"); expect(asMember).toContain(RECOVERY_REASONS[0]); expect(asMember).not.toContain(NOTES); appStore.set({ role: "admin" });
   });
 });

@@ -22,7 +22,7 @@ import { endDelegationsOf } from "./delegation";
 import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { API_ON } from "@/lib/rbac";
-import { actorOf, eligibleApprovers, endRecoveryLinks, KIND_MEMBER, logAssisted, recoveryBlock, recoveryStale, staffOr, validateResetFields } from "./mfa";
+import { actorOf, eligibleApprovers, endRecoveryLinks, KIND_MEMBER, logAssisted, recoveryBlock, recoveryStale, staffOr, ticketText, validateResetFields } from "./mfa";
 import { PLATFORM_STAFF, RESET_ASSISTED_BLOCK, RESET_NOW_YOURS, RESET_REPLACED, resetPath } from "@/lib/assistedReset";
 import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import { wsMeta, wsPost } from "./ws";
@@ -126,7 +126,7 @@ recoveryBlock[RECOVERY_MEMBER] = assistedBlock;
 recoveryStale[RECOVERY_MEMBER] = (a) => recoveryPersonWhy(findPerson(String(a.payload.personId)));
 registerKind(KIND_MEMBER, {
   withdrawUnelevated: true, block: assistedBlock,
-  describe: (a) => `Ticket ${a.ticket}`,
+  describe: ticketText,
   apply: (a) => {
     logAssisted(a); const u = findPerson(String(a.payload.personId)); if (!u) return;
     u.mfa = false; u.sessionsRevoked = true; u.mustReenrol = true; u.recoveryCodesValid = false;

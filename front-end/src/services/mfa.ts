@@ -40,6 +40,8 @@ export const MFA_EFFECTS = [
 export const PENDING = "Pending approval";
 export const KIND_ADMIN = "mfa-reset-admin";
 export const KIND_MEMBER = "mfa-reset-member";
+/** The ticket of a request: production keeps it with what was asked. */
+export const ticketText = (a: Approval) => `Ticket ${a.ticket || a.payload.ticket || "not recorded"}`;
 
 /** Role gate (module access, deny by default). */
 export const canMfa = (roleId: string) => modAllowed(roleId, "admin", "mfa");
@@ -127,7 +129,7 @@ const stamp = () => nowStamp().slice(0, 10);
 registerKind(KIND_ADMIN, {
   stale: (a) => contactStale(a.payload),
   withdrawUnelevated: true, // as production (admin8.ts mfaWithdraw): the requester, support included, withdraws without an elevation; nobody else can
-  describe: (a) => `Ticket ${a.ticket}`,
+  describe: ticketText,
   apply: (a) => {
     const row = MFA_REQUESTS.find((x) => x.id === a.payload.mrId); const adm = TENANT_ADMINS.find((x) => x.id === a.payload.adminId);
     if (row) { row.status = "Approved"; row.decidedBy = a.approvals.map((x) => x.by).join(", "); row.decidedAt = stamp(); }
@@ -216,7 +218,7 @@ export const recoveryBlock: Record<string, (a: Approval) => string | null> = {};
 for (const kind of [RECOVERY_MEMBER, RECOVERY_ADMIN]) registerKind(kind, {
   withdrawUnelevated: true,
   stale: (a) => recoveryStale[kind]?.(a) ?? null,
-  describe: (a) => `Ticket ${a.ticket}`,
+  describe: ticketText,
   block: (a) => recoveryBlock[kind]?.(a) ?? null,
   apply: (a) => { linkSent(a); logAssisted(a); recoveryLog(a, "approved", `approved by ${staffOr(a, a.approvals.map((x) => x.by).join(", "))}; reason: ${a.payload.reason}; ticket ${a.ticket}; a single-use link goes to the person's own email address`); },
   closed: (a) => { logAssisted(a); recoveryLog(a, a.status.toLowerCase(), `ticket ${a.ticket}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`); },
