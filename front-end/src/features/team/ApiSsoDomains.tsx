@@ -3,6 +3,7 @@ import { Chip, DataTable, Empty, Icon, type DTColumn } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { domainClaimBlock, normalDomain, RECHECK_DAYS, UNVERIFY_AFTER } from "@/lib/ssoDomains";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/team";
 import { useClosingWhy, WhileClosing } from "@/components/kit/ClosingBanner";
 
@@ -32,7 +33,7 @@ export function ApiSsoDomains() {
     e.preventDefault(); setErr("");
     const block = domainClaimBlock(typed, listed); if (block) { setErr(block); return; }
     setBusy("add");
-    try { const x = await svc.addDomain(typed); setDomain(""); L.toast(`${x.domain} added. Publish its TXT record, then choose Verify.`); await load(); }
+    try { const x = await svc.addDomain(typed); setDomain(unlessTyped(domain, "")); L.toast(`${x.domain} added. Publish its TXT record, then choose Verify.`); await load(); }
     catch (x) { setErr(apiMessage(x, "Could not add the domain")); }
     finally { setBusy(null); }
   };

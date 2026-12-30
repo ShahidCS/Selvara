@@ -22,6 +22,7 @@ import { clearAnswers, keepAnswers, pageMark, setPageMark, takeAnswers } from ".
 import { answerTabs, closeOtherTabs, saveOtherTabs } from "./lib/portalTabs";
 import { sessionSeen, watchIdle } from "./lib/idle";
 import { NOT_OPEN_TEXT, whyNotOpen, type NotOpen } from "@/lib/outsiderPage";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* The standalone vendor assessment portal in production (programme group 8b): the vendor contact opens the link from their email, confirms
    the invited address, enters the code emailed to it, gives the code of their authenticator app (added at the first sign-in, GAP-055), and
@@ -298,7 +299,7 @@ function Collaborators({ p, setP, onToast, onOver, leave }: { p: Portal; setP: (
   const [email, setEmail] = useState(""); const [busy, setBusy] = useState(false); const list = p.collaborators ?? [];
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy || !email.trim()) return; setBusy(true);
-    try { const x = await post<Portal & { sent: boolean }>("/vendor-portal/collaborators", { email }); setP(x); setEmail(""); onToast(x.sent ? "Colleague added. They get a link by email." : "Colleague added, but the email did not go out. Try removing and adding them again.", x.sent ? "ok" : "bad"); }
+    try { const x = await post<Portal & { sent: boolean }>("/vendor-portal/collaborators", { email }); setP(x); setEmail(unlessTyped(email, "")); onToast(x.sent ? "Colleague added. They get a link by email." : "Colleague added, but the email did not go out. Try removing and adding them again.", x.sent ? "ok" : "bad"); }
     catch (x) { if (isOver(x)) { onOver(x, leave.current?.keep() ?? []); return; } onToast(msg(x, "Could not add this colleague."), "bad"); }
     setBusy(false);
   };

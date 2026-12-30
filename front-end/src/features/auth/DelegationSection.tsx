@@ -8,6 +8,7 @@ import { canDelegate } from "@/lib/accountSections";
 import { DELEGATION, givenBy, givenTo, type Delegation } from "@/lib/delegation";
 import { getActor } from "@/lib/sod";
 import { useApp, useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/delegation";
 
 const DAYS = [1, 3, 7, 14];
@@ -66,7 +67,7 @@ function Current({ d }: { d: Delegation }) {
     if (busy) return; setBusy(true); setErr("");
     try {
       const x = await withStepUp(L, svc.DELEGATION_STEP_UP.extend, DELEGATION_STEP_UP_COPY.extend, (token) => svc.extendDelegation(d.id, { days: Math.min(days, room), reason }, token));
-      if (x) { setReason(""); setDays(1); L.toast(`Delegation extended by ${Math.min(days, room)} day${Math.min(days, room) === 1 ? "" : "s"}`); }
+      if (x) { setReason(unlessTyped(reason, "")); setDays(unlessTyped(days, 1)); L.toast(`Delegation extended by ${Math.min(days, room)} day${Math.min(days, room) === 1 ? "" : "s"}`); }
     } catch (e) { setErr(apiMessage(e, "Could not extend the delegation")); }
     setBusy(false);
   };

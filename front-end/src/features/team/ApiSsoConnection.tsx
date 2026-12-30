@@ -4,6 +4,7 @@ import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import * as svc from "@/services/team";
 import { WhileClosing } from "@/components/kit/ClosingBanner";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* SSO phases S2b and S2 (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; SOD_MATRIX section 38): the company's single sign-on
    connection (OpenID Connect, or SAML 2.0). The Company Owner, or an admin they delegated settings to, enters the provider's details, tests the connection by signing
@@ -185,7 +186,7 @@ function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectio
   const changed = picked.slice().sort().join() !== c.breakGlass.map((b) => b.userId).sort().join();
   const save = async () => {
     setBusy(true); setErr("");
-    try { const r = await svc.setBreakGlass(picked); setPicked(r.breakGlass.map((b) => b.userId)); L.toast(r.warning ? `Saved. ${r.warning}` : "Break-glass admins saved", r.warning ? "bad" : undefined); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
+    try { const r = await svc.setBreakGlass(picked); setPicked(unlessTyped(picked, r.breakGlass.map((b) => b.userId))); L.toast(r.warning ? `Saved. ${r.warning}` : "Break-glass admins saved", r.warning ? "bad" : undefined); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
   };
   const ready = [
     { ok: c.status === "Active", text: "Single sign-on is on" },

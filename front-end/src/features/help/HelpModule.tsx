@@ -11,6 +11,7 @@ import { roleOf } from "@/lib/rbac";
 import { useGo, useRoute, useRouteAgain } from "@/lib/route";
 import { useApp } from "@/lib/store";
 import { questionPath } from "@/lib/helpRules";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { opensFor } from "./opensFor";
 import * as svc from "@/services/help";
 import { useNoticeFeed } from "@/services/notices";
@@ -171,7 +172,7 @@ function MyQuestions({ asked }: { asked: string | null }) {
 function QuestionCard({ q, open, again, onChange, L }: { q: svc.HelpQ; open: boolean; /** Changes when the link to this question is opened again. */ again: number; onChange: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const card = useRef<HTMLDetailsElement>(null); useEffect(() => { if (again && card.current) card.current.open = true; }, [again]);
-  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(""); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
+  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(unlessTyped(text, "")); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
   return (
     <details ref={card} className="card help-q" open={open}>
       <summary className="c-head"><span className="help-q-h"><span className="strong">{q.subject}</span><span className="cell-sub">{q.ref} · {svc.topicName(q.topic)} · updated {when(q.updatedAt)}</span></span><StatusChip s={q.status === "Answered" ? "Answered" : q.status} /></summary>

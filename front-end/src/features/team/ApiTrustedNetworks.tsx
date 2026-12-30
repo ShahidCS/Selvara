@@ -4,6 +4,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
 import { bumpData, useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/team";
 import { useClosingWhy, WhileClosing } from "@/components/kit/ClosingBanner";
 
@@ -31,7 +32,7 @@ export function ApiTrustedNetworks() {
     e.preventDefault(); setErr("");
     const block = trustedNetBlock(net, label, rows.map((r) => r.net)); if (block) { setErr(block); return; }
     setBusy(true);
-    try { await svc.requestTrustedNet(net.trim(), label.trim()); setNet(""); setLabel(""); L.toast(`Request sent: a different company admin approves trusting ${net.trim()} (Requests)`); await load(); bumpData(); }
+    try { await svc.requestTrustedNet(net.trim(), label.trim()); setNet(unlessTyped(net, "")); setLabel(unlessTyped(label, "")); L.toast(`Request sent: a different company admin approves trusting ${net.trim()} (Requests)`); await load(); bumpData(); }
     catch (x) { setErr(apiMessage(x, "Could not request the network")); }
     finally { setBusy(false); }
   };

@@ -3,6 +3,7 @@ import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import type { MfaResult, SecondStep } from "@/features/vendorportal/services/vendorPortal";
 import { Section, H1, Lead, ErrLine } from "./parts";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /** Step 3 (GAP-055): the second step, before any questionnaire data is shown. A contact without an authenticator app adds one (scan the QR code
  *  or type the key, then confirm with a code) and is shown their recovery codes once; afterwards each sign-in asks for a code from the app or
@@ -29,7 +30,7 @@ export default function MfaStep({ mode, setup, account, submit, onDone, onEnded,
     setBusy(true); setErr("");
     try {
       const r = await submit(c, recovery);
-      setCode("");
+      setCode(unlessTyped(code, ""));
       if (r.ok === false) { if (r.ended) { onEnded(r.error); return; } setErr(r.error); if (r.expired) setExpired(true); else ref.current?.focus(); } else { onDone(r); return; }
     } catch { setErr("Something went wrong. Please try again."); }
     setBusy(false);

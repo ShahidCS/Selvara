@@ -15,6 +15,7 @@ import { bumpData } from "@/lib/store";
 import { localWhen, utcWhen } from "@/lib/format";
 import { ZonePicker } from "@/components/kit/ZonePicker";
 import { browserZone, useZonePrefs, zoneSource } from "@/lib/timeZone";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { setMyZone } from "@/services/timeZone";
 
 /** A time in the person's own time zone, with UTC in its tooltip. */
@@ -189,7 +190,7 @@ function ChangePassword() {
   const [cur, setCur] = useState(""); const [next, setNext] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setErr("");
-    try { await auth.changePassword(cur, next); setCur(""); setNext(""); L.toast("Password changed. Your other sessions were signed out"); } catch (x) { setErr(msg(x, "Could not change the password.")); }
+    try { await auth.changePassword(cur, next); setCur(unlessTyped(cur, "")); setNext(unlessTyped(next, "")); L.toast("Password changed. Your other sessions were signed out"); } catch (x) { setErr(msg(x, "Could not change the password.")); }
     setBusy(false);
   };
   return (
@@ -293,7 +294,7 @@ function AddAppFlow({ close, email, replaces, recovery, needCode = true, sso }: 
   const confirm = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setErr("");
     try { const r = await auth.confirmAddAuthenticator(first.trim()); setSetup(null); bumpData(); if (r.recoveryCodes) setCodes(r.recoveryCodes); else { close(); L.toast(replaces ? "Authenticator app replaced" : "Authenticator app added"); } }
-    catch (x) { const m = msg(x, "Could not confirm the code."); setErr(m); setFirst(""); if (/Start again|expired/.test(m)) setSetup(null); }
+    catch (x) { const m = msg(x, "Could not confirm the code."); setErr(m); setFirst(unlessTyped(first, "")); if (/Start again|expired/.test(m)) setSetup(null); }
     setBusy(false);
   };
   const actions = (submit: string) => <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}><button type="button" className="btn btn-secondary" onClick={close}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>{submit}</button></div>;
@@ -331,7 +332,7 @@ function RemoveAppFlow({ close, app }: { close: () => void; app: { id: string; l
   const L = useLayer(); const [pw, setPw] = useState(""); const [code, setCode] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setErr("");
-    try { await auth.removeAuthenticator(app.id, pw, code.trim()); bumpData(); close(); L.toast(`${app.label} removed`); } catch (x) { setErr(msg(x, "Could not remove the app.")); setCode(""); }
+    try { await auth.removeAuthenticator(app.id, pw, code.trim()); bumpData(); close(); L.toast(`${app.label} removed`); } catch (x) { setErr(msg(x, "Could not remove the app.")); setCode(unlessTyped(code, "")); }
     setBusy(false);
   };
   return (

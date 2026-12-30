@@ -22,6 +22,7 @@ import { useTableExport } from "@/components/kit/TableExport";
 import { TimeZoneSetting } from "./TimeZoneSetting";
 import { tabNamed, useNameRecord } from "@/lib/recordName";
 import { useRoute, useRouteAgain } from "@/lib/route";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { JoinRequests } from "./JoinRequests";
 import { Governance } from "./Governance";
 import { openResume, openSuspend } from "./suspend";
@@ -247,7 +248,7 @@ function Invitations() {
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setFerr("");
     try {
-      const r = await svc.invite(email, role); bumpData(); const to = email.trim().toLowerCase(); setEmail("");
+      const r = await svc.invite(email, role); bumpData(); const to = email.trim().toLowerCase(); setEmail(unlessTyped(email, ""));
       if (r.assisted) L.toast(`Request sent to Selvara platform staff: ${ASSISTED_NOTE}`);
       else if (r.pending) L.toast(`Request sent: a second admin approves inviting ${to} as ${roleName(role)} (Requests)`);
       else if (r.emailed) L.toast(`Invitation emailed to ${to}`);
@@ -295,15 +296,15 @@ function SignIn() {
   const L = useLayer();
   const [cur, setCur] = useState<svc.Lockout | null>(null); const [shown, setShown] = useState<LockoutPreset>("standard");
   const [att, setAtt] = useState(String(CUSTOM_BOUNDS.attempts[0] + 2)); const [mins, setMins] = useState("30"); const [cerr, setCerr] = useState(""); const [err, setErr] = useState("");
-  const load = () => svc.getLockout().then((l) => { setCur(l); setShown(l.preset as LockoutPreset); if (l.custom) { setAtt(String(l.custom.attempts)); setMins(String(l.custom.minutes)); } setErr(""); }, (e) => setErr(why(e, "Could not load the setting")));
+  const load = (sent?: { att: string; mins: string }) => svc.getLockout().then((l) => { setCur(l); setShown(l.preset as LockoutPreset); if (l.custom) { const a = String(l.custom.attempts), m = String(l.custom.minutes); setAtt(sent ? unlessTyped(sent.att, a) : a); setMins(sent ? unlessTyped(sent.mins, m) : m); } setErr(""); }, (e) => setErr(why(e, "Could not load the setting")));
   useEffect(() => { void load(); }, []);
   const pick = async (p: LockoutPreset) => {
     setShown(p); setCerr(""); if (p === "custom") return; // Custom applies on Save
-    try { await svc.setLockoutPreset(p); await load(); L.toast("Account lockout: " + LOCKOUT[p as keyof typeof LOCKOUT].label); } catch (e) { L.toast(why(e, "Could not change the lockout"), false); await load(); }
+    try { await svc.setLockoutPreset(p); await load({ att, mins }); L.toast("Account lockout: " + LOCKOUT[p as keyof typeof LOCKOUT].label); } catch (e) { L.toast(why(e, "Could not change the lockout"), false); await load({ att, mins }); }
   };
   const saveCustom = async (e: React.FormEvent) => {
     e.preventDefault(); setCerr("");
-    try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load(); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
+    try { await svc.setLockoutPreset("custom", { attempts: Number(att), minutes: Number(mins) }); await load({ att, mins }); L.toast("Account lockout saved"); } catch (x) { setCerr(why(x, "Could not save the custom lockout")); }
   };
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!cur) return <Skeleton />;
@@ -330,12 +331,12 @@ function SignIn() {
 function JoinDomains() {
   const L = useLayer();
   const [cur, setCur] = useState<string[] | null>(null); const [text, setText] = useState(""); const [err, setErr] = useState("");
-  const load = () => svc.getJoinDomains().then((d) => { setCur(d); setText(d.join("\n")); }, (e) => setErr(why(e, "Could not load the setting")));
+  const load = (sent = "") => svc.getJoinDomains().then((d) => { setCur(d); setText(unlessTyped(sent, d.join("\n"))); }, (e) => setErr(why(e, "Could not load the setting")));
   useEffect(() => { void load(); }, []);
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
     const parsed = parseJoinDomains(text); if ("error" in parsed) { setErr(parsed.error); return; }
-    try { await svc.setJoinDomains(parsed.domains); await load(); L.toast(parsed.domains.length ? `Requests to join: ${parsed.domains.join(", ")} only` : "Requests to join: any email domain"); }
+    try { await svc.setJoinDomains(parsed.domains); await load(text); L.toast(parsed.domains.length ? `Requests to join: ${parsed.domains.join(", ")} only` : "Requests to join: any email domain"); }
     catch (x) { setErr(why(x, "Could not save the domains")); }
   };
   if (!cur) return null;

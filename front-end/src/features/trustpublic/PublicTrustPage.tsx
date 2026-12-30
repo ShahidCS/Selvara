@@ -10,6 +10,7 @@ import { sessionEnded } from "@/components/kit/Attachment";
 import { TrustDocActions, type TrustDoc } from "@/components/kit/TrustDocActions";
 import { publicTrustFile } from "@/services/files";
 import { NOT_OPEN_TEXT, whyNotOpen, type NotOpen } from "@/lib/outsiderPage";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* The public Trust Center for visitors without an account (production programme group 8b; server/trustpublic.ts). Anyone sees what the
    company publishes and opens public documents; to request the others, accept the NDA or subscribe, a visitor confirms a work email with a
@@ -153,8 +154,8 @@ function Verify({ base, mail, documents, onDone, onError }: { base: string; mail
   const [email, setEmail] = useState(""); const [code, setCode] = useState(""); const [to, setTo] = useState(""); const [busy, setBusy] = useState(false); const [again, setAgain] = useState(false);
   const title = documents ? "Request access" : "Confirm your email";
   if (!mail) return documents ? <Card title={title}>This Trust Center cannot verify email addresses yet, so documents on request cannot be asked for here. Ask your contact at the company.</Card> : null;
-  const send = async (e?: React.FormEvent) => { e?.preventDefault(); if (busy) return; setBusy(true); setAgain(false); try { const r = await post<{ to: string }>(`${base}/code`, { email }); setTo(r.to); if (!e) { setCode(""); setAgain(true); } } catch (x) { onError(msg(x)); } setBusy(false); };
-  const check = async (e: React.FormEvent) => { e.preventDefault(); if (busy) return; setBusy(true); try { await post(`${base}/verify`, { email, code }); await onDone(); } catch (x) { onError(msg(x)); setCode(""); } setBusy(false); };
+  const send = async (e?: React.FormEvent) => { e?.preventDefault(); if (busy) return; setBusy(true); setAgain(false); try { const r = await post<{ to: string }>(`${base}/code`, { email }); setTo(r.to); if (!e) { setCode(unlessTyped(code, "")); setAgain(true); } } catch (x) { onError(msg(x)); } setBusy(false); };
+  const check = async (e: React.FormEvent) => { e.preventDefault(); if (busy) return; setBusy(true); try { await post(`${base}/verify`, { email, code }); await onDone(); } catch (x) { onError(msg(x)); setCode(unlessTyped(code, "")); } setBusy(false); };
   return (
     <Card title={title}>
       {!to ? (

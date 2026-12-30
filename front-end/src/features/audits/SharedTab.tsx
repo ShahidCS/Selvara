@@ -18,6 +18,7 @@ import { AuditorLogSection, LogShareSection } from "./SharedLog";
 import { VerdictChip, openVerdict } from "./EngagementForms";
 import { useApp } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; name: (x: any) => string }> = {
@@ -39,7 +40,7 @@ function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a:
   const chosen = opts.some((x) => x.id === pick) ? pick : opts[0]?.id ?? "";
   const share = () => attempt(L, async () => {
     if (!chosen) return;
-    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
+    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(unlessTyped(pick, "")); bumpData();
   });
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
@@ -61,7 +62,7 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
   const all: Snap[] = API_ON ? metaSnaps ?? [] : RISK_SNAPSHOTS;
   const ids = svc.sharedSnapshotsOf(a); const opts = all.filter((s) => !ids.includes(s.id));
   const [pick, setPick] = useState(""); const chosen = opts.some((s) => s.id === pick) ? pick : opts[0]?.id ?? "";
-  const set = (sid: string, on: boolean) => attempt(L, async () => { await svc.setSnapshotShared(a.id, sid, on); L.toast(on ? `${sid} shared with the auditor` : `${sid} is no longer shared`); setPick(""); bumpData(); });
+  const set = (sid: string, on: boolean) => attempt(L, async () => { await svc.setSnapshotShared(a.id, sid, on); L.toast(on ? `${sid} shared with the auditor` : `${sid} is no longer shared`); setPick(unlessTyped(pick, "")); bumpData(); });
   const shown: Snap[] = ids.map((x) => all.find((s) => s.id === x) ?? (a.snapshots || []).find((s: Snap) => s.id === x) ?? { id: x, at: "", count: 0, scope: "", hash: "" });
   return (
     <section aria-labelledby="sh-h-snapshots" style={{ marginBottom: 18 }}>

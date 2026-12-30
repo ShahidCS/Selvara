@@ -11,6 +11,7 @@ import { modAllowed } from "@/lib/rbac";
 import { useG6Settings } from "@/lib/g6";
 import { setModState, useApp, useData, useModState } from "@/lib/store";
 import { uiMessage } from "@/lib/grcSod";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { useMembers } from "@/components/kit/MemberSelect";
 import * as svc from "@/features/assistant/services/assistant";
 
@@ -66,7 +67,7 @@ export function AskServer({ scrollRef }: { scrollRef: React.RefObject<HTMLDivEle
     try {
       const r = await svc.askServer(q, records, turns.filter((t) => !t.blocked && !t.notSent)); // a blocked question is never sent again as history
       if (r.blocked) setTurns((t) => [...t, { role: "user", text: q, records: records.map((x) => x.label), notSent: true }, { role: "assistant", text: "", blocked: { message: r.message, findings: r.findings } }]);
-      else { const g = r as Extract<svc.AskResult, { blocked: false }>; setTurns((t) => [...t, { role: "user", text: q, records: g.records }, { role: "assistant", text: g.text, draft: true, draftId: g.draftId, masked: g.masked, model: g.model }]); setText(""); }
+      else { const g = r as Extract<svc.AskResult, { blocked: false }>; setTurns((t) => [...t, { role: "user", text: q, records: g.records }, { role: "assistant", text: g.text, draft: true, draftId: g.draftId, masked: g.masked, model: g.model }]); setText(unlessTyped(text, "")); }
     } catch (e) { L.toast(uiMessage(e) || "Could not draft an answer", false); }
     finally { setBusy(false); }
   };

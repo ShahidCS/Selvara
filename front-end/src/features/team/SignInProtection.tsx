@@ -5,6 +5,7 @@ import { CUSTOM_BOUNDS, LOCKOUT, acct, ruleFor, type LockoutPreset } from "@/lib
 import { sodMessage } from "@/lib/approvalFlow";
 import { clientIp, trustedNets } from "@/lib/ipGuard";
 import { useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/team";
 
 /** Company sign-in protection: the account lockout preset and trusted office networks (rules: docs/security/SOD_MATRIX.md section 12). */
@@ -24,7 +25,7 @@ export function SignInProtection({ manage }: { manage: boolean }) {
   };
   const add = async (e: React.FormEvent) => {
     e.preventDefault(); setErr("");
-    try { await svc.requestTrustedNet(net, label); setNet(""); setLabel(""); L.toast("Requested. A different company admin must approve it"); } catch (x) { setErr(sodMessage(x, "Could not add the network")); }
+    try { await svc.requestTrustedNet(net, label); setNet(unlessTyped(net, "")); setLabel(unlessTyped(label, "")); L.toast("Requested. A different company admin must approve it"); } catch (x) { setErr(sodMessage(x, "Could not add the network")); }
   };
   const remove = async (id: string) => { try { const n = await svc.removeTrustedNet(id); L.toast(`${n.net} is no longer trusted`); } catch (x) { L.toast(sodMessage(x, "Could not remove the network"), false); } };
   const nets = trustedNets().filter((n) => n.status !== "Removed");

@@ -6,6 +6,7 @@ import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { ELEVATION_REASON_MIN, elevationBlock } from "@/lib/rules";
 import { getAssertion, passkeysSupported } from "@/lib/webauthn";
 import { bumpData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/platform";
 
 /* Elevated Access in production (slice 3a): a platform super admin starts a time-boxed elevation with a reason and a ticket (60 minutes at
@@ -28,7 +29,7 @@ export function ApiElevation() {
     try {
       const ch = await svc.elevationChallenge();
       const assertion = await getAssertion({ challenge: ch.challenge, rpId: ch.rpId, allow: ch.allow });
-      await svc.startElevation(reason, t, Number(minutes), assertion); setReason(""); setTicket(""); bumpData(); L.toast(`Elevated for ${minutes} minutes`);
+      await svc.startElevation(reason, t, Number(minutes), assertion); setReason(unlessTyped(reason, "")); setTicket(unlessTyped(ticket, "")); bumpData(); L.toast(`Elevated for ${minutes} minutes`);
     }
     catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : apiMessage(x, "Could not start the elevation")); }
     setBusy(false);

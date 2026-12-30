@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Section, H1, Lead, Hint, ErrLine } from "./parts";
 import { MSG } from "@/features/vendorportal/lib/vendorSubmission";
 import type { StepOutcome } from "./VerifyEmail";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /** Step 2: 6-digit emailed code. The code lives only in this component's state. Paste allowed; non-digits are stripped. The text is the same
  *  for every address: it never says whether the address is the invited one. `onResend` sends a new code within the server's limits; `onBack`
@@ -15,7 +16,7 @@ export default function OtpStep({ masked, onVerify, onResend, onBack, demoHint }
     if (busy) return;
     if (!/^\d{6}$/.test(code)) { setErr(MSG.codeFormat); return; }
     setBusy(true);
-    try { const r = await onVerify(code); if (r.kind === "error") setErr(r.message); setCode(""); } catch { setErr(MSG.generic); }
+    try { const r = await onVerify(code); if (r.kind === "error") setErr(r.message); setCode(unlessTyped(code, "")); } catch { setErr(MSG.generic); }
     setBusy(false);
   };
   const resend = async () => {

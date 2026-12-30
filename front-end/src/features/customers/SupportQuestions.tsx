@@ -6,6 +6,7 @@ import { DataTable, Empty, Icon, StatusChip, type DTColumn, Skeleton } from "@/c
 import { useLayer } from "@/hooks/useLayer";
 import * as svc from "@/services/help";
 import { utcMin } from "@/components/kit/serverRequests";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /** UTC, as every other Admin Console table. */
 const when = utcMin;
@@ -53,7 +54,7 @@ export function SupportQuestions() {
 
 function Thread({ q, onDone, onClose, L }: { q: svc.HelpQ; onDone: () => void; onClose: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(""); L.toast(done); onDone(); } catch (e) { setErr(message(e, "That did not work. Try again.")); onDone(); } finally { setBusy(false); } };
+  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(unlessTyped(text, "")); L.toast(done); onDone(); } catch (e) { setErr(message(e, "That did not work. Try again.")); onDone(); } finally { setBusy(false); } };
   return (
     <section className="card" aria-labelledby={`sq-${q.id}`}>
       <div className="c-head"><h2 id={`sq-${q.id}`}>{q.ref}: {q.subject}</h2><StatusChip s={q.status} /><button className="btn btn-ghost sm" style={{ marginLeft: "auto" }} onClick={onClose}><Icon name="x" />Hide</button></div>

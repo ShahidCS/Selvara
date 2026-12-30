@@ -22,6 +22,7 @@ import { openEmergencyReview } from "@/features/policies";
 import { ClosureRejected } from "@/components/kit/ClosureRejected";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { RISK_REVIEW_ASK } from "@/lib/riskReview";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 const NONE: Owned = { issues: [], actions: [], ai: [] };
 /** What the person owns for the owner path (the server's copy in production, the demo data's in the demonstration), re-read whenever My
@@ -54,7 +55,7 @@ function NoteForm({ id, save }: { id: string; save: (text: string) => Promise<un
   const submit = async () => {
     const t = text.trim(); if (!t) { setErr("Write the progress note."); focusId(id); return; }
     setBusy(true);
-    try { await save(t); setText(""); setErr(""); L.toast("Progress note added"); }
+    try { await save(t); setText(unlessTyped(text, "")); setErr(""); L.toast("Progress note added"); }
     catch (e) { L.toast(uiMessage(e), false); }
     finally { setBusy(false); }
   };
@@ -85,7 +86,7 @@ export function OwnedIssueDialog({ id, close }: { id: string; close: () => void 
   const propose = async () => {
     const t = fix.trim(); if (t.length < 10) { setErr("Describe the fix in at least 10 characters."); focusId("oi-fix"); return; }
     setBusy(true);
-    try { await proposeIssueClosure(x.id, t); setFix(""); setErr(""); L.toast("Closure proposed: a colleague verifies the fix"); }
+    try { await proposeIssueClosure(x.id, t); setFix(unlessTyped(fix, "")); setErr(""); L.toast("Closure proposed: a colleague verifies the fix"); }
     catch (e) { L.toast(uiMessage(e), false); }
     finally { setBusy(false); }
   };

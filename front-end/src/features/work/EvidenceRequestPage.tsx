@@ -23,6 +23,7 @@ import { sentence } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { ER_UNDER_REVIEW, ER_NOTE_MAX, erAuditor, erCoAdminBlock, erCoRequesters } from "@/lib/evidenceRequests";
 import { acceptFor } from "@/lib/uploadPolicy";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { memberFile } from "@/services/files";
 import { stampsOf } from "@/services/activity";
 import { wsMeta } from "@/services/ws";
@@ -183,7 +184,7 @@ function Upload({ x, why }: { x: EvRequest; why: string | null }) {
   return (
     <div style={{ marginTop: 10, display: "grid", gap: 6 }}>
       <div className="field" style={{ margin: 0 }}><label htmlFor="er-file">Add a file</label>
-        <input key={added} className="input" type="file" id="er-file" accept={accept} disabled={!!why} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
+        <input key={added} className="input" type="file" id="er-file" accept={accept} disabled={!!why || busy} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr(""); }} aria-describedby="er-file-help er-file-err" /></div>
       <UploadHint surface="evidence" id="er-file-help" note={x.types.length ? `This request expects ${x.types.join(", ")} files.` : undefined} />
       <p className="field help errmsg" id="er-file-err" role="alert" style={{ display: err ? "flex" : "none", margin: 0 }}><Icon name="alert" /><span>{err}</span></p>
       <div><button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => void go()}><Icon name="upload" />{busy ? "Uploading…" : "Upload file"}</button></div>
@@ -196,7 +197,7 @@ function Submit({ x, why }: { x: EvRequest; why: string | null }) {
   const L = useLayer(); const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const go = async () => {
     if (busy) return; setBusy(true); setErr("");
-    try { const r = await submitRequest(x.id, note); setNote(""); L.toast(`Submitted as ${r.evidenceId} v${r.ver}: waiting for review`); } catch (e) { setErr(apiMessage(e, "The evidence could not be submitted. Try again.")); }
+    try { const r = await submitRequest(x.id, note); setNote(unlessTyped(note, "")); L.toast(`Submitted as ${r.evidenceId} v${r.ver}: waiting for review`); } catch (e) { setErr(apiMessage(e, "The evidence could not be submitted. Try again.")); }
     setBusy(false);
   };
   return (

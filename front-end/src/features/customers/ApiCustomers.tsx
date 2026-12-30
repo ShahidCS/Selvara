@@ -10,6 +10,7 @@ import { labelOf, settingDef } from "@/lib/governance";
 import { bumpData, useData, useModState } from "@/lib/store";
 import { tabNamed, useNameRecord } from "@/lib/recordName";
 import { useRouteAgain } from "@/lib/route";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
 import { SupportQuestions } from "./SupportQuestions";
@@ -157,7 +158,7 @@ function CreateForm({ locked }: { locked: boolean }) {
   const [ref, setRef] = useState(""); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy || locked) return; setBusy(true); setErr("");
-    try { await svc.requestCompany(ref.trim().toLowerCase(), name, email); setRef(""); setName(""); setEmail(""); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
+    try { await svc.requestCompany(ref.trim().toLowerCase(), name, email); setRef(unlessTyped(ref, "")); setName(unlessTyped(name, "")); setEmail(unlessTyped(email, "")); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
     catch (x) { setErr(apiMessage(x, "Could not send the request")); }
     setBusy(false);
   };

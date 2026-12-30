@@ -31,6 +31,7 @@ import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { acceptMonths, ownerMayAccept, riskAcceptRecordedText } from "@/lib/riskData";
 import { riskOpenActions } from "@/lib/risk";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { BandPill, Req, RiskStatusChip } from "./RiskBits";
 import { AddActionForm, CancelActionForm, ChangeOwnerForm, EditRiskForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
@@ -247,7 +248,8 @@ export default function RiskDetail({ id }: { id: string }) {
     const res = await svc.saveScores(r.id, nx);
     if (!res.ok) throw refusal(res.msg);
     wsLog("risk.scored", r.id + " " + (res.changed || []).map((f) => f + "=" + (nx as any)[f]).join(", "), "Risk");
-    setDraft({ id, s: {} }); bumpData();
+    // a score chosen while the others were being saved stays, now starting from the saved ones
+    setDraft((now) => (now === draft ? { id, s: {} } : now.id !== id ? now : { ...now, from: nx, s: Object.fromEntries(Object.entries(now.s).filter(([f, v]) => v !== nx[f as keyof RiskScores])) })); bumpData();
     return res;
   };
   const saveScores = () => {
@@ -270,7 +272,7 @@ export default function RiskDetail({ id }: { id: string }) {
       L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ".") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
     });
   };
-  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(""); }); };
+  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(unlessTyped(mapSel, "")); }); };
   const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), (res) => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); });
   const toggle = (ai: number) => run(() => svc.toggleAction(r.id, ai), (res) => wsLog("risk.action." + (res.done ? "done" : "reopened"), r.id + ": " + res.text, "Risk"));
   const submit = () => run(() => svc.submitRisk(r.id), () => { wsLog("risk.submitted", r.id, "Risk"); L.toast("Submitted for approval"); });
@@ -280,9 +282,9 @@ export default function RiskDetail({ id }: { id: string }) {
   const closeBlock = svc.closeBlock(r);
   const openActs = riskOpenActions(r);
   const acState = riskAcceptState(r);
-  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); setRevNote(""); });
+  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); setRevNote(unlessTyped(revNote, "")); });
   const reopen = () => run(() => svc.reopenRisk(r.id), () => { wsLog("risk.reopened", r.id, "Risk"); L.toast("Risk " + r.id + " reopened"); });
-  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(""); });
+  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(unlessTyped(closeWhy, "")); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
   const ownerBlock = svc.ownerChangeBlock(r);
   /* BP-024: refused while the review or an acceptance waits for a decision (the button says why) */

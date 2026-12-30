@@ -21,6 +21,7 @@ import { ChallengeRequired, DEMO_DOMAIN, DEMO_ENABLED, DEMO_RESET_NOTE, RESET_SE
 import { appStore, loadPersisted, useApp } from "@/lib/store";
 import * as auth from "@/services/authApi";
 import { createPasskey, getAssertion, passkeysSupported } from "@/lib/webauthn";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 
 const full = { width: "100%" } as const;
@@ -234,7 +235,7 @@ function SignInForm({ onJoin, onForgot, onHold, onMagic, initialStep = null, ini
         if (challenge) { setCheck("failed"); setErr("The check did not go through. Try again."); } else await runCheck();
         return;
       }
-      setCheck(""); setErr(msg(x, "Could not sign in.")); setPw(""); pwRef.current?.focus();
+      setCheck(""); setErr(msg(x, "Could not sign in.")); setPw(unlessTyped(pw, "")); pwRef.current?.focus();
     }
     setBusy(false);
   };
@@ -347,7 +348,7 @@ function PasskeyStep({ step, onRestart, onNext }: { step: Extract<SignInStep, { 
     } catch (x) { const m = x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : msg(x, "Could not verify the passkey."); setErr(m); if (/Start again|expired/.test(m)) setTimeout(onRestart, 1500); }
     setBusy(false);
   };
-  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); if (!code.trim()) { setErr(EMPTY_CODE); codeRef.current?.focus(); return; } setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(""); } };
+  const submitCode = async (e: React.FormEvent) => { e.preventDefault(); if (!code.trim()) { setErr(EMPTY_CODE); codeRef.current?.focus(); return; } setErr(""); try { await auth.completeSignIn(step.ticket, code); } catch (x) { setErr(msg(x, "Could not verify the code.")); setCode(unlessTyped(code, "")); } };
   return (
     <>
       <h1 className="auth-h">{step.register ? "Add a passkey" : "Use your passkey"}</h1>
@@ -393,7 +394,7 @@ function CodeStep({ step, onHold, onCodes, onRestart }: { step: Exclude<SignInSt
     if (step.step === "enroll") onHold(true);
     try { const r = await auth.completeSignIn(step.ticket, code, { recovery }); if (r.recoveryCodes) onCodes(r.recoveryCodes); else onHold(false); }
     catch (x) {
-      onHold(false); const m = msg(x, "Could not verify the code."); setErr(m); setCode(""); if (/Start again|expired|Too many/.test(m)) { setBusy(false); setTimeout(onRestart, 1500); return; } ref.current?.focus(); }
+      onHold(false); const m = msg(x, "Could not verify the code."); setErr(m); setCode(unlessTyped(code, "")); if (/Start again|expired|Too many/.test(m)) { setBusy(false); setTimeout(onRestart, 1500); return; } ref.current?.focus(); }
     setBusy(false);
   };
   const title = step.step === "enroll" ? ENROLL.h : "Two-step verification";

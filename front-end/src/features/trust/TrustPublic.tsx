@@ -14,6 +14,7 @@ import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { g4Meta } from "@/services/ws";
 
 const FAIL = "Something went wrong. Please try again.";
@@ -55,7 +56,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
     try {
       const { ans, reply } = await svc.askQuestion(text, dom);
       setShown({ ans: !!ans, reply });
-      setQ(""); bumpData();
+      setQ(unlessTyped(q, "")); bumpData();
     } catch (e) { L.toast(API_ON ? uiMessage(e) : FAIL, false); }
   };
 

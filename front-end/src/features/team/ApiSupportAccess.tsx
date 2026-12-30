@@ -4,6 +4,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { REASON_MIN, SUPPORT_GRANT_HOURS } from "@/lib/rules";
 import { bumpData, useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/support";
 import { WhileClosing } from "@/components/kit/ClosingBanner";
 
@@ -24,7 +25,7 @@ export function ApiSupportAccess() {
   const live = data?.grants.find((g) => g.status === "Live") ?? null;
   const give = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy) return; setBusy(true); setFerr("");
-    try { await svc.giveGrant(reason.trim(), Number(hours)); setReason(""); bumpData(); L.toast(`Support access granted for ${hours} hour${hours === "1" ? "" : "s"}`); }
+    try { await svc.giveGrant(reason.trim(), Number(hours)); setReason(unlessTyped(reason, "")); bumpData(); L.toast(`Support access granted for ${hours} hour${hours === "1" ? "" : "s"}`); }
     catch (x) { setFerr(apiMessage(x, "Could not give support access")); }
     setBusy(false);
   };

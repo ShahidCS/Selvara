@@ -4,13 +4,14 @@ import { useState, type ReactNode } from "react";
 import { BusyButton, Select } from "@/components/ui";
 import { formatInstant } from "@/lib/format";
 import { zoneList } from "@/lib/timeZone";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 export function ZonePicker({ id, label, value, none, fallback, onSave, disabled, help }: {
   id: string; label: string; value: string | null; /** the "not set" option's words */ none: string; /** the zone used when none is chosen */ fallback: string;
   onSave: (tz: string | null) => Promise<unknown>; disabled?: boolean; help?: ReactNode;
 }) {
   const [sel, setSel] = useState(value ?? ""); const [was, setWas] = useState(value);
-  if (was !== value) { setWas(value); setSel(value ?? ""); } // the saved value changed (here or elsewhere): show it
+  if (was !== value) { setWas(value); setSel(unlessTyped(was ?? "", value ?? "")); } // the saved value changed (here or elsewhere): show it, unless another zone is chosen
   const [now] = useState(() => Date.now()); const zones = zoneList();
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

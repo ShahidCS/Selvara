@@ -6,6 +6,7 @@ import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { RISK_PARTIES, riskCanEdit } from "@/lib/risk";
 import { bumpData, useApp } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { attemptR as attempt } from "./util";
 import * as svc from "@/features/risk/services/risks";
 import { riskOpenDetail } from "./nav";
@@ -37,7 +38,7 @@ export default function RiskParties() {
   const add = () => attempt(L, async () => {
     if (!party.trim()) { L.toast("Party name required"); return; }
     const res = await svc.addParty({ party, req, loc }); if (!res.ok) { L.toast(res.msg, false); return; }
-    wsLog("risk.party.added", res.party, "Risk"); L.toast("Party added"); setParty(""); setReq(""); setLoc(""); bumpData();
+    wsLog("risk.party.added", res.party, "Risk"); L.toast("Party added"); setParty(unlessTyped(party, "")); setReq(unlessTyped(req, "")); setLoc(unlessTyped(loc, "")); bumpData();
   });
   return (
     <div className="rcaps">
