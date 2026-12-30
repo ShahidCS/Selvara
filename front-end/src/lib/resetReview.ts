@@ -17,8 +17,8 @@ export function withoutNotes(kind: string, payload: Record<string, unknown>, dec
   if (decides || !RESET_REVIEW_KINDS.includes(kind)) return payload;
   const { reasonText: _r, details: _d, ...rest } = payload; void _r; void _d; return rest;
 }
-/** Who confirmed it as the sponsor. An admin-level request (`tenantId`: the server's, `adminId`: the demonstration's) needs a Company Admin; one that does not say so is checked by the approver. */
-const sponsorText = (p: Record<string, unknown>) => (!p.tenantId && !p.adminId ? CHECKS[1][2] : p.sponsorRole === BY_COMPANY_ADMIN.sponsorRole ? "Another active Company Admin confirmed the request" : `${CHECKS[1][2]}. Check with the requester that it was a Company Admin`);
+/** Who confirmed it as the sponsor. A company's own request about a member says what its form asks. An admin-level one (`tenantId`: the server's, `adminId`: the demonstration's) needs a Company Admin; one that does not say so is checked by the approver. */
+const sponsorText = (p: Record<string, unknown>) => (!p.tenantId && !p.adminId ? "The person's manager or sponsor confirmed the request" : p.sponsorRole === BY_COMPANY_ADMIN.sponsorRole ? "Another active Company Admin confirmed the request" : `${CHECKS[1][2]}. Check with the requester that it was a Company Admin`);
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 export function resetReview(p: Record<string, unknown>, ticket = ""): ResetReview {
   const c = p.checks; const done = (i: number, key: string, demo: string) => (Array.isArray(c) ? c[i] === true || c.includes(key) : !!c && typeof c === "object" && (c as Record<string, unknown>)[demo] === true);

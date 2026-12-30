@@ -116,7 +116,7 @@ describe("on the server", () => {
   });
   it("a request that does not say it was a Company Admin asks the approver to check", () => {
     const p = { userId: "u", tenantId: "t", checks: ["call-back", "sponsor", "id"] }; expect(resetReview(p).checks[1]).toMatch(/admin or owner of the company confirmed.*Check with the requester that it was a Company Admin/);
-    expect(resetReview({ personId: "u", checks: [true, true, true] }).checks[1]).toBe("An admin or owner of the company confirmed the request");
+    expect(resetReview({ personId: "u", checks: [true, true, true] }).checks[1]).toBe("The person's manager or sponsor confirmed the request"); // a company's own request about a member
   });
   it("a colleague's word counts only while the company has another active Company Admin: checked again at the decision", async () => {
     const x = await setup(); const usual = { checks: ["call-back", "sponsor", "id"], confirmation: undefined }; const late = async (over: Record<string, unknown>, userId: string, tenantId: string) => {
