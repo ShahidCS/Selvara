@@ -5,7 +5,8 @@
    change happens only on the final approval; an MFA reset then really resets (people.ts), and a password recovery sends the person their link
    (passwordRecovery.ts), which the requester may still withdraw while it is unused. */
 import { accessDecidedText, requestDecidedText } from "@/lib/requestPath";
-import { approvalBlock, reasonBlock } from "@/lib/rules";
+import { approvalBlock, isAssisted, reasonBlock } from "@/lib/rules";
+import { isAssistedReset, RESET_NOT_HERE } from "@/lib/assistedReset";
 import { approvalRecordedText } from "@/lib/requestReason";
 import { ACCESS_KINDS, grantFor, sweepAccess, type AccessRequest } from "./access";
 import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, txt, wsRoute, type WsHelpers, baseOf, tellAbout, tellAboutRecord } from "./common";
@@ -61,6 +62,7 @@ export function flowRoutes(h: WsHelpers) {
         await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval"); await closed("withdrawn");
         return ok({ status: "Withdrawn" });
       }
+      if (a.status === "Pending" && isAssisted(a.approverRoles) && isAssistedReset(a.kind)) refuse(RESET_NOT_HERE);
       refuse(approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now));
       if (a.kind === "access-request" && a.payload.firstApproverId === me.id) refuse("Segregation of duties: a different admin or owner must give the second approval.");
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);

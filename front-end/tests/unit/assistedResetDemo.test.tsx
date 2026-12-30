@@ -12,6 +12,7 @@ import { demoNoticesFor } from "@/lib/demoNotices";
 import { elevationActive, endElevation, startElevation } from "@/lib/elevation";
 import { adminDecisionsFor } from "@/lib/notifications";
 import { RECOVERY_REASONS } from "@/lib/passwordRecovery";
+import { isSamePerson } from "@/lib/sod";
 import { appStore } from "@/lib/store";
 import { linkUntil } from "@/services/mfa";
 import { requestMemberMfaReset, requestPasswordRecovery } from "@/services/people";
@@ -49,7 +50,7 @@ describe("a member's reset that nobody else in the company could approve, in the
   });
   it("when somebody could approve it meanwhile Selvara decides neither way, and the company asks again", async () => {
     await reset(); const a = last(); await expect(reset()).rejects.toThrow(/already pending/); away("Owen Hart", false); elevate();
-    for (const yes of [true, false]) expect(() => decideApproval(a.id, yes, WHY)).toThrow(/decides it itself/); expect(a.status).toBe("Pending"); expect(DATA.people.find((p) => p.id === "PT-2")!.mfa).toBe(true);
+    for (const yes of [true, false]) expect(() => decideApproval(a.id, yes, WHY)).toThrow(/Selvara does not decide it/); expect(a.status).toBe("Pending"); expect(DATA.people.find((p) => p.id === "PT-2")!.mfa).toBe(true);
     as("admin"); expect(html(<PendingApprovals kinds={[...ASSISTED_RESETS]} />)).toContain(RESET_NOW_YOURS); await expect(reset()).rejects.toThrow(/named approver/); expect(a.status).toBe("Pending");
     await reset("Owen Hart"); expect(a.status).toBe("Withdrawn"); expect(last()).toMatchObject({ status: "Pending", domain: "ws", approverRoles: ["admin", "owner"] });
   });
@@ -57,6 +58,23 @@ describe("a member's reset that nobody else in the company could approve, in the
     DATA.access.push({ id: "AC-T", user: "Kai Test", system: "Cloud", level: "Admin", status: "Active", granted: "2026-01-05" });
     try { await expect(reset()).rejects.toThrow(/needs 2 eligible approver/); expect(html(<MemberResetForm personId="PT-2" close={() => {}} />)).not.toContain(RESET_ASSISTED_NOTE); } finally { DATA.access.pop(); }
     await reset(); expect(withdrawApproval(last().id).status).toBe("Withdrawn"); expect(row("person.mfa.reset.withdrawn").actor).toBe("Jordan Avery");
+  });
+  it("is checked again at the decision, as on the server: the person, their access and whoever asked", async () => {
+    const no = (re: RegExp, a = last()) => { elevate(); expect(() => decideApproval(a.id, true, WHY)).toThrow(re); expect(a.status).toBe("Pending"); as("admin"); };
+    for (const ask of [reset, recover]) {
+      approvals.set({ list: [] }); await ask(); const p = DATA.people.find((x) => x.name === last().subject)!;
+      p.suspended = { at: Date.now(), reason: "On leave" }; no(/not an active member of the company\. Reject this request/); delete p.suspended;
+      p.wsRole = "Process Owner"; no(/holds privileged access now.*Reject this request/); delete p.wsRole;
+      const asker = DATA.people.find((x) => isSamePerson(x.name, "Jordan Avery"))!; const role = asker.wsRole; asker.wsRole = "Member"; no(/Jordan Avery is no longer an active admin of the company/); if (role) asker.wsRole = role; else delete asker.wsRole;
+      elevate(); decideApproval(last().id, true, WHY); expect(last().status).toBe("Approved"); as("admin");
+    }
+  });
+  it("an admin who takes over from the one who asked asks again, also when nobody else could approve theirs", async () => {
+    await reset(); const a = last(); away("Casey Morgan", false); away("Jordan Avery"); as("admin2"); expect(html(<PendingApprovals kinds={[...ASSISTED_RESETS]} />)).toContain(RESET_NOW_YOURS);
+    await reset(); expect(a.status).toBe("Withdrawn"); expect(last()).toMatchObject({ status: "Pending", domain: "admin", requestedBy: "Casey Morgan" }); await expect(reset()).rejects.toThrow(/already pending/);
+  });
+  it("Platform Support does not see it", async () => {
+    await reset(); as("support"); const page = html(<PendingApprovals kinds={[...ASSISTED_RESETS]} assisted />); expect(page).not.toContain("Kai Test"); expect(page).not.toContain("SEC-9"); as("super"); expect(html(<PendingApprovals kinds={[...ASSISTED_RESETS]} assisted />)).toContain("Kai Test");
   });
   it("the forms and the pages say who decides", async () => {
     for (const x of [<MemberResetForm key="a" personId="PT-2" close={() => {}} />, <MemberRecoveryForm key="b" personId="PT-1" close={() => {}} />]) { const t = html(x); expect(t).toContain(RESET_ASSISTED_NOTE); expect(t).not.toContain("Named second approver"); expect(t).toContain(`${PLATFORM_STAFF} must approve`); }

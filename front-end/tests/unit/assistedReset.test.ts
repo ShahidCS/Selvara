@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASSISTED_RESETS, RESET_ASSISTED_BLOCK, RESET_NOW_YOURS, resetPath } from "@/lib/assistedReset";
+import { ASSISTED_RESETS, RESET_ASSISTED_BLOCK, RESET_NOT_HERE, RESET_NOW_YOURS, resetPath } from "@/lib/assistedReset";
 import { RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import type { ResetReview } from "@/lib/resetReview";
 import { runTick } from "@/server/scheduler";
@@ -76,8 +76,29 @@ describe("a member's reset that nobody else in the company could approve", () =>
     const x = await ready(); const rid = await x.id(kind); const casey = await x.colleague("owner"); expect((await x.mine())[0].block).toBe(RESET_NOW_YOURS);
     for (const how of ["approve", "reject", "approve"]) { const r = await x.decide(rid, how); expect(r.status).toBe(409); expect(error(r)).toMatch(/somebody else who can approve this now/); } expect(await x.auth.mfaEnrolled(x.avery.id)).toBe(true); expect(x.link()).toBe("");
     expect(x.told(x.jordan.id, /Your company can now decide it/)).toEqual([expect.objectContaining({ link: "/ws/people", text: expect.stringMatching(/Ask again and name an approver/) })]); // once
-    const again = await x.ask(kind, { approverId: casey.id }); expect(again.status, error(again)).toBe(200); const rows = await x.mine(); expect(rows.find((r) => r.id === rid)!.status).toBe("Withdrawn"); expect(x.log(`approval.${kind}.withdrawn`)[0].target).toMatch(/the company can now decide it/);
+    const again = await x.ask(kind, { approverId: casey.id }); expect(again.status, error(again)).toBe(200); const rows = await x.mine(); expect(rows.find((r) => r.id === rid)!.status).toBe("Withdrawn"); expect(x.log(`approval.${kind}.withdrawn`)[0].target).toMatch(/somebody else in the company could approve it/);
     expect(await x.list()).toEqual([]); expect((await x.decide(rid)).status).toBe(404); expect((await x.call("POST", `ws/approvals/${body<{ id: string }>(again).id}/approve`, { reason: WHY }, casey.cookie)).status).toBe(200);
+  });
+  it.each(KINDS)("%s: an admin who takes over from the one who asked asks again, also when nobody else could approve theirs", async (kind) => {
+    const x = await ready(); const rid = await x.id(kind); const casey = await x.colleague(); x.m(x.jordan.id).status = "Suspended"; expect((await x.mine(casey))[0].block).toBe(RESET_NOW_YOURS);
+    const no = await x.decide(rid); expect(no.status).toBe(409); expect(error(no)).toMatch(/A Company Admin there asks again/); expect(x.told(x.jordan.id, /can now decide it/)).toHaveLength(0);
+    const again = await x.ask(kind, {}, casey); expect(again.status, error(again)).toBe(200); expect(again.body).toMatchObject({ assisted: true }); expect(x.log(`approval.${kind}.withdrawn`)[0].target).toMatch(/somebody else in the company could approve it/);
+    expect((await x.mine(casey)).map((a) => [a.id === rid, a.status, a.block ?? null])).toEqual([[false, "Pending", RESET_ASSISTED_BLOCK], [true, "Withdrawn", null]]); expect((await x.list()).map((a) => a.requester)).toEqual(["Casey Moss"]);
+    expect(error(await x.ask(kind, {}, casey))).toMatch(/already pending/); expect((await x.decide(body<{ id: string }>(again).id)).status).toBe(200);
+  });
+  it("two super admins who decide at once decide it once", async () => {
+    const x = await ready(); const zed = await x.staff("zed@platform.example", "Zed Orr", "super"); const rid = await x.id(MFA); const reset = x.auth.resetMfa.bind(x.auth); let resets = 0; x.auth.resetMfa = async (id) => { resets++; await new Promise((r) => setTimeout(r, 5)); return reset(id); };
+    const out = await Promise.all([x.decide(rid), x.decide(rid, "approve", zed), x.decide(rid, "reject", zed)]); expect(out.filter((r) => r.status === 200)).toHaveLength(1); expect(resets).toBeLessThanOrEqual(1);
+    expect(x.store.auditLog.filter((e) => e.tenantId === x.NORTH && /^approval\.mfa-reset-member\.(approved|rejected)$/.test(e.action))).toHaveLength(1); expect(x.store.auditLog.filter((e) => e.action.startsWith("platform.assist."))).toHaveLength(1);
+  });
+  it.each(["standard", "regulated"] as const)("on the %s plan nobody in the company decides it by calling the routes, whatever their role, and only the person who asked withdraws it", async (tier) => {
+    const x = await ready(); x.dir.govPlatform.set(x.NORTH, { tier, locks: {} }); const rid = await x.id(MFA);
+    for (const role of ["admin", "owner", "analyst", "auditor", "billing", "employee"]) {
+      const who = await x.member(`${role}@north.example`, `Quinn ${role}`, [x.NORTH, role]); if (role !== "billing") x.m(who.id).duties = ["compliance_lead"];
+      for (const how of ["approve", "reject", "withdraw"]) for (const path of [`ws/approvals/${rid}/${how}`, `team/approvals/${rid}/${how}`, `admin/assisted-requests/${rid}/${how}`]) expect([403, 404], `${role} ${path}`).toContain((await x.call("POST", path, { reason: WHY }, who.cookie)).status);
+      const said = error(await x.call("POST", `ws/approvals/${rid}/approve`, { reason: WHY }, who.cookie)); if (role === "admin" || role === "owner") expect(said).toBe(RESET_NOT_HERE); x.m(who.id).status = "Suspended";
+    }
+    expect(error(await x.call("POST", `ws/approvals/${rid}/approve`, { reason: WHY }, x.jordan.cookie))).toBe(RESET_NOT_HERE); expect((await x.mine())[0].status).toBe("Pending"); expect(await x.auth.mfaEnrolled(x.avery.id)).toBe(true); expect((await x.decide(rid)).status).toBe(200);
   });
   it.each(KINDS)("%s: somebody privileged keeps the stricter rule, by role and by access", async (kind) => {
     const x = await ready(); const who = x.subject(kind); const role = x.m(who).role; x.m(who).role = "owner"; expect(error(await x.ask(kind))).toMatch(/needs 2 eligible approver/); x.m(who).role = role;

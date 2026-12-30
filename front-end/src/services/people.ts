@@ -23,7 +23,7 @@ import { reassignRequestsOf, requestsWith } from "./evidenceRequests";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, contractorBlock, SPONSOR_MSG, type ContractorDetails } from "@/lib/contractors";
 import { API_ON } from "@/lib/rbac";
 import { actorOf, eligibleApprovers, endRecoveryLinks, KIND_MEMBER, logAssisted, recoveryBlock, recoveryStale, staffOr, ticketText, validateResetFields } from "./mfa";
-import { PLATFORM_STAFF, RESET_ASSISTED_BLOCK, RESET_NOW_YOURS, RESET_REPLACED, resetPath } from "@/lib/assistedReset";
+import { PLATFORM_STAFF, RESET_ASSISTED_BLOCK, RESET_LEFT, RESET_NOW_YOURS, RESET_PRIVILEGED_NOW, RESET_REPLACED, resetAskerGone, resetPath } from "@/lib/assistedReset";
 import { RECOVERY_HAS_APP, RECOVERY_MEMBER, RECOVERY_REASONS } from "@/lib/passwordRecovery";
 import { wsMeta, wsPost } from "./ws";
 import { mayReceive, RECEIVER_RULE, type OffboardLeft } from "@/lib/offboard";
@@ -62,13 +62,20 @@ const companyCould = (a: Approval) => ROLES.some((r) => r.tenant && hasRole(r.id
 /** What the company reads on a request that Selvara decides: who does, or that it can decide it itself now (production: the server's text). */
 export const assistedText = (a: Approval): string | null => (!isAssisted(a.approverRoles) || a.status !== "Pending" ? null
   : API_ON ? (a as Approval & { block?: string | null }).block ?? RESET_ASSISTED_BLOCK : companyCould(a) ? RESET_NOW_YOURS : RESET_ASSISTED_BLOCK);
-const assistedBlock = (a: Approval) => (isAssisted(a.approverRoles) && companyCould(a) ? "The company has somebody else who can approve this now, so it decides it itself." : null);
-/** Who decides a reset or recovery of `p` (the server's ws/people.ts whoDecides), with its approvers. One that waits for Selvara is withdrawn when the
- *  company can decide it itself now, by `filed`, once the fields are checked. */
+const assistedBlock = (a: Approval) => (isAssisted(a.approverRoles) && companyCould(a) ? "The company has somebody else who can approve this now, so Selvara does not decide it." : null);
+/** Why Selvara can no longer approve it, or null: the server's checks at the decision (server/assistedReset.ts). */
+function assistedStale(a: Approval): string | null {
+  if (!isAssisted(a.approverRoles)) return null;
+  const p = findPerson(String(a.payload.personId)); if (!p || p.suspended) return RESET_LEFT;
+  const asker = DATA.people.find((x: any) => isSamePerson(x.name, a.requestedBy)); if (asker && (asker.suspended || memberRole(asker) !== ADMIN_ROLE)) return resetAskerGone(a.requestedBy);
+  return isPrivilegedPerson(p) ? RESET_PRIVILEGED_NOW : null;
+}
+/** Who decides a reset or recovery of `p` (the server's ws/people.ts whoDecides), with its approvers. One that waits for Selvara is withdrawn once
+ *  somebody else than whoever asked for it could approve it, by `filed`, when the fields are checked. */
 function whoDecides(kind: string, p: any, what: "reset" | "request", pending: string) {
   const eligible = eligibleMemberApprovers(p.name); const needs: 1 | 2 = isPrivilegedPerson(p) ? 2 : 1; const path = resetPath(needs, eligible.length);
   const open = approvals.get().list.find((a) => a.status === "Pending" && a.kind === kind && isSamePerson(a.subject, p.name));
-  if (open && !(path === "company" && isAssisted(open.approverRoles))) throw new SodError(pending);
+  if (open && !(isAssisted(open.approverRoles) && companyCould(open))) throw new SodError(pending);
   if (path === "refused") throw new SodError(`This ${what} needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
   const assisted = path === "platform";
   const filed = () => { if (!open) return; open.status = "Withdrawn"; open.decidedReason = RESET_REPLACED; approvals.set((s) => ({ list: [...s.list] })); settle(); };
@@ -123,9 +130,9 @@ export function requestPasswordRecovery(input: ResetFields & { personId: string 
   });
 }
 recoveryBlock[RECOVERY_MEMBER] = assistedBlock;
-recoveryStale[RECOVERY_MEMBER] = (a) => recoveryPersonWhy(findPerson(String(a.payload.personId)));
+recoveryStale[RECOVERY_MEMBER] = (a) => assistedStale(a) ?? recoveryPersonWhy(findPerson(String(a.payload.personId)));
 registerKind(KIND_MEMBER, {
-  withdrawUnelevated: true, block: assistedBlock,
+  withdrawUnelevated: true, block: assistedBlock, stale: assistedStale,
   describe: ticketText,
   apply: (a) => {
     logAssisted(a); const u = findPerson(String(a.payload.personId)); if (!u) return;

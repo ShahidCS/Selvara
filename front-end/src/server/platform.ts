@@ -602,8 +602,11 @@ export class MemoryPlatform implements Platform {
     if (active.some((m) => (m.role === "admin" || m.role === "owner") && m.userId !== a.requestedBy && m.userId !== uid && !a.forbid.includes(m.userId))) return "has-approver";
     if (!approve) { a.status = "Rejected"; a.decidedReason = why; await both("Platform", "rejected", how, `${verb}.rejected`, `${person}; reason: ${why}`); await this.store.audit(entry); return "ok"; }
     if (!active.some((m) => m.userId === uid && m.role !== "admin" && m.role !== "owner") || !active.some((m) => m.userId === a.requestedBy && m.role === "admin") || (await this.dir.inSeveralCompanies(uid))) return "conflict";
-    await holding({ owner: null, what: "a platform decision (d.plat.resetDecide)", tenantId: null, userId, handle: PLATFORM_DECISION, chains: new Set() }, apply);
-    a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.status = "Approved"; a.decidedReason = why;
+    if (a.status !== "Pending") return "not-found"; // decided meanwhile (the database locks the request); taken here, and given back when the reset fails
+    a.status = "Approved";
+    try { await holding({ owner: null, what: "a platform decision (d.plat.resetDecide)", tenantId: null, userId, handle: PLATFORM_DECISION, chains: new Set([a.tenantId]) }, apply); } // it wrote into the company's log
+    catch (e) { a.status = "Pending"; throw e; }
+    a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.decidedReason = why;
     await both("Platform", "approved", how, verb, `${person}; approved by Selvara platform staff (platform-assisted); reason: ${a.payload.reason}; ticket ${a.payload.ticket}; ${a.kind === "mfa-reset-member" ? "effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated" : "a single-use link goes to the person's own email address"}`);
     await this.store.audit(entry); return "ok";
   }

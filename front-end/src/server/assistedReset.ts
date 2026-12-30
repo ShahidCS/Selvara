@@ -5,7 +5,7 @@
    to do: everything that allowed the request (ws/flow.ts checks the same when the company decides). */
 import type { AssistRequest, ResetAnswer } from "./platform";
 import type { AuditRow, Deps } from "./types";
-import { PLATFORM_STAFF } from "@/lib/assistedReset";
+import { PLATFORM_STAFF, RESET_LEFT, RESET_PRIVILEGED_NOW, resetAskerGone } from "@/lib/assistedReset";
 import { RECOVERY_NOT_SENT, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
 import { requestDecidedText } from "@/lib/requestPath";
 import { resetKeepsPasskeys, supportResets } from "./mfaReset";
@@ -16,17 +16,17 @@ import { activeMembers, applyMfaReset, mailMfaReset, personOf, privileged } from
 
 export const RESET_OWN = "You belong to this company or to this request, so another platform super admin decides it.";
 const REFUSED: Record<Exclude<ResetAnswer, "ok">, { code: number; error: string }> = { ...ASSIST_REFUSED, own: { code: 403, error: RESET_OWN },
-  "has-approver": { code: 409, error: "The company has somebody else who can approve this now, so it decides it itself. Whoever asked is told to ask again and name an approver." },
+  "has-approver": { code: 409, error: "The company has somebody else who can approve this now, so Selvara does not decide it. A Company Admin there asks again, and this request is then withdrawn." },
   conflict: { code: 409, error: "The person or the requester has another role or access now. Reject this request." } };
 const SEVERAL = "This person belongs to more than one company. Ask for it in MFA Resets instead.";
 
 /** Why an approval cannot restore the person now, or null. Directory reads: before the decision's transaction (connGuard.ts). */
 async function refusal(d: Deps, row: AssistRequest, userId: string, ip: string): Promise<string | null> {
   const system = { id: "", name: "System", role: "system", tenantId: row.tenantId, ip }; const members = await activeMembers(d, system);
-  if (!members.some((m) => m.userId === userId)) return "This person is not an active member of the company.";
-  if (!members.some((m) => m.userId === row.requestedBy && m.role === "admin")) return `${row.requester || "The requester"} is no longer an active admin of the company.`;
+  if (!members.some((m) => m.userId === userId)) return RESET_LEFT;
+  if (!members.some((m) => m.userId === row.requestedBy && m.role === "admin")) return resetAskerGone(row.requester);
   if (await supportResets(d, userId)) return SEVERAL;
-  if (privileged(await d.ws.tx(system, d.now(), (t) => personOf(d, t, userId, members), { readOnly: true }))) return "This person holds privileged access now, so two people of their company approve it.";
+  if (privileged(await d.ws.tx(system, d.now(), (t) => personOf(d, t, userId, members), { readOnly: true }))) return RESET_PRIVILEGED_NOW;
   const no = row.kind === "mfa-reset-member" ? null : await recoveryRefusal(d, userId, row.tenantId, false, ip); return no === SUPPORT_RECOVERS ? SEVERAL : no;
 }
 

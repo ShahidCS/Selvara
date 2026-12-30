@@ -46,7 +46,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
   useData(); const role = useApp((s) => baseRole(s.role));
   const L = useLayer(); const elev = useElevation();
   useEffect(() => { settle(); const iv = setInterval(settle, 30_000); return () => clearInterval(iv); }, []);
-  const all = approvals.get().list.filter((a) => kinds.includes(a.kind) && (!assisted || isAssisted(a.approverRoles)));
+  const all = approvals.get().list.filter((a) => kinds.includes(a.kind) && (!assisted || (role === "super" && isAssisted(a.approverRoles)))); // Platform Support does not see these
   const pending = all.filter((a) => a.status === "Pending");
   const recent = all.filter((a) => a.status !== "Pending").filter((a, i) => i < 5 || linkUntil(a)); // an unused recovery link stays listed: it can be withdrawn
   const decide = (a: Approval, ok: boolean) => L.openModal(ok ? "Approve request" : "Reject request", (close) => (
@@ -67,6 +67,7 @@ export function PendingApprovals({ kinds, title = "Pending approval", subjectLab
     catch (e) { L.toast(sodMessage(e, "Could not withdraw the request"), false); }
   };
   if (!pending.length && !recent.length) return null;
+  if (assisted && role !== "super") return null;
   const anyNamed = pending.concat(recent).some((a) => !!a.payload.approver);
   return (
     <div className="card" style={pending.length ? { borderLeft: "3px solid var(--warn-ink)" } : undefined}>

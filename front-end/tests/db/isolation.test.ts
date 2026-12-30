@@ -2885,6 +2885,13 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const other = await ask("mfa-reset-member", { by: bo, person: cy }); expect(await decide(zoe, other)).toBe("has-approver"); // Ama could decide what somebody else asked
       expect(applied).toBe(0); expect(await decide(zoe, id, false)).toBe("ok");
     });
+    it("two super admins who decide at once decide it once, and the reset is made once", async () => {
+      const zed = randomUUID(); await admin.query("insert into auth.users (id, email) values ($1, 'zed@staff52.example.test')", [zed]); await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'zed@staff52.example.test', 'Zed Orr', 'Active', $2)", [zed, now]);
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $2)", [zed, now]); await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-53', $2, $3)", [zed, Date.now() - 1000, Date.now() + 1800_000]);
+      const id = await ask(); const before = (await log()).length; let applied = 0; const slow = async () => { applied++; await new Promise((r) => setTimeout(r, 100)); };
+      const out = await Promise.all([decide(zoe, id, true, WHY, slow), decide(zed, id, true, WHY, slow)]); expect(out.sort()).toEqual(["not-found", "ok"]); expect(applied).toBe(1); expect(await log()).toHaveLength(before + 2);
+      expect((await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n).toBe(1);
+    });
     it("never decides a request the company decides itself; the migration runs twice, and only the application calls its functions", async () => {
       const id = await ask("mfa-reset-member", { roles: ["admin", "owner"] }); expect(await decide(zoe, id)).toBe("not-found"); expect(await status(id)).toBe("Pending"); const off = await ask("offboard"); expect(await decide(zoe, off)).toBe("not-found");
       const rows = (await admin.query("select count(*)::int as n from public.approvals")).rows[0].n; await admin.query(MIG); await admin.query(MIG); expect((await admin.query("select count(*)::int as n from public.approvals")).rows[0].n).toBe(rows);

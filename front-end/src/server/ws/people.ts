@@ -220,10 +220,10 @@ export async function withLinks<T extends { id: string; kind: string; status: st
 /** Who may approve the reset or recovery of a member: the company's other active admins and owners. */
 const approversOf = (members: readonly Member[], requesterId: string, personId: string) => members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== requesterId && m.id !== personId);
 /** Who decides a reset or a recovery of `p` asked for by `me` (lib/assistedReset.ts), with the approver it names. Refused while one is pending;
- *  one that waits for Selvara is withdrawn when the company can decide it itself now. */
+ *  one that waits for Selvara is withdrawn once somebody else than whoever asked for it could approve it, as Selvara does not decide it then. */
 async function whoDecides(t: WsTx, r: { body: Record<string, unknown> }, kind: string, p: Person, me: Actor, members: readonly Member[], what: "reset" | "request", pending: string) {
   const needs: 1 | 2 = privileged(p) ? 2 : 1; const eligible = approversOf(members, me.id, p.id); const path = resetPath(needs, eligible.length);
-  const open = (await pendingOf(t, [kind])).find((a) => a.payload.personId === p.id); if (open && !(path === "company" && isAssisted(open.approverRoles))) invalid(pending);
+  const open = (await pendingOf(t, [kind])).find((a) => a.payload.personId === p.id); if (open && !(isAssisted(open.approverRoles) && approversOf(members, open.requestedBy, p.id).length)) invalid(pending);
   if (path === "refused") invalid(`This ${what} needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
   const named = path === "company" ? pickOne(eligible, r.body.approverId, r.body.approver, "Choose a named approver from the eligible people.")! : null;
   if (open) { await t.setApproval(open.id, "Withdrawn", RESET_REPLACED); await t.audit(`approval.${kind}.withdrawn`, `${open.title} (${open.id}); ${RESET_REPLACED}`, "Approval"); await t.audit(`${VERB[kind]}.withdrawn`, `${p.name}; ${RESET_REPLACED}`, "Access"); }
