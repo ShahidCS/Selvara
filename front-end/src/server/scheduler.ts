@@ -32,7 +32,7 @@
 import { auditChainCheck, auditCheckpointJob, BUDGET_MS } from "./auditChainJob";
 import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
-import { FOUR_EYES_DECIDED_IN, SERVER_KINDS, delegationRecipients, isoDayOf } from "@/lib/rulesWs";
+import { FOUR_EYES_DECIDED_IN, POLICY_APPROVE_KIND, SERVER_KINDS, delegationRecipients, isoDayOf } from "@/lib/rulesWs";
 import { dutiesOf, type Duty } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
@@ -46,12 +46,12 @@ import { randomUUID } from "node:crypto";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { sweepRisk, type Risk } from "./ws/risk";
 import { decayStale, sweepExceptions } from "./ws/assurance";
-import { acknowledgesPolicies, sweepPolicies, type Policy } from "./ws/policies";
+import { acknowledgesPolicies, keptOutOfNext, sweepPolicies, type Policy } from "./ws/policies";
 import { PEOPLE_KINDS, sweepPeople } from "./ws/people";
 import { EXPIRED_TOLD_MS, recordPath, requestLink, sweepApprovals, tellAboutRecord } from "./ws/common";
 import { sweepAccess } from "./ws/access";
 import { delegationMail, sweepDelegations, type Delegation } from "./ws/delegation";
-import { remindersFor, tellApproverGone, type Deciders } from "./ws/namedApprover";
+import { namedIn, remindersFor, tellApproverGone, type Deciders } from "./ws/namedApprover";
 import { sweepTeam } from "./expiry";
 import type { Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
@@ -249,7 +249,8 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
     const span = a.expiresAt - a.createdAt; if (span <= 0 || a.approverRoles.includes("platform")) continue;
     const done = ((t.now - a.createdAt) / span) * 100; const stage = [...APPROVAL_STAGES].reverse().find((s) => done >= s);
     if (!stage || !(await once(t, `approval.${a.id}.${stage}`))) continue;
-    const { ids, gone } = await remindersFor(t, who, a); if (gone) await tellApproverGone(t, a);
+    const all = await remindersFor(t, who, a); const out = a.kind === POLICY_APPROVE_KIND ? await keptOutOfNext(t, a, who) : []; // an undecided emergency change (SOD_MATRIX section 5)
+    const barred = out.includes(namedIn(a)); const ids = barred ? [] : all.ids.filter((id) => !out.includes(id)); if (all.gone || barred || (all.ids.length && !ids.length)) await tellApproverGone(t, a);
     for (const id of ids) await t.notify(id, `Reminder: "${a.title.slice(0, 120)}" waits for a decision. It expires ${new Date(a.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC.`, requestLink(who.people.get(id)?.role, a));
     n++; await t.audit("approval.reminder.sent", `${a.title} (${a.id}): ${stage}% of its window; ${ids.length} approver${ids.length === 1 ? "" : "s"} reminded`, "Approval", true);
   }

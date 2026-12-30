@@ -207,7 +207,7 @@ export const nextApprovalLog = (name: string, change: string): string => `${name
 /** An emergency change of a policy that nobody could decide now: before it is published (no `change`), and while it waits. */
 export function emergencyNobodyText(x: { dueBy: string; regulated: boolean; change?: string }): string {
   const who = x.regulated ? "owner or Compliance Lead" : "company admin or owner";
-  return `Nobody in your company can decide ${x.change ? `emergency change ${x.change}` : "this emergency change"} now. It needs an active ${who} who did not write, edit or publish it. ${x.change ? "It" : "You can still publish it: it"} waits for a decision until the end of ${x.dueBy}. Until then this policy cannot have another emergency change, and a change nobody decides in time is taken out of force. ${x.regulated ? "Resume or invite an owner, or give a colleague the Compliance Lead duty, in Team & Rules." : "Resume or invite an admin or owner in Team & Rules."}`;
+  return `Nobody in your company can decide ${x.change ? `emergency change ${x.change}` : "this emergency change"} now. It needs an active ${who} who did not write, edit or publish it. ${x.change ? "It" : "You can still publish it: it"} waits for a decision until the end of ${x.dueBy}. Until then this policy cannot have another emergency change. A change nobody decides in time is taken out of force, and the next version then needs the normal approval. ${x.regulated ? "Resume or invite an owner, or give a colleague the Compliance Lead duty, in Team & Rules." : "Resume or invite an admin or owner in Team & Rules."}`;
 }
 export const emergencyNobodyLog = (dueBy: string): string => `; nobody in the company can decide it now, so it waits until ${dueBy}`;
 export { nameOf as emergencyName };

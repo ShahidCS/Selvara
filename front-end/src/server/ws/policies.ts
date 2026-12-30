@@ -53,6 +53,7 @@ import {
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 import type { Deps } from "../types";
+import { decides, type Deciders } from "./namedApprover";
 import { approversAmong, approversFor, approvalsView, asMember, decidingRole, invalid, membersOf, modAllowed, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers, baseOf, tellAboutRecord, recordPath } from "./common";
 import { POLICY_APPROVER_NOT_ELIGIBLE, leadsProgramme } from "@/lib/duties";
 import { assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
@@ -157,9 +158,12 @@ function exceptionBlock(t: WsTx, me: Actor, x: PolicyException, v: Version | und
     || approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((y) => y.by) }, t.now);
 }
 /* ---------- owner decision 2026-12-30: an undecided emergency change (lib/policyEmergency.ts) ---------- */
-/** The active members, the signed-in person among them, whose role or duty decides a policy request of this kind. Read from the directory's
- *  rows before the unit of work (connGuard.ts). */
-export const policyDeciders = (rows: readonly MemberRow[], me: Actor, kind = POLICY_APPROVE_KIND): string[] => approversAmong(rows, { ...me, id: "" }, "policies", { kind, approverRoles: ["admin", "owner"] }).map((m) => m.id);
+const POLICY_APPROVERS = ["admin", "owner"];
+/** The active members, the signed-in person among them, whose role or duty decides a policy request of this kind. A version is approved by an
+ *  admin or owner only, so a Compliance Lead of another role decides emergency changes and no version. Read from the directory's rows before the
+ *  unit of work (connGuard.ts). */
+export const policyDeciders = (rows: readonly MemberRow[], me: Actor, kind = POLICY_APPROVE_KIND): string[] =>
+  approversAmong(kind === POLICY_APPROVE_KIND ? rows.filter((m) => POLICY_APPROVERS.includes(m.role)) : rows, { ...me, id: "" }, "policies", { kind, approverRoles: POLICY_APPROVERS }).map((m) => m.id);
 /** Who published an emergency change and who wrote its text. */
 const involvedIn = (x: PolicyException, vs: Version[]) => [x.byId, ...vs.flatMap((v) => [...excludedIds(v)])];
 /** The rule of the working version while an emergency change of the policy is undecided (null: none is): `deciders` from policyDeciders. */
@@ -167,12 +171,19 @@ const nextRule = (p: Policy, w: Version | undefined, deciders: readonly string[]
   nextApprovalOf(p.versions, p.exceptions ?? [], involvedIn, deciders, [p.ownerId, w?.submittedById ?? "", ...(w ? excludedIds(w) : [])].filter(Boolean));
 /** Why these people (the named approver, and whoever acts for them) cannot approve the version (null: they may). */
 const nextBlock = (r: NextApproval | null, ...ids: (string | undefined)[]): string | null => (r && !r.sole && ids.some((id) => !!id && r.people.includes(id)) ? nextApprovalText(r.change) : null);
+/** Whom an undecided emergency change keeps out of the approval this request asks for ([]: nobody), for its reminders (scheduler.ts). */
+export async function keptOutOfNext(t: WsTx, a: ApprovalRow, who: Deciders): Promise<string[]> {
+  const p = (await t.get<Policy>("policy", String(a.payload.policyId ?? a.subject ?? "")))?.data; if (!p) return [];
+  const any = { kind: POLICY_APPROVE_KIND, approverRoles: POLICY_APPROVERS, forbid: [], requestedBy: "", payload: {} };
+  const r = nextRule(p, work(p), [...who.people].filter(([id, m]) => POLICY_APPROVERS.includes(m.role) && decides(who, id, any)).map(([id]) => id)); return r && !r.sole ? r.people : [];
+}
 /** Which of them may only because nobody else could: their name (null: neither needs it). */
 const soleName = (r: NextApproval | null, ...who: { id?: string; name?: string }[]): string | null => (r?.sole ? who.find((x) => !!x.id && r.people.includes(x.id))?.name ?? null : null);
 /** What a manager's screens show of it: the rule by name, and the emergency changes nobody could decide now. `who`: policyDeciders of the approval of a
  *  policy and of an emergency change, read once for every policy. */
 function emergencyFacts(p: Policy, me: Actor, now: number, who: { approve: readonly string[]; emergency: readonly string[] }, names: ReadonlyMap<string, string>): { nextApproval: NextApproval | null; emergencyNotes: EmergencyNotes } {
-  const w = work(p); const r = nextRule(p, w, who.approve); const regulated = me.tier === "regulated";
+  // a draft is submitted by the policy's owner, whoever submitted it before
+  const w = work(p); const r = nextRule(p, w?.status === "Draft" ? { ...w, submittedById: p.ownerId } : w, who.approve); const regulated = me.tier === "regulated";
   const nobody = (out: string[]) => !who.emergency.some((id) => !out.includes(id)); const waiting: Record<string, string> = {};
   for (const x of (p.exceptions ?? []).filter((y) => y.status === "Pending")) if (nobody(involvedIn(x, versionsOf(p.versions, x, p.exceptions)))) waiting[x.id] = emergencyNobodyText({ dueBy: x.dueBy, regulated, change: emergencyName(x) });
   const known = new Map(p.versions.flatMap((v) => [[v.authorId, v.author], [v.lastEditorId, v.lastEditor], ...v.editorIds.map((id, i) => [id, v.editors[i]]), [v.emergencyPublisher?.byId, v.emergencyPublisher?.by]] as [string, string][]).concat((p.exceptions ?? []).map((x) => [x.byId, x.by])));

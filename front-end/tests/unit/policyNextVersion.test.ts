@@ -6,6 +6,7 @@ import { MemoryPlatform } from "@/server/platform";
 import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
+import { runTick } from "@/server/scheduler";
 import type { Deps } from "@/server/types";
 import type { Actionable } from "@/lib/actionable";
 import type { PolicyReading } from "@/lib/policyReading";
@@ -96,6 +97,11 @@ describe("the next version while an emergency change is undecided", () => {
     const r = await approve(c, id); expect(r.status).toBe(403); expect(err(r)).toBe(BLOCK); expect((await pol(j, id)).versions.at(-1)!.status).toBe("In review");
     await drop(o); expect(await toApprove(c)).toHaveLength(1); ok(await approve(c, id));
   });
+  it("somebody suspended, somebody who left and an admin of another company do not count as somebody else", async () => {
+    const { jordan: j, casey: c, id } = await undecided(); const o = await owen(); const r = await robin(); expect((await pol(j, id)).nextApproval).toMatchObject({ sole: false });
+    const other = dir.addCompany("contoso", "Contoso Test"); dir.addMember(other, o.id, "admin"); await drop(o); dir.memberships.splice(dir.memberships.findIndex((y) => y.userId === r.id), 1); // Owen is still active in the other company
+    expect((await pol(j, id)).nextApproval).toMatchObject({ sole: true }); ok(await post(j, `${id}/submit`, { approverId: c.id })); ok(await approve(c, id));
+  });
   it("they can still send the version back, and it ends when the emergency change is decided", async () => {
     const { jordan: j, casey: c, id } = await undecided(); ok(await post(j, `${id}/submit`, { approverId: c.id })); const o = await owen();
     ok(await post(c, `${id}/return`, { reason: "The scope needs another line", hash: (await read(c, id)).hash }));
@@ -117,9 +123,45 @@ describe("the next version while an emergency change is undecided", () => {
     dir.govPlatform.set(ACME, { tier: "regulated", locks: {} }); const o = await owen(); const c = await casey(); const id = await create(o); await publish(c, id); await edit(o, id);
     expect((await pol(o, id)).nextApproval).toMatchObject({ sole: true }); const lead = await member("noor@northwind.example", "owner", "Noor Salem"); expect((await pol(o, id)).nextApproval).toMatchObject({ sole: false }); expect(lead.id).toBeTruthy();
   });
+  it("on the Regulated plan a Compliance Lead of another role, who approves no policy, does not count as somebody else", async () => {
+    dir.govPlatform.set(ACME, { tier: "regulated", locks: {} }); const o = await owen(); const c = await casey(); const lee = await member("lee@northwind.example", "owner", "Lee Park"); const n = await member("noor@northwind.example", "analyst", "Noor Salem");
+    dir.memberships.find((y) => y.userId === n.id)!.duties = ["compliance_lead"]; const id = await create(o); await publish(c, id); // Owen wrote the change; Lee owns the policy now and wrote the next version
+    ok(await post(c, `${id}/owner`, { successorId: lee.id, reason: "The owner changed teams" })); await edit(lee, id, "Written by the new owner.");
+    const w = (ws.rows.get(`${ACME}\u0000policy\u0000${id}`)!.data as unknown as Policy).versions.at(-1)!; Object.assign(w, { author: "Lee Park", authorId: lee.id, lastEditor: "Lee Park", lastEditorId: lee.id, editorIds: [lee.id], editors: ["Lee Park"] });
+    expect((await pol(lee, id)).nextApproval).toMatchObject({ sole: true }); expect((await post(lee, `${id}/submit`, { approverId: n.id })).status).toBe(400);
+    ok(await post(lee, `${id}/submit`, { approverId: o.id })); expect(await toApprove(o)).toHaveLength(1); ok(await approve(o, id));
+  });
+  it("whoever submitted an earlier try of the draft does not count as the one who submits it now", async () => {
+    const { jordan: j, casey: c, id } = await undecided(); const r = await robin(); const o = await owen();
+    ok(await post(j, `${id}/submit`, { approverId: r.id })); ok(await post(j, `${id}/return`, { reason: "The scope needs another line" })); expect((await pol(j, id)).versions.at(-1)!.submittedById).toBe(j.id);
+    const p = ws.rows.get(`${ACME}\u0000policy\u0000${id}`)!.data as unknown as Policy; p.versions.at(-1)!.submittedById = o.id; await drop(r); // the draft came back from another owner's submission
+    expect((await pol(j, id)).nextApproval).toMatchObject({ sole: false }); expect(err(await post(j, `${id}/submit`, { approverId: c.id }))).toBe(BLOCK);
+  });
+});
+
+describe("the reminder of a review whose approver may not approve it now", () => {
+  const remind = async () => { clock += 13 * 3_600_000; await runTick(d, ["approval-reminders"]); }; const told = (w: Who, re: RegExp) => store.notices.filter((n) => n.userId === w.id && re.test(n.text)).map((n) => n.text);
+  it("goes to nobody: the policy's owner is told to name another approver, once, and not why", async () => {
+    const { jordan: j, casey: c, id } = await undecided(); ok(await post(j, `${id}/submit`, { approverId: c.id })); await owen(); await remind(); await remind();
+    expect(told(c, /^Reminder:/)).toEqual([]); expect(told(j, /can no longer decide/)).toEqual([expect.stringMatching(/^Casey Morgan can no longer decide ".*"\. The policy's owner names another approver on the policy's page\.$/)]);
+    expect(logged("approval.reminder.sent")[0]).toContain("0 approvers reminded");
+  });
+  it("goes to the named approver, not to a delegate who published the change", async () => {
+    const { jordan: j, casey: c, id } = await undecided(); const o = await owen(); ok(await post(j, `${id}/submit`, { approverId: o.id }));
+    const token = body<{ token: string }>(await call("POST", "me/step-up", { purpose: "delegation:create", method: "totp", password: PW, code: await code(o.email) }, o.cookie)).token;
+    ok(await call("POST", "ws/delegations", { toId: c.id, days: 3, reason: "Annual leave week", stepUp: token }, o.cookie)); await remind();
+    expect(told(o, /^Reminder:/)).toHaveLength(1); expect(told(c, /^Reminder:/)).toEqual([]); expect(told(j, /can no longer decide/)).toEqual([]);
+  });
+  it("goes to the publisher when nobody else could approve it", async () => {
+    const { jordan: j, casey: c, id } = await undecided(); ok(await post(j, `${id}/submit`, { approverId: c.id })); await remind(); expect(told(c, /^Reminder:/)).toHaveLength(1); expect(told(j, /can no longer decide/)).toEqual([]);
+  });
 });
 
 describe("an emergency change nobody could decide now", () => {
+  it("says that a change nobody decides in time sends the next version through the normal approval, as the server then does", async () => {
+    const j = await jordan(); const id = await create(j); const { warning } = body<{ warning: string }>(await publish(j, id)); expect(warning).toMatch(/taken out of force, and the next version then needs the normal approval/);
+    clock += 12 * 86400_000; j.cookie = await login(j.email); expect(err(await post(j, `${id}/emergency`, { reason: "Active incident on the estate, act now" }))).toMatch(/needs the normal approval/);
+  });
   it("is accepted with a warning before and after, and the audit log says so", async () => {
     const j = await jordan(); const id = await create(j); const before = (await pol(j, id)).emergencyNotes; const due = addBusinessDaysIso(clock, 5);
     expect(before).toEqual({ publish: emergencyNobodyText({ dueBy: due, regulated: false }), waiting: {} });
