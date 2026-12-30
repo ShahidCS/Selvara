@@ -169,10 +169,11 @@ const nextRule = (p: Policy, w: Version | undefined, deciders: readonly string[]
 const nextBlock = (r: NextApproval | null, ...ids: (string | undefined)[]): string | null => (r && !r.sole && ids.some((id) => !!id && r.people.includes(id)) ? nextApprovalText(r.change) : null);
 /** Which of them may only because nobody else could: their name (null: neither needs it). */
 const soleName = (r: NextApproval | null, ...who: { id?: string; name?: string }[]): string | null => (r?.sole ? who.find((x) => !!x.id && r.people.includes(x.id))?.name ?? null : null);
-/** What a manager's screens show of it: the rule by name, and the emergency changes nobody could decide now. */
-function emergencyFacts(p: Policy, me: Actor, now: number, rows: readonly MemberRow[], names: ReadonlyMap<string, string>): { nextApproval: NextApproval | null; emergencyNotes: EmergencyNotes } {
-  const w = work(p); const r = nextRule(p, w, policyDeciders(rows, me)); const able = policyDeciders(rows, me, EMG[0]); const regulated = me.tier === "regulated";
-  const nobody = (out: string[]) => !able.some((id) => !out.includes(id)); const waiting: Record<string, string> = {};
+/** What a manager's screens show of it: the rule by name, and the emergency changes nobody could decide now. `who`: policyDeciders of the approval of a
+ *  policy and of an emergency change, read once for every policy. */
+function emergencyFacts(p: Policy, me: Actor, now: number, who: { approve: readonly string[]; emergency: readonly string[] }, names: ReadonlyMap<string, string>): { nextApproval: NextApproval | null; emergencyNotes: EmergencyNotes } {
+  const w = work(p); const r = nextRule(p, w, who.approve); const regulated = me.tier === "regulated";
+  const nobody = (out: string[]) => !who.emergency.some((id) => !out.includes(id)); const waiting: Record<string, string> = {};
   for (const x of (p.exceptions ?? []).filter((y) => y.status === "Pending")) if (nobody(involvedIn(x, versionsOf(p.versions, x, p.exceptions)))) waiting[x.id] = emergencyNobodyText({ dueBy: x.dueBy, regulated, change: emergencyName(x) });
   const known = new Map(p.versions.flatMap((v) => [[v.authorId, v.author], [v.lastEditorId, v.lastEditor], ...v.editorIds.map((id, i) => [id, v.editors[i]]), [v.emergencyPublisher?.byId, v.emergencyPublisher?.by]] as [string, string][]).concat((p.exceptions ?? []).map((x) => [x.byId, x.by])));
   const publish = me.role === "admin" && w && !policyEmergencyBlock(me.role, w.status, emergencyWaitingBlock(p.exceptions)) && nobody([me.id, ...excludedIds(w)]) ? emergencyNobodyText({ dueBy: addBusinessDaysIso(now, POLICY_EMERGENCY_DAYS), regulated }) : null;
@@ -348,7 +349,7 @@ export function policyRoutes(h: WsHelpers) {
   const data = wsRoute(h, "policies", async (d, _r, c) => { const rows = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const members = rows.map(asMember); return ok(await tx(d, c, async (t) => { // members: before the unit of work (connGuard.ts)
     await lapseEmergencies(t); await lapseReviews(t); await sweepApprovals(t, EMG); await sweepDelegations(t);
     const names = namesOf(members);
-    const manager = ["admin", "owner"].includes(c.actor.role);
+    const manager = ["admin", "owner"].includes(c.actor.role); const who = { approve: policyDeciders(rows, c.actor), emergency: policyDeciders(rows, c.actor, EMG[0]) };
     const ackers = new Set(members.filter((m) => acknowledgesPolicies(m.role)).map((m) => m.id)); // GAP-018: only the people who acknowledge
     const scope = await auditorScope(t); // an auditor: only what is shared with them
     const recs = (await t.list<Policy>("policy")).filter((x) => !scope || scope.policies.has(x.id));
@@ -362,7 +363,7 @@ export function policyRoutes(h: WsHelpers) {
       const done = l ? [...(await ackersOf(t, x.id, l.ver, h))].filter((u) => ackers.has(u)).length : 0;
       const a = l ? myAcks.find((y) => y.policyId === x.id && ackCounts(y, l.ver, h)) : undefined; if (a) mine[x.id] = { at: a.at, ver: a.ver };
       // the status in the spec boards' words, whatever the record was stored with ("Active" before is Approved; lib/policyStatus.ts)
-      const p = { ...(manager ? x.data : forReader(x.data)), status: policyBaseStatus(x.data), acceptance: { required: l ? ackers.size : 0, done }, ...(manager ? emergencyFacts(x.data, c.actor, t.now, rows, names) : {}),
+      const p = { ...(manager ? x.data : forReader(x.data)), status: policyBaseStatus(x.data), acceptance: { required: l ? ackers.size : 0, done }, ...(manager ? emergencyFacts(x.data, c.actor, t.now, who, names) : {}),
         ...(x.data.ownerId === c.actor.id ? { feedback: fb.filter((f) => f.policyId === x.id).map((f) => feedbackView(f, x.data.ownerId, c.actor.id)) } : {}) };
       // an external auditor: mapped controls name only those shared with them, and no member ids
       policies.push(scope ? withoutMemberIds({ ...p, mappedControls: p.mappedControls.filter((id) => scope.controls.has(id)) }) : p);
