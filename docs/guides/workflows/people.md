@@ -123,8 +123,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Change owner | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: Not applicable to people; offboarding transfers the leaver's controls, policies, risks, risk treatment actions, issues and AI systems (see extra action). |
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
-| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. Refused for a member of more than one company (a membership that can come back counts): Selvara platform staff reset them. |
-| Request a password recovery * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; the member has no authenticator; the checks, reason, notes, ticket and named approver of an MFA reset; 24 h; two approvers for a privileged member. Refused for a member of more than one company, for someone who signs in with single sign-on, and while email is not set up. The requester may withdraw it, also after approval while its link is unused. |
+| Request member MFA reset * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; member must have MFA; three identity checks, reason from the list, details, ticket such as SEC-1234, named approver among other admins/owners; 24 h; two approvers for a privileged member. No approver is named while nobody else could approve it for an ordinary member: Selvara platform staff decide it. Refused for a member of more than one company (a membership that can come back counts): Selvara platform staff reset them. |
+| Request a password recovery * | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not for themselves; the member has no authenticator; the checks, reason, notes, ticket and named approver of an MFA reset; 24 h; two approvers for a privileged member. No approver is named while nobody else could approve it for an ordinary member: Selvara platform staff decide it. Refused for a member of more than one company, for someone who signs in with single sign-on, and while email is not set up. The requester may withdraw it, also after approval while its link is unused. |
 | Offboard * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Immediate for a non-privileged person; a privileged person (admin/owner role or Admin-level grant) needs a second admin or owner within 72 h. The leaver's pending access requests are denied and any second approval still waiting on them is closed, so it cannot grant access later. What they own or were asked to do moves to the chosen admin or owner in the same unit of work, counted in person.offboarded (GAP-037, BP-019). A suspended member can be offboarded. · Control, Policy & Risk Owner: As Company Admin. |
 | Withdraw own MFA reset or offboarding request * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only the requester, while pending. · Control, Policy & Risk Owner: Only the requester (offboarding requests), while pending. |
 | See what a person holds before offboarding * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Counts per kind, shown in the Offboard dialog (BP-019). · Control, Policy & Risk Owner: As Company Admin. |
@@ -132,8 +132,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; a member of more than one company (a membership that can come back counts, a suspended one included) is reset by Selvara platform staff only (refused when asked and again when approved); one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
-- Password recovery, for a member who forgot their password before adding an authenticator (owner decision 2026-12-29): asked for and decided as an MFA reset; approving sends a single-use link, valid 60 minutes, to the member's own address. The link ends when the request is withdrawn, a newer one is made or the membership ends. A member of more than one company is restored by Selvara platform staff.
+- MFA reset: requester is an admin, never for themselves; approver is a different admin or owner, never the subject; the named approver (or delegate) must decide; two approvers for a privileged member with the named one among them; a member of more than one company (a membership that can come back counts, a suspended one included) is reset by Selvara platform staff only (refused when asked and again when approved); while nobody else in the company could approve it for an ordinary member, an elevated Selvara super admin who does not belong to the company decides it with a reason (owner decision 2026-12-30, draft for compliance review; SOD_MATRIX section 4), and once somebody could, the company asks again and that request is withdrawn; one vote per person; reason; step-up on approval; database refuses a vote by the requester or subject.
+- Password recovery, for a member who forgot their password before adding an authenticator (owner decision 2026-12-29): asked for and decided as an MFA reset, by Selvara too when nobody else in the company could approve it; approving sends a single-use link, valid 60 minutes, to the member's own address. The link ends when the request is withdrawn, a newer one is made or the membership ends. A member of more than one company is restored by Selvara platform staff.
 - Offboarding: never yourself; privileged person needs a second admin or owner who is not the requester or the subject; never the last admin; an approval is refused when the person named to receive the work is no longer an active admin or owner.
 - Delegation of the named approver slot is admin/owner only, 1-14 days, no chains or loops; a delegate cannot decide a request the delegator raised or is excluded from.
 
@@ -147,9 +147,9 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| MFA reset requested | the named approver | in-app |
+| MFA reset requested | the named approver; when Selvara decides it, every active Platform Super Admin (the company and the kind, never the person) | in-app; Selvara's staff also by email |
 | MFA reset applied | the member | in-app and email |
-| Password recovery requested | the named approver | in-app |
+| Password recovery requested | the named approver; when Selvara decides it, every active Platform Super Admin (the company and the kind, never the person) | in-app; Selvara's staff also by email |
 | Password recovery approved | the member | in-app and email (the link goes only by email) |
 | Delegation created | the delegate | in-app |
 | An offboarding, MFA reset or password recovery is decided, or runs out | the person who asked for it, once (new requests appear in the approvals list and in My Work) | in-app |
@@ -192,7 +192,7 @@ A member is not edited here (member roles change in Team). Company Admins and Ow
 
 **Any approval?**
 
-MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h. Offboarding a privileged person: a second admin or owner, 72 h. Approving either asks for a fresh confirmation bound to that request (BP-029). Offboarding a non-privileged person and adding contractors need no approval.
+MFA reset: named approver (another admin or owner, or their delegate), two approvers for a privileged member, 24 h; for an ordinary member whom nobody else could approve for, Selvara platform staff. Offboarding a privileged person: a second admin or owner, 72 h. Approving either asks for a fresh confirmation bound to that request (BP-029). Offboarding a non-privileged person and adding contractors need no approval.
 
 ## In the demonstration build
 
