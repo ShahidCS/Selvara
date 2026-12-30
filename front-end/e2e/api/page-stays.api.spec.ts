@@ -115,6 +115,31 @@ test("after a save the page stays: typed text is kept, a field nobody typed in s
   expect(errors).toEqual([]); await ctx.close();
 });
 
+test("text typed while a save is still running stays, and can be saved next", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); const kay = await api.member("kay@northwind.example", "admin", "Kay Lindqvist"); const id = await issue(api, "Backups not restored since June", jo.id, jo.cookie);
+  const stored = async () => { const x = ((await api.call("GET", "ws/data/issues", {}, jo.cookie)).body as { issues: { id: string; rootCause: string; corrective: string }[] }).issues.find((i) => i.id === id)!; return [x.rootCause, x.corrective]; };
+  const ctx = await browser.newContext(); const { page, errors } = await open(ctx, api, jo.cookie, `/ws/issues/${id}`); const main = page.locator("main#content");
+  const cause = page.getByLabel("Root cause", { exact: true }), action = page.getByLabel("Corrective action", { exact: true }), save = page.getByRole("button", { name: "Save root cause" });
+  // the change is stored, and its answer waits until the test lets it go
+  let release = () => {}, reached = () => {}, go: Promise<void> | null = null; const call = api.call.bind(api);
+  api.call = async (...a: Parameters<typeof call>) => { const r = await call(...a); if (go && a[0] === "POST" && String(a[1]).endsWith("/rca") && a[3] !== kay.cookie) { reached(); await go; } return r; };
+  /** Presses Save and returns once the change is stored; its answer waits for `release`. */
+  const press = async () => { const stored = new Promise<void>((r) => { reached = r; }); go = new Promise<void>((r) => { release = r; }); await save.click(); await stored; };
+  const answer = () => { go = null; release(); };
+  await cause.fill("  The restore job had no owner"); await press();
+  await cause.fill("The restore job was switched off"); await action.fill("Switch it on again"); answer();
+  await expect(page.locator("#toast")).toContainText("Root cause saved"); await expect(main).not.toHaveAttribute("aria-busy", "true"); expect(await stored()).toEqual(["The restore job had no owner", ""]);
+  await expect(cause).toHaveValue("The restore job was switched off"); await expect(action).toHaveValue("Switch it on again");
+  await save.click(); await expect.poll(stored).toEqual(["The restore job was switched off", "Switch it on again"]); await expect(main).not.toHaveAttribute("aria-busy", "true");
+  // a colleague saves the same field meanwhile: the newer text stays on screen and does not replace theirs
+  await cause.fill("The job was renamed"); await press(); await cause.fill("The job was renamed in May");
+  await ok(api, "POST", `ws/issues/${id}/rca`, { rootCause: "The credentials had expired", corrective: "Rotate them" }, kay.cookie); answer();
+  await expect(action).toHaveValue("Rotate them"); await expect(cause).toHaveValue("The job was renamed in May"); await save.click(); await expect(page.locator("#toast")).toContainText("This record changed since you opened it");
+  expect(await stored()).toEqual(["The credentials had expired", "Rotate them"]); await expect(cause).toHaveValue("The job was renamed in May");
+  expect(errors).toEqual([]); await ctx.close();
+});
+
 test("a root cause typed on an issue stays when a task is added before it is saved", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!); const jo = await api.member("jo@northwind.example", "admin", "Jo Avery"); const id = await issue(api, "Badge reader offline", jo.id, jo.cookie);
