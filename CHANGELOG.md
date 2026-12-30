@@ -6,7 +6,7 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 Work that waits for somebody reaches them: requests, decisions, dates and questions are told to the people concerned and listed in My Work, and pages, guides and messages state the rules in force. The owner's decisions of 2026-12-29 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (46 to 70).
 
-**No new migration: the server stays at schema 51.** One setting changes in Supabase, on staging and on production: **Email OTP expiration**, the lifetime of the link that resets a password (step 3 below).
+**One new migration: the server needs schema 52** (it was 51). Run `supabase/migrations/0052_assisted_member_resets.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It adds two functions, changes no table and no company data, can run while the previous release is live, and can be run twice. One setting changes in Supabase, on staging and on production: **Email OTP expiration**, the lifetime of the link that resets a password (step 3 below).
 
 ### Added
 - **Customers & Usage:** a super admin can ask for a company's plan tier and setting locks, with a ticket and a reason for each lock. The approver reads the tier, each locked setting and its reason, and the company's admins are told in the app and by email when it changes.
@@ -38,6 +38,7 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Trust Center:** people whose access ends when a customer account is revoked are told once, without the reason. The approval email and the visitor's page name the day access ends.
 - **Passkeys** can have a name. The confirmation, the notice and the audit log say which passkey was removed.
 - **Help:** five guides, on acknowledging a policy, requesting access, answering an evidence request, answering a questionnaire and updating an issue.
+- **Resets in a company with nobody else to approve:** when a Company Admin asks for the MFA reset or password recovery of an ordinary member and nobody else in the company could approve it, a Selvara super admin decides it, with a reason. The form and the list in People say so. Both audit logs record the decision, and the member is told as for every reset. Once somebody else in the company could approve it, Selvara no longer decides it: a Company Admin asks again, and the waiting request is then withdrawn (draft for compliance review).
 
 ### Changed
 - **Password reset** links work for 15 minutes.
@@ -85,6 +86,11 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Trust Center:** notices about ended access and a new NDA version go to visitors and to active members whose role opens the Trust Center. While the public page is off, emails carry no link to it.
 - **Custom tests** say that they do not change the status of a control, and link to where a control's test is built.
 - **Help centre:** an article's button shows only when your role can open the page.
+- **External auditors:** the audit log shared with an engagement and the evidence package show the outcome and time of a control exception or a restored control, never who decided it or why. They also leave out who tried to approve an exception while populations were frozen, and whose action a control's status followed. The page and the package say what is left out, and entry numbers and hashes are unchanged (draft for compliance review).
+- **Settings that need a second person:** a request that nobody in the company could approve is refused when it is made, and the message says who is missing and what to do. Requests that Selvara staff can decide are still accepted (draft for compliance review).
+- **Emergency policy changes:** when nobody in the company can decide one, the Company Admin is told before and after publishing: who could decide it, until when it waits, that no other emergency change is possible meanwhile, and that a change nobody decides in time is taken out of force and the next version then needs the normal approval (draft for compliance review).
+- **Policy approval:** while an emergency change is undecided, the person who published it and the people who wrote its text neither are named as the approver of the next version nor approve it, unless nobody else in the company could; the approval window and the audit log then say so. Reminders do not go to somebody who may not approve, and the policy's owner is told once to name another approver (draft for compliance review).
+- **Resets for a company's only admin:** only another active Company Admin confirms the request as the colleague. A Process Owner does not. When there is no other active Company Admin, a contact on record confirms it. A waiting request that a Process Owner confirmed is refused at the approval when the company has no other active Company Admin: reject it and ask again (draft for compliance review).
 
 ### Fixed
 - **Support questions:** the inbox lists every open question, and the link in the email opens it.
@@ -109,10 +115,11 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Trust Center:** View and Download follow the type of the file and are offered only when it can be opened. Unsubscribing is confirmed whether the page is on or off, and the answer to a question stays on screen for signed-in Viewers.
 - **Accessibility:** row actions in MFA Resets, Billing and Rates are named after the person or company, and a company's billing page has its name in the browser title.
 - **Guides and wording:** Team & Rules, risk acceptance, Board evidence, Access rules, questionnaires, billing, audits, evidence, policies and exports state the rules in force.
+- **Deciding a reset:** the identity checks and the ticket are shown in full, and a request about a member says that the person's manager or sponsor confirmed it, as its form asks.
 
 ### Before approving the production release
 1. **v0.8.0 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first, with migration 0051 and, if v0.7.2 was skipped too, migration 0050.
-2. **No migration.** The check query in [SUPABASE.md](docs/guides/SUPABASE.md) returns `51` as the version on `selvara-staging` and on `selvara-production`.
+2. **Migration 0052**, on `selvara-staging`, then on `selvara-production`. The check query in [SUPABASE.md](docs/guides/SUPABASE.md) returns `52`, `true`, `true` and `false`.
 3. **Supabase setting:** set **Email OTP expiration** to **900 seconds** (Authentication, Sign In / Providers, Email) on `selvara-staging`, then on `selvara-production`. Selvara applies the 15 minutes itself too; with the setting, the link in the email ends at the same time. The link of an approved password recovery is Selvara's own and keeps its 60 minutes.
 4. **API keys:** tell the companies that a key ends when the person who created it is no longer an active Company Admin. The company's audit log says who created or asked for each key (`api.key.created`, `api.key.requested`). An integration that uses such a key needs a new one, created by an active admin, before the deploy.
 5. **Readers of the company API, webhooks and the gap file:** tell them what changed (see "API fields" below).
@@ -124,6 +131,9 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
    - **My Work:** ask for a vendor, for access and to join as different people. Each request is a task for whoever decides it, and the person who asked reads the outcome.
    - **Vendor portal:** cancel an emailed questionnaire; the contact is told by email. Without a malware scanner, answer Yes with a comment: the company sees "Evidence not attached".
    - **Support questions:** reply to a question while support has it open. Support is asked to read the reply first.
+   - **Resets:** in a company with one Company Admin, ask for the MFA reset of an ordinary member. An elevated super admin decides it, and both audit logs record it.
+   - **Emergency policy change:** publish one, then try to approve the policy's next version as its publisher. It is refused while somebody else could approve it.
+   - **External auditor:** read the shared audit log of an engagement. An exception shows its outcome and time, not who decided it.
    - **Daily jobs:** let them run once and read the notices of a company with a former admin's key and an agent whose certification ends soon.
 7. **Review:** technical, security, compliance and management review under the organisation's rules. The texts on suspension, closure, erasure, risk acceptance and vendor emails are drafts for compliance, privacy and legal review.
 8. **Not tested:** nothing ran on a hosted environment, with a real GitHub, Microsoft or Google sign-in, or as a rollback.
@@ -145,13 +155,14 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **More notices and emails** are sent. They depend on the mail set-up and on the limit of 10 emails an hour for each address.
 
 ### Rollback
-Prefer a forward fix. Going back to v0.8.0 means promoting the previous deployment. The database stays at schema 51, which v0.8.0 needs. If v0.8.0 was skipped, the previous deployment is v0.7.2, which accepts schema 51 too: settle the points under Rollback in 0.8.0 as well. The whole step has not been tested.
+Prefer a forward fix. Going back to v0.8.0 means promoting the previous deployment. The database stays at schema 52, which v0.8.0 accepts. If v0.8.0 was skipped, the previous deployment is v0.7.2, which accepts schema 52 too: settle the points under Rollback in 0.8.0 as well. The whole step has not been tested.
 
 Settle these before going back:
 1. **Questionnaires with an answer marked "Evidence not attached":** decide them. v0.8.0 shows the comment without the mark, and a clarification on such a questionnaire cannot be sent without the files.
 2. **Requests for a plan tier and setting locks:** decide them. v0.8.0 shows the approver the tier and the number of locks, not each lock and its reason.
 3. **Requests to keep the current plan:** decide them. v0.8.0 shows them as a change to the plan the company already has.
 4. **Notes of AI agents that wait for approval:** decide them. v0.8.0 sends the owners the first 200 characters.
+5. **Resets that wait for Selvara:** decide them. v0.8.0 cannot; the requester withdraws the request, or it runs out after 24 hours.
 
 What stays after going back:
 - **API keys** that were revoked stay revoked, and agents that were lowered stay lowered.
