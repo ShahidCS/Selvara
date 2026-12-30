@@ -119,7 +119,7 @@
     },
     {
       "event": "evidence.package.generated",
-      "when": "evidence package built (reasons of suspensions, and of ending an auditor's access, withheld, and who decided a control exception or restore and why; its note says so)",
+      "when": "evidence package built (reasons of suspensions, and of ending an auditor's access, withheld, and who decided a control exception or restore and why, and whose action a control's status followed; its note says so)",
       "fields": "actor, time, package id, entries, SHA-256"
     },
     {
