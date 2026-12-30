@@ -118,6 +118,8 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
 - **Accessibility:** row actions in MFA Resets, Billing and Rates are named after the person or company, and a company's billing page has its name in the browser title.
 - **Guides and wording:** Team & Rules, risk acceptance, Board evidence, Access rules, questionnaires, billing, audits, evidence, policies and exports state the rules in force.
 - **Deciding a reset:** the identity checks and the ticket are shown in full, and a request about a member says that the person's manager or sponsor confirmed it, as its form asks.
+- **Forms:** what you type or choose while a save is still running stays in every field that stays open, and can be saved next: replies, notes, settings, risk scores and sign-in codes.
+- **Forms:** closing or reopening a support question, or removing a control from a requirement, keeps what you typed or chose there and have not sent.
 
 ### Before approving the production release
 1. **v0.8.0 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first, with migration 0051 and, if v0.7.2 was skipped too, migration 0050.
@@ -133,7 +135,7 @@ Work that waits for somebody reaches them: requests, decisions, dates and questi
    - **My Work:** ask for a vendor, for access and to join as different people. Each request is a task for whoever decides it, and the person who asked reads the outcome.
    - **Vendor portal:** cancel an emailed questionnaire; the contact is told by email. Without a malware scanner, answer Yes with a comment: the company sees "Evidence not attached".
    - **Support questions:** reply to a question while support has it open. Support is asked to read the reply first.
-   - **Resets:** in a company with one Company Admin, ask for the MFA reset of an ordinary member. An elevated super admin decides it, and both audit logs record it.
+   - **Resets:** in a company with one Company Admin and no other Process Owner, ask for the MFA reset of an ordinary member. An elevated super admin decides it, and both audit logs record it.
    - **Emergency policy change:** publish one, then try to approve the policy's next version as its publisher. It is refused while somebody else could approve it.
    - **External auditor:** read the shared audit log of an engagement. An exception shows its outcome and time, not who decided it.
    - **Daily jobs:** let them run once and read the notices of a company with a former admin's key and an agent whose certification ends soon.
@@ -165,6 +167,7 @@ Settle these before going back:
 3. **Requests to keep the current plan:** decide them. v0.8.0 shows them as a change to the plan the company already has.
 4. **Notes of AI agents that wait for approval:** decide them. v0.8.0 sends the owners the first 200 characters.
 5. **Resets that wait for Selvara:** decide them. v0.8.0 cannot; the requester withdraws the request, or it runs out after 24 hours.
+6. **Resets and password recoveries of a company's only admin that a contact on record confirmed:** decide them. v0.8.0 refuses the approval while the company has an active Process Owner.
 
 What stays after going back:
 - **API keys** that were revoked stay revoked, and agents that were lowered stay lowered.
@@ -231,8 +234,7 @@ Security and control fixes from end-to-end testing of every role: signing in and
 
 ### Fixed
 - A page opened from an invitation, sign-in, reset or recovery link stays on screen when the browser remembers a sign-in.
-- What you type or choose in a field while a save is still running stays on the page and can be saved next: replies, notes, forms that stay open, settings, risk scores and sign-in codes.
-- Closing or reopening a support question, or removing a control from a requirement, keeps what you typed or chose there and have not sent.
+- What you type in a field while a save is still running stays on the page and can be saved next.
 
 ### Before approving the production release
 1. **v0.7.2 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first: run migration 0050 on `selvara-staging`, then on `selvara-production`, and its check query in [SUPABASE.md](docs/guides/SUPABASE.md), which returns `true` and `true` after the version. The query in step 2 does not look at 0050.
