@@ -276,6 +276,13 @@ warnings) until the owner reviews them; then `TOOLING_AUDIT_REPORT_ONLY` is remo
 - *2026-12-30.* `npm audit` reported two more High advisories for `tar` 8.0.4 (GHSA-q6pp-gp3x-fc7h, GHSA-qxp6-2fh7-hvwj).
   The owner approved the override `tar` 8.1.12, which clears both. They start at `tar` 8.0.0, so they do not cover the
   `tar` 7 copies inside the native binary; no baseline entry was added.
+- *2026-12-31.* Five more High advisories were listed: four for `ws` (GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr,
+  GHSA-8862-65x6-997w, GHSA-25qv-j4h4-x525) and one for `js-yaml` (GHSA-2xrw-5p2q-h55j). In the npm tree the overrides
+  `ws` 8.23.4 and `js-yaml` 4.3.3 clear them, within the same major version. The native binary carries its own copies
+  (`ws` 8.21.0; `js-yaml` 3.13.1, 4.1.0 and 4.1.1), and so does the newest CLI, 69.12.0, scanned the same day. The owner
+  accepted the five for the binary until 2027-02-09, as sole approver under EX-01; independent confirmation pending.
+  Ratings: not reachable for `ws`, Low for `js-yaml` ([EX-04-BINARY-REVIEW-2026-12.md](EX-04-BINARY-REVIEW-2026-12.md),
+  addition of 2026-12-31). The accepted baseline now holds 69 ids.
 
 ## EX-05 CSP `script-src 'unsafe-inline'`
 

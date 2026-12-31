@@ -760,6 +760,66 @@
       "reason": "Not reachable. Memory exhaustion through automatic pong responses on a WebSocket; ws is used by the Sandbox feature only (vercel sandbox), and the deploy opens no WebSocket. Evidence: call sites in the code compiled into the binary and the CLI's dependency declarations; a runtime file trace of vercel build cannot see code loaded from inside the binary, and vercel deploy was not traced (it needs the token). The deploy runs vercel build (no secret in its environment) and vercel deploy --prebuilt (the only step with the token) on ubuntu-latest. Assessed 2026-12-22 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
       "owner": "@ShahidCS",
       "review_by": "2027-02-09"
+    },
+    {
+      "id": "GHSA-2XRW-5P2Q-H55J",
+      "package": "js-yaml",
+      "severity": "high",
+      "title": "js-yaml: Uncontrolled Resource Consumption",
+      "vulnerable_range": ">=3.0.0 <3.15.3 || >=4.0.0 <4.3.3",
+      "scope": "cli-binary",
+      "versions_in_binary": "3.13.1, 4.1.0, 4.1.1",
+      "reason": "Low. CPU or memory denial of service on crafted YAML. Used to read package-manager files (Yarn lockfiles, workspace files) and in Python analysis; this project uses npm with package-lock.json and has no Python, and any YAML read is this repository's own. Evidence: the binary is the one reviewed on 2026-12-22 (same sha256), with the same call sites and dependency declarations. The deploy runs vercel build with no secret in its environment. Assessed 2026-12-31 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
+      "owner": "@ShahidCS",
+      "review_by": "2027-02-09"
+    },
+    {
+      "id": "GHSA-RX28-C24H-X234",
+      "package": "ws",
+      "severity": "high",
+      "title": "ws: Memory exhaustion DoS via retained backing buffers",
+      "vulnerable_range": ">=8.0.0 <8.23.2",
+      "scope": "cli-binary",
+      "versions_in_binary": "8.21.0",
+      "reason": "Not reachable. Denial of service through a WebSocket peer's traffic; ws is used by the Sandbox feature only (vercel sandbox), and the deploy opens no WebSocket. Evidence: the binary is the one reviewed on 2026-12-22 (same sha256), with the same call sites and dependency declarations. The deploy runs vercel build with no secret in its environment. Assessed 2026-12-31 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
+      "owner": "@ShahidCS",
+      "review_by": "2027-02-09"
+    },
+    {
+      "id": "GHSA-W7P6-25GG-JPPR",
+      "package": "ws",
+      "severity": "high",
+      "title": "ws: DoS via uncaught TypeError when parsing WebSocket frames",
+      "vulnerable_range": ">=8.0.0 <8.23.2",
+      "scope": "cli-binary",
+      "versions_in_binary": "8.21.0",
+      "reason": "Not reachable. Denial of service through a WebSocket peer's traffic; ws is used by the Sandbox feature only (vercel sandbox), and the deploy opens no WebSocket. Evidence: the binary is the one reviewed on 2026-12-22 (same sha256), with the same call sites and dependency declarations. The deploy runs vercel build with no secret in its environment. Assessed 2026-12-31 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
+      "owner": "@ShahidCS",
+      "review_by": "2027-02-09"
+    },
+    {
+      "id": "GHSA-8862-65X6-997W",
+      "package": "ws",
+      "severity": "high",
+      "title": "ws: DoS via unaborted decompression after payload limit exceeded",
+      "vulnerable_range": ">=8.0.0 <8.23.4",
+      "scope": "cli-binary",
+      "versions_in_binary": "8.21.0",
+      "reason": "Not reachable. Denial of service through a WebSocket peer's traffic; ws is used by the Sandbox feature only (vercel sandbox), and the deploy opens no WebSocket. Evidence: the binary is the one reviewed on 2026-12-22 (same sha256), with the same call sites and dependency declarations. The deploy runs vercel build with no secret in its environment. Assessed 2026-12-31 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
+      "owner": "@ShahidCS",
+      "review_by": "2027-02-09"
+    },
+    {
+      "id": "GHSA-25QV-J4H4-X525",
+      "package": "ws",
+      "severity": "high",
+      "title": "ws: DoS via event loop blocking when parsing WebSocket frames",
+      "vulnerable_range": ">=8.0.0 <8.23.4",
+      "scope": "cli-binary",
+      "versions_in_binary": "8.21.0",
+      "reason": "Not reachable. Denial of service through a WebSocket peer's traffic; ws is used by the Sandbox feature only (vercel sandbox), and the deploy opens no WebSocket. Evidence: the binary is the one reviewed on 2026-12-22 (same sha256), with the same call sites and dependency declarations. The deploy runs vercel build with no secret in its environment. Assessed 2026-12-31 (docs/security/EX-04-BINARY-REVIEW-2026-12.md).",
+      "owner": "@ShahidCS",
+      "review_by": "2027-02-09"
     }
   ]
 }

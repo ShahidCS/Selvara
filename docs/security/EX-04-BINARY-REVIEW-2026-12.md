@@ -136,6 +136,14 @@
   - **Where it is used:** by the Sandbox feature only (`vercel sandbox`); the deploy opens no WebSocket.
   - **Rating:** not reachable.
 
+## Addition of 2026-12-31: 5 ids
+
+**Status: approved by the exception owner (@ShahidCS) on 2026-12-31, as sole approver under EX-01; to be confirmed by an independent reviewer when one is appointed.** The binary is the one reviewed above (version 65.12.1, same sha256), so the call sites and the evidence limit are the same; no new trace was made. Review by 2027-02-09.
+
+- **ws 8.21.0 (group 11), 4 ids:** GHSA-RX28-C24H-X234, W7P6-25GG-JPPR, 8862-65X6-997W, 25QV-J4H4-X525. Denial of service through the traffic of a WebSocket peer. The deploy opens no WebSocket. Rating: not reachable.
+- **js-yaml 3.13.1 and 4.1.x (group 8), 1 id:** GHSA-2XRW-5P2Q-H55J. Uncontrolled resource consumption on crafted YAML. Any YAML read is this repository's own. Rating: Low.
+- **Worst case:** a failed or slow build. `vercel build` has no secret in its environment. The CLI meets the token only in the break-glass upload (`VERCEL_UPLOAD_CLI=true`).
+
 ## How the Critical rule will be enforced in code (`check-tooling-audit.mjs`)
 
 A Critical passes only if **all** of these hold. Otherwise it fails as today.
