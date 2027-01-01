@@ -34,7 +34,7 @@ import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { FOUR_EYES_DECIDED_IN, POLICY_APPROVE_KIND, SERVER_KINDS, delegationRecipients, isoDayOf } from "@/lib/rulesWs";
 import { dutiesOf, type Duty } from "@/lib/duties";
-import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
+import { effectiveAll, settingOf, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
@@ -57,6 +57,7 @@ import { sweepTeam } from "./expiry";
 import type { Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
 import { OWN_EXPIRY } from "@/lib/requestPath";
+import { BREACH_SETTING, breachSettingOf } from "@/lib/incidentDecision";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./ws/fields";
 import { ackersOf, contentHash } from "./ws/policyReading";
@@ -259,8 +260,11 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
 }
 
 /** Job 35: the incidents' own sweep, which opening a list or My Work runs too (ws/incidents.ts sweepIncidents): units of work and emails of its own,
- *  after this one (connGuard.ts). */
-const incidentDeadlines = async (_t: WsTx, c: JobCtx): Promise<number> => { c.after.push(async (d) => { await sweepIncidents(d, { id: "", name: "System", role: "system", tenantId: c.tenantId, ip: "system" }); }); return 0; };
+ *  after this one (connGuard.ts), in the time the run has left. */
+const incidentDeadlines = async (_t: WsTx, c: JobCtx): Promise<number> => {
+  const s = { tier: c.tier, setting: breachSettingOf(settingOf(c.settings, BREACH_SETTING)), emails: new Map(c.members.map((m) => [m.id, m.email])), members: c.members.map((m) => ({ id: m.id, name: m.name, role: m.role, active: true, duties: c.duties.get(m.id) ?? [] })) };
+  c.after.push(async (d, left) => (await sweepIncidents(d, { id: "", name: "System", role: "system", tenantId: c.tenantId, ip: "system" }, { left, s })).failed); return 0;
+};
 
 export const JOBS: Job[] = [
   { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none); a Pass stops counting more than 14 days after.", company: controlTestDue },
@@ -423,7 +427,7 @@ async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns:
         const jc: JobCtx = { ...c, after: [], mails: [], settle: [] };
         try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; jc.mails.length = 0; jc.more = false; return j.company!(t, jc); }); }
         catch (e) { if (e instanceof WsConflict) break; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); break; } // a conflict waits for the next tick
-        for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
+        for (const f of jc.after) { try { const no = await f(d, () => turns.time()); if (no) out.jobs[j.id].failed += no; } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
         const ms = mailMs(turns.time()); out.jobs[j.id].failed += await sendWithin(jc.mails.map((f) => () => f(d, ms)), ms, (e) => logFailure(`cron/tick (${j.id}, emails)`, e), (i) => jc.mails[i].held?.());
         await settleMails(d, sys, [...jc.settle!]).catch((e) => { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, emails sent)`, e); });
         more = !!jc.more; if (more && turns.time() <= 0) return; // the rest: when the next run comes to this company

@@ -2,7 +2,7 @@
 
 Not in the source prototype, which had an incident clock on Commitments only. Built after v0.9.0 on the owner's decisions of 2027-01-02 ([DECISIONS.md](../../architecture/DECISIONS.md) 76 to 82). Rules: [SOD_MATRIX.md](../../security/SOD_MATRIX.md) section 41. Who may do what: [incidents](../workflows/incidents.md). Everything about breaches, deadlines and retention is a draft for compliance, privacy and legal review.
 
-React: `src/features/incidents/` (`IncidentsModule.tsx` and `components/`). Rules: `src/lib/incidents.ts`, `incidentSteps.ts`, `incidentDecision.ts`, `incidentRules.ts`, `incidentMerge.ts`, `incidentTexts.ts`, `incidentWork.ts`. Server: `src/server/ws/incidents.ts`, `incidentOps.ts`, `incidentStore.ts`, `incidentRules.ts`, `incidentRequests.ts`, `incidentLeaver.ts`. Demonstration: `src/services/incidentsDemo.ts`, with the same rules.
+React: `src/features/incidents/` (`IncidentsModule.tsx` and `components/`). Rules: `src/lib/incidents.ts`, `incidentSteps.ts`, `incidentDecision.ts`, `incidentRules.ts`, `incidentMerge.ts`, `incidentTexts.ts`, `incidentWork.ts`. Server: `src/server/ws/incidents.ts`, `incidentOps.ts`, `incidentStore.ts`, `incidentMail.ts`, `incidentRules.ts`, `incidentRequests.ts`, `incidentLeaver.ts`. Demonstration: `src/services/incidentsDemo.ts`, with the same rules.
 
 | Feature | React file | Status | Notes |
 |---|---|---|---|
@@ -22,9 +22,9 @@ React: `src/features/incidents/` (`IncidentsModule.tsx` and `components/`). Rule
 ## Hardening (docs/security/SOD_MATRIX.md section 41)
 * **Who sees one** is one rule (`seesIncident`), asked by the server for every list, count, page, change, link, export, task, notice and decision. Anybody else gets "Incident not found.", as for one that does not exist.
 * **Every change** is one unit of work with its timeline entry and its audit entry. A change made on an older copy is refused, and the page asks to read it again.
-* **The breach decision** is never made or confirmed by somebody who leads the incident or led it from the investigation on. The server checks the rule before the person confirms who they are, and again when it stores the decision. A decision is never changed; a new one replaces it.
+* **The breach decision** is never made or confirmed by somebody who leads the incident or led it from the investigation on. Neither a new lead nor a merge takes it away from the last person who can make or confirm it, and whoever decides later is named and told. The server checks the rule before the person confirms who they are, and again when it stores the decision. A decision is never changed; a new one replaces it.
 * **Closing** is a request that a second person decides, who sees the incident, did not ask and never led it. What is missing is checked when it is asked for and again when it is approved. While it waits, nothing on the incident changes.
-* **Deadlines** come from rules that a second person confirmed, and count from the time the company became aware. Moving that time later, or recording a notice as not needed, is not for anybody who leads or led the incident.
+* **Deadlines** come from rules that a second person confirmed, and count from the time the company became aware. Moving that time later, or recording a notice as not needed, is not for anybody who leads or led the incident. A notice about personal data waits for the breach decision.
 * **Privacy:** the audit log and request titles hold ids and fixed words only. Emails and notices name a restricted incident by its id. The company API and the AI Assistant hold no incident.
 
 ## Demonstration and production

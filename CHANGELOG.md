@@ -15,7 +15,7 @@ Incidents have a module of their own: from the report of anybody in the company 
 - **Breach decision:** when personal data was or may have been involved, somebody decides whether it is a personal data breach and who has to be told. Nobody who leads the incident, or led it from the investigation on, decides. Each decision needs a fresh confirmation that it is you and written reasons, and is kept for good; a new one replaces it.
 - **Who decides a breach** is a setting in Team & Rules › Governance: a Privacy Officer, else the Compliance Lead, else another Company Admin (the default); any other Company Admin; or two people. A looser choice needs a second Company Admin. When the decision falls to another Company Admin, it says why.
 - **Notification rules:** the company's own rules for whom to tell and by when. A rule works once somebody who did not write, change or submit it confirms it. The 48-hour customer notice of the standard terms is the first rule. Seven examples from public law can be used as a start; have your legal team check them first.
-- **Deadlines:** the triage creates the notices that apply, counted from the time the company became aware. The people who handle the incident are reminded at half and three quarters of the time, when a notice is overdue, and daily after that, in the app and by email. Selvara sends no notice to an authority, a customer or the people affected: people send it and record when and how.
+- **Deadlines:** the triage creates the notices that apply, counted from the time the company became aware. The people who handle the incident are reminded at half and three quarters of the time, when a notice is overdue, and daily after that, in the app and by email. One email lists everything that is due for a person, and one that could not be sent is tried again. Selvara sends no notice to an authority, a customer or the people affected: people send it and record when and how.
 - **Closing:** the lead or a manager asks, and a second person who sees the incident and never led it approves. The review, the breach decision and the notices have to be complete.
 - **Merging, follow-ups and links:** a report about the same event is merged, a closed incident gets a follow-up, and an incident links to risks, vendors, issues, controls and AI systems. Their pages list the linked incidents a person sees.
 - **Register of breach decisions,** with the outcome and the reasons of each, for people who see the incident.
@@ -27,7 +27,7 @@ Incidents have a module of their own: from the report of anybody in the company 
 ### Changed
 - **Commitments** no longer has an incident clock, its banner and its history. Earlier incidents are in Incidents, with what was recorded then.
 - **Privacy Officer:** giving this duty needs a second Company Admin, also when the identity provider's groups give it. People who hold it keep it.
-- **Duties:** one admin cannot take the Privacy Officer or Compliance Lead duty away while an open incident waits for a breach decision that only this member can make by it.
+- **Duties:** one admin cannot take the Privacy Officer or Compliance Lead duty away while an incident is open on which only this member decides by it, also after the decision.
 - **Offboarding** hands over the incidents a person leads and takes their name off the incidents they were named on. An incident that the new person may not lead is left without a lead, and its managers find it in My Work.
 - **Issues:** an action from an incident's review is an issue with the incident's id as its source. Everybody who opens Issues reads the id; the incident itself opens only for its own people. The company API and the AI Assistant get neither.
 - **Emails about incidents** have a limit of their own, 40 an hour for each address. Other emails keep the limit of 10.
@@ -56,6 +56,7 @@ Incidents have a module of their own: from the report of anybody in the company 
 - **Reminders once a day:** the scheduler runs at 04:07 UTC (exception EX-11). Opening Incidents or My Work gives the reminders that are due at once. A company with a deadline shorter than a day should not rely on the emails alone.
 - **Incidents started before** keep their number and their deadline. An open one is under investigation without a lead, and a breach decision is missing. A closed one says that one person closed it.
 - **The first scheduled run** reminds about clocks that still run, also when their deadline has passed.
+- **Emails that wait:** when the email provider does not answer, a page opens anyway and the emails follow with a later check. The result of job 35 counts them as failed.
 - **Small companies:** closing an incident needs somebody who never led it, and so does the breach decision. A company with one person who can do this is told whom to name or invite.
 - **Pages left open:** the clock's buttons on a Commitments page opened before the update no longer work. Reload the page.
 - **Notification rules:** only the 48-hour customer notice works from the start. Add the company's own rules before they are needed.

@@ -126,13 +126,13 @@ export function noticesFor(x: Incident, rules: readonly IncidentRule[], notices:
     const m = ruleMatch(r, x); if (!m.applies) continue;
     const has = notices.find((k) => k.ruleId === r.id);
     if (has) { if (has.byData && !m.byData && has.status !== "Sent") out.update.push({ ...again(has, x.awareAt), byData: false }); continue; }
-    const asked = !!decision && r.recipient !== "other" && tells(decision.outcome, r.recipient);
+    const asked = !!decision && (r.recipient !== "other" || r.personalData) && tells(decision.outcome, r.recipient);
     if (m.byData && decision && !tells(decision.outcome, r.recipient)) continue; // settled: it is no breach, or nobody of this kind is told
     out.add.push({ id: incNoticeId(x.id, n++), incidentId: x.id, ruleId: r.id, recipient: r.recipient, name: r.name, hours: r.hours, source: r.source, dueAt: r.hours === null ? null : x.awareAt + r.hours * HOUR,
       status: m.byData && !decision ? "Waiting for decision" : "Due", byData: m.byData, ...(r.personalData ? { data: true as const } : {}), ...(asked ? { requiredBy: decision.id } : {}), createdAt: now, notified: {}, sends: [] });
   }
-  // the answer "no personal data" was wrong: what only personal data asked for runs again, also when its rule was retired or changed meanwhile
-  if (!decision && x.personalData !== "no") for (const k of notices) if (k.byData && k.status === "Not needed" && !out.update.some((u) => u.id === k.id)) out.update.push({ ...again(k, x.awareAt), status: "Waiting for decision" });
+  // the answer "no personal data" was wrong: what a rule about personal data asked for runs again, also when its rule was retired or changed meanwhile, or somebody set it aside
+  if (!decision && x.personalData !== "no") for (const k of notices) if ((k.byData || k.data) && k.status === "Not needed" && !out.update.some((u) => u.id === k.id)) out.update.push({ ...again(k, x.awareAt), status: "Waiting for decision", byData: true });
   return out;
 }
 const OPEN = { status: "Due" as const, waivedWhy: null, waivedBy: null, waivedById: null, waivedAt: null };
@@ -146,15 +146,16 @@ const forBreach = (n: IncidentNotice): boolean => n.byData || !!n.data || !!n.by
 export const tells = (o: BreachOutcome, r: Recipient): boolean => o.breach && (r === "other" || o[r]);
 const waive = (n: IncidentNotice, why: string, by: { id: string; name: string } | null, at: number): IncidentNotice => ({ ...n, status: "Not needed", requiredBy: null, waivedWhy: why, waivedBy: by?.name ?? null, waivedById: by?.id ?? null, waivedAt: at });
 /** What a breach decision does to the notices. Waiting ones become due or not needed, by recipient; what an earlier decision settled is settled again.
- *  A notice the severity or a person asked for stays due. When the decision says to tell somebody, every open notice to them is needed until a new
- *  decision; when none is open and none about personal data was sent, one a manager set aside is due again, or else one is added without a deadline.
+ *  A notice the severity or a person asked for stays due. When the decision says to tell somebody, every open notice to them, and every one of a rule
+ *  about personal data that was set aside, is needed until a new decision (somebody else than these three: only the rules about personal data); when none
+ *  is open and none about personal data was sent, one a manager set aside is due again, or else one is added without a deadline.
  *  Sent notices never change. */
 export function applyDecision(x: Pick<Incident, "id" | "awareAt">, notices: readonly IncidentNotice[], o: BreachOutcome, decisionId: string, by: { id: string; name: string }, at: number): NoticeChange {
   const out: NoticeChange = { add: [], update: [] };
   for (const n of notices) {
     if (n.status === "Sent") continue;
     const settled = n.byData || !!n.byDecision; // only the decision settles it
-    if (tells(o, n.recipient)) { if (settled || (n.status === "Due" && n.recipient !== "other")) out.update.push({ ...again(n, x.awareAt), requiredBy: decisionId }); }
+    if (tells(o, n.recipient)) { if (settled || n.data || (n.status === "Due" && n.recipient !== "other")) out.update.push({ ...again(n, x.awareAt), requiredBy: decisionId }); }
     else if (settled && n.status !== "Not needed") out.update.push(waive(n, o.breach ? `The breach decision ${decisionId} does not ask for it.` : `Decided: not a personal data breach (${decisionId}).`, by, at));
     else if (n.status === "Due" && n.requiredBy) out.update.push({ ...n, requiredBy: null });
   }
@@ -228,13 +229,15 @@ export function sendBlock(p: Person, x: Incident, n: IncidentNotice, f: Partial<
 export const recordSend = (n: IncidentNotice, f: SendInput, by: { id: string; name: string }, now: number): IncidentNotice => ({ ...n, status: "Sent", sends: [...n.sends, { at: now, sentAt: f.sentAt, channel: f.channel.trim(), reference: f.reference.trim(), note: f.note.trim(),
   ...(f.evidenceId ? { evidenceId: f.evidenceId } : {}), byId: by.id, by: by.name, late: !n.sends.length && n.dueAt !== null && f.sentAt > n.dueAt } satisfies NoticeSend] });
 export const sentLate = (n: Pick<IncidentNotice, "sends">): boolean => n.sends.some((s) => s.late);
-/** Recording a notice as not needed: a manager who never led the incident, with a reason; never one the breach decision settles or asks for, unless
- *  another notice to the same recipient does what the decision asks (two authorities' rules, and only one of them applies): one of a confirmed rule, or one that was sent, never one somebody just added. `others`: every notice of the incident. */
-export function waiveBlock(p: Person, x: Incident, n: IncidentNotice, why: string | undefined, c: Ctx & { others?: readonly IncidentNotice[] } = {}): string | null {
+/** Recording a notice as not needed: a manager who never led the incident, with a reason; never one the breach decision settles or asks for, nor one of a rule
+ *  about personal data before the decision (`decided`: there is one), also when the severity asks for it too. Unless another notice to the same
+ *  recipient does what the decision asks (two authorities' rules, and only one of them applies): one of a confirmed rule, or one that was sent, never
+ *  one somebody just added. "Somebody else" is not one recipient, so there it never counts. `others`: every notice of the incident. */
+export function waiveBlock(p: Person, x: Incident, n: IncidentNotice, why: string | undefined, c: Ctx & { decided?: boolean; others?: readonly IncidentNotice[] } = {}): string | null {
   const no = !isManager(p, x) ? "Only a Company Admin or a Process Owner can record that a notice is not needed." : hasLed(p, x) ? `${ledText(p, x).replace(/^y/, "Y")}, so another Company Admin or Process Owner decides that a notice is not needed.` : frozenBlock(x, c); if (no) return no;
-  if (n.status === "Waiting for decision") return "The breach decision settles this notice.";
+  if (n.status === "Waiting for decision" || (n.status === "Due" && n.data && x.personalData !== "no" && !c.decided)) return "The breach decision settles this notice.";
   if (n.status !== "Due") return n.status === "Sent" ? "This notice was already sent." : "This notice is already recorded as not needed.";
-  const other = (c.others ?? []).some((k) => k.id !== n.id && k.recipient === n.recipient && ((k.status === "Due" && !!k.requiredBy && !!k.ruleId) || (k.status === "Sent" && (forBreach(k) || !k.ruleId))));
+  const other = n.recipient !== "other" && (c.others ?? []).some((k) => k.id !== n.id && k.recipient === n.recipient && ((k.status === "Due" && !!k.requiredBy && !!k.ruleId) || (k.status === "Sent" && (forBreach(k) || !k.ruleId))));
   return n.requiredBy && !other ? "The breach decision asks for this notice. Only a new decision changes that." : why === undefined ? null : reasonText(why);
 }
 export const waiveNotice = (n: IncidentNotice, why: string, by: { id: string; name: string }, at: number): IncidentNotice => waive(n, why.trim(), by, at);
@@ -243,11 +246,13 @@ export const waiveNotice = (n: IncidentNotice, why: string, by: { id: string; na
 export type Stage = "half" | "threeQuarters" | "overdue" | "daily";
 /** When the time of a notice began: when the company became aware, or when a date was set by hand. */
 const startOf = (n: IncidentNotice) => (n.hours !== null ? n.dueAt! - n.hours * HOUR : n.createdAt);
-/** The reminder that is due now and was not given yet, the latest one only: half of the time gone, three quarters, overdue, then once a day. */
+/** The days between two moments, by the calendar (UTC). A daily run is some seconds earlier or later than the day before, so a reminder counts days, not hours. */
+const daysFrom = (a: number, b: number): number => Math.floor(b / DAY) - Math.floor(a / DAY);
+/** The reminder that is due now and was not given yet, the latest one only: half of the time gone, three quarters, overdue, then once on each day. */
 export function stageDue(n: IncidentNotice, now: number): Stage | null {
   if (!isOpenNotice(n) || n.dueAt === null) return null;
   const s = n.notified ?? {};
-  if (now >= n.dueAt) return s.overdue === undefined ? "overdue" : now - Math.max(s.overdue, s.daily ?? 0) >= DAY ? "daily" : null;
+  if (now >= n.dueAt) return s.overdue === undefined ? "overdue" : daysFrom(Math.max(s.overdue, s.daily ?? 0), now) >= 1 ? "daily" : null;
   const start = startOf(n); const gone = n.dueAt > start ? (now - start) / (n.dueAt - start) : 1;
   return gone >= 0.75 ? (s.threeQuarters === undefined ? "threeQuarters" : null) : gone >= 0.5 && s.half === undefined && s.threeQuarters === undefined ? "half" : null;
 }
@@ -257,8 +262,8 @@ export const stampStage = (n: IncidentNotice, stage: Stage, now: number): Incide
 export const nearestDue = (notices: readonly IncidentNotice[]): number | null => notices.reduce<number | null>((m, n) => (isOpenNotice(n) && n.dueAt !== null && (m === null || n.dueAt < m) ? n.dueAt : m), null);
 /** A report that waits for triage: after a day, then every week; every day when it says that personal data was involved, because no deadline exists before
  *  the triage while the time already runs. */
-export const TRIAGE_WAIT = DAY, TRIAGE_AGAIN = 7 * DAY;
-export const triageReminderDue = (x: Incident, now: number): boolean => x.status === "Reported" && now - x.reportedAt > TRIAGE_WAIT && (x.notified?.triage === undefined || now - x.notified.triage >= (x.personalData === "yes" ? TRIAGE_WAIT : TRIAGE_AGAIN));
+export const TRIAGE_WAIT = DAY, TRIAGE_AGAIN_DAYS = 7;
+export const triageReminderDue = (x: Incident, now: number): boolean => x.status === "Reported" && now - x.reportedAt > TRIAGE_WAIT && (x.notified?.triage === undefined || daysFrom(x.notified.triage, now) >= (x.personalData === "yes" ? 1 : TRIAGE_AGAIN_DAYS));
 /** Who a deadline reminder goes to, by id: the lead, every Company Admin, the Process Owners who see the incident, and while it waits for the breach
  *  decision the people who make it. `sees`: seesIncident. */
 export const remindedOf = (x: Incident, members: readonly { id: string; role: string }[], n: Pick<IncidentNotice, "status">, deciderIds: readonly string[], sees: (m: { id: string; role: string }) => boolean): string[] =>

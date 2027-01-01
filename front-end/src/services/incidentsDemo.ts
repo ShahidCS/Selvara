@@ -13,7 +13,7 @@ import { dutiesOf } from "@/lib/duties";
 import { changeOf, DEFAULT_PLATFORM, labelOf, needsSecondAdmin, settingChangeBlock, settingDef, settingsEditor, SETTINGS_WHO, type Tier } from "@/lib/governance";
 import { decisionRegister, incidentsData, incidentView, linkedIncidents, receiptView, REGISTER_PAGE,
   type BreachPayload, type ClosePayload, type Done, type IncidentAnswer, type IncidentOp, type IncidentsData, type LinkedIncident, type OpAnswer, type OpBodies, type OpenRequest, type ReportAnswer, type ReportBody, type RuleOp, type RuleOpBodies, type RulePayload } from "@/lib/incidentApi";
-import { askAgainBlock, breachDeciders, breachForbid, BREACH_PENDING, BREACH_SETTING, breachSettingOf, confirmBlock, currentDecision, decideBlock, decidersToName, deciderIdsOf, decisionInputBlock, decisionMissing, firstDeciderBlock, lastDeciderBlock, proposeDecision, recordDecision, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
+import { askAgainBlock, breachDeciders, breachForbid, BREACH_PENDING, BREACH_SETTING, breachSettingOf, confirmBlock, currentDecision, decideBlock, decidersToName, deciderIdsOf, decisionInputBlock, decisionMissing, firstDeciderBlock, lastDeciderBlock, mergeDeciderBlock, decidersUnaware, proposeDecision, recordDecision, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
 import { BREACH_KIND, BREACH_TTL_MS, breachTitle, CLOSE_KIND, CLOSE_TTL_MS, closeTitle, INCIDENT_APPROVALS, RULE_KIND, RULE_TTL_MS, ruleTitle } from "@/lib/incidentKinds";
 import { addNoticeBlock, applyDecision, confirmRule, discardRule, discardRuleBlock, editRule, moveDeadlines, newNotice, newRule, noRuleDecider, noticesFor, noticesOf, recordSend, remindedOf, retireRule, retireRuleBlock, returnRule, RULE_APPROVERS, ruleChangeBlock, ruleContent, ruleDecideBlock, ruleDeciders,
   ruleEditBlock, ruleInputBlock, ruleLimitBlock, rulesOf, sendBlock, settleEnded, settleNoData, stageDue, stampStage, submitRule, submitRuleBlock, triageReminderDue, waiveBlock, waiveNotice, withChange, type IncidentRule, type NoticeChange, type RuleContent } from "@/lib/incidentRules";
@@ -177,7 +177,7 @@ function tellReporter(w: Work) { const r = member(w.x.reporterId); if (!r) retur
 
 /* ---------- reading ---------- */
 const sweepable = () => DATA.incidents.filter((r) => !isFinal(asIncident(r).status));
-/** The reminders that are due: each deadline's latest stage, and reports nobody has looked at. Given once, whoever opens the page. */
+/** The reminders that are due: each deadline's latest stage, reports nobody has looked at, and a breach decision nobody who makes it knows of. Given once, whoever opens the page. */
 export function sweep(): void {
   sweepRequests(); const now = Date.now();
   for (const raw of sweepable()) {
@@ -188,6 +188,7 @@ export function sweep(): void {
       w.say.push(() => remind(remindedOf(x, members, n, decidersOf(x).deciders.map((m) => m.id), (m) => seesIncident(m, x)), SAY.deadline(x, n, stage), x.id));
     }
     if (triageReminderDue(w.x, now)) { due = true; w.x = { ...w.x, notified: { ...w.x.notified, triage: now } }; add(w, TELL.triageWaiting(w.x.id)); const x = w.x; w.say.push(() => remind(members.filter((m) => opensIncidents(m.role) && seesIncident(m, x)).map((m) => m.id), SAY.triageWaiting(x), x.id)); }
+    if (decidersUnaware(setting$.get().value, demoMembers(), w.x, w.decisions)) { due = true; nameDeciders(w, true); }
     if (due) save(w, SYSTEM);
   }
 }
@@ -261,7 +262,7 @@ const OPS: Ops = {
     add(w, TELL.dismissed(w.x.id, b.why)); end(w, "Not an incident", m, { outcome: b.why.trim(), outcomeKind: "Not an incident" }, settleEnded(w.notices, "Not an incident", who(m), Date.now()));
   },
   merge(w, b, m) {
-    const raw = rawOf(String(b.into)); const into = raw ? read(raw) : null; const s = state(w), i = into && state(into); refuse(mergeBlock(person(m), w.x, into?.x ?? null, b.why ?? "", { ...s, intoClosing: !!i?.closing, intoDecided: !!i && (i.decided || i.pending) }) ?? (s.pending ? BREACH_PENDING : null));
+    const raw = rawOf(String(b.into)); const into = raw ? read(raw) : null; const s = state(w), i = into && state(into); refuse(mergeBlock(person(m), w.x, into?.x ?? null, b.why ?? "", { ...s, intoClosing: !!i?.closing, intoDecided: !!i && (i.decided || i.pending) }) ?? (s.pending ? BREACH_PENDING : null) ?? mergeDeciderBlock(setting$.get().value, demoMembers(), w.x, into!.x, decidedBy(into!)));
     const to = into!; const was = assessmentOpen(to.x); const taken = mergeInto(to, w, rules(), Date.now()); add(w, TELL.merged(w.x.id, to.x.id, b.why)); end(w, "Merged", m, { mergedInto: to.x.id, outcome: b.why.trim() }, settleEnded(w.notices, { mergedInto: to.x.id }, who(m), Date.now()));
     to.x = taken.x; to.notices = taken.notices; for (const t of taken.told) add(to, t); nameDeciders(to, was); save(to);
   },
@@ -274,7 +275,7 @@ const OPS: Ops = {
     w.x = { ...x, title, description, severity, type }; if (severity !== x.severity) askRules(w);
   },
   lead(w, b, m) {
-    const to = member(b.memberId); refuse(setLeadBlock(person(m), w.x, to, { ...state(w), deciderIds: deciderIdsOf(w.decisions, decidedBy(w)) }) ?? lastDeciderBlock(setting$.get().value, demoMembers(), w.x, to, w.decisions, decidedBy(w)));
+    const to = member(b.memberId); refuse(setLeadBlock(person(m), w.x, to, { ...state(w), deciderIds: deciderIdsOf(w.decisions, decidedBy(w)) }) ?? lastDeciderBlock(setting$.get().value, demoMembers(), w.x, to, decidedBy(w)));
     w.x = withLead(w.x, who(to!)); add(w, TELL.lead(w.x.id, to!.name)); const x = w.x; w.say.push(() => tell([x.leadId], SAY.lead(x), x));
   },
   people(w, b, m) {

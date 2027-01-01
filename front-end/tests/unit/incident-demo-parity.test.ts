@@ -29,10 +29,10 @@ const told = (name: string, mark: number) => demoNoticesFor(name).slice(0, demoN
 const mark = (name: string) => demoNoticesFor(name).length;
 
 describe("who hears of it", () => {
-  it("the only Privacy Officer cannot become the lead; once they led an incident that is merged in, the people who decide instead are told", async () => {
+  it("the only Privacy Officer cannot become the lead; an incident they led is not merged into another, and the sweep names them again when nobody who decides sees it", async () => {
     expect(await no(() => by("admin", () => svc.changeIncident("INC-3", "lead", { memberId: "employee" })))).toMatch(/^Priya Nair is the only Privacy Officer who can decide/); expect(row("INC-3").leadId).toBe("owner2");
-    row("INC-5").ledIds = ["employee"]; const n = mark("Casey Morgan"); await by("admin", () => svc.changeIncident("INC-5", "merge", { into: "INC-3", why: WHY }));
-    expect(told("Casey Morgan", n)).toEqual([expect.stringMatching(/^Decide whether the incident INC-3/)]);
+    row("INC-5").ledIds = ["employee"]; expect(await no(() => by("admin", () => svc.changeIncident("INC-5", "merge", { into: "INC-3", why: WHY })))).toMatch(/^Whoever led this incident could then no longer decide/); expect(row("INC-5").status).not.toBe("Merged");
+    row("INC-3").accessIds = []; const n = mark("Priya Nair"); await view("INC-3", "admin"); expect(row("INC-3").accessIds).toEqual(["employee"]); expect(told("Priya Nair", n)).toContainEqual(expect.stringMatching(/^Decide whether the incident INC-3/)); const again = mark("Priya Nair"); await view("INC-3", "admin"); expect(told("Priya Nair", again)).toEqual([]);
   });
   it("the owner of an action is told, with the way to the issue; a role that cannot work on it is refused", async () => {
     const n = mark("Taylor Reed"); const b = { title: "Encrypt the export", severity: "High", dueDate: new Date(Date.now() + 10 * 24 * H).toISOString().slice(0, 10) } as const;

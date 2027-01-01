@@ -37,7 +37,7 @@ describe("records of the earlier incident clock", () => {
     expect((await x.get("ada", "ws/data/incidents")).body).toMatchObject({ counts: { open: 0, decision: 0 } });
   });
   it("its deadline is reminded of, with the row upgraded", async () => {
-    const x = await incidentWorld(["ada", "rosa", "eve"]); await put(x, started(x, { deadline: x.w.clock + 20 * H })); expect(await sweepIncidents(x.d, x.system(x.NORTH))).toEqual({ changed: 1, more: false }); expect(x.tell("ada", /INC-1/).length).toBeGreaterThan(0); expect(await row(x, "INC-1")).toMatchObject({ status: "Investigating", legacy: true }); expect(await sweepIncidents(x.d, x.system(x.NORTH))).toEqual({ changed: 0, more: false });
+    const x = await incidentWorld(["ada", "rosa", "eve"]); await put(x, started(x, { deadline: x.w.clock + 20 * H })); expect(await sweepIncidents(x.d, x.system(x.NORTH))).toEqual({ changed: 1, more: false, failed: 0 }); expect(x.tell("ada", /INC-1/).length).toBeGreaterThan(0); expect(await row(x, "INC-1")).toMatchObject({ status: "Investigating", legacy: true }); expect(await sweepIncidents(x.d, x.system(x.NORTH))).toEqual({ changed: 0, more: false, failed: 0 });
   });
 });
 
@@ -51,7 +51,7 @@ describe("reminders that are due", () => {
     const x = await incidentWorld(["ada", "rosa", "eve"]); const a = await x.report(), b = await x.report(); await x.did("ada", a, "move", { to: "Triage" }); const was = x.tell("rosa", new RegExp(b)).length; x.w.clock += 25 * H; await sweepIncidents(x.d, x.system(x.CONTOSO)); expect(x.tell("rosa", new RegExp(b))).toHaveLength(was); await sweepIncidents(x.d, x.system(x.NORTH)); await sweepIncidents(x.d, x.system(x.NORTH)); expect(x.tell("rosa", new RegExp(b))).toHaveLength(was + 1); expect(x.store.notices.filter((n) => n.userId === x.who.cara.id && n.text.includes(SECRET))).toEqual([]);
   });
   it("a little at a time, and it says that more is due", async () => {
-    const x = await incidentWorld(["ada", "eve"]); for (let i = 0; i < 4; i++) await x.report(); x.w.clock += 25 * H; expect(await sweepIncidents(x.d, x.system(x.NORTH), { max: 3 })).toEqual({ changed: 3, more: true }); expect(await sweepIncidents(x.d, x.system(x.NORTH), { max: 3 })).toEqual({ changed: 1, more: false });
+    const x = await incidentWorld(["ada", "eve"]); for (let i = 0; i < 4; i++) await x.report(); x.w.clock += 25 * H; expect(await sweepIncidents(x.d, x.system(x.NORTH), { max: 3 })).toEqual({ changed: 3, more: true, failed: 0 }); expect(await sweepIncidents(x.d, x.system(x.NORTH), { max: 3 })).toEqual({ changed: 1, more: false, failed: 0 });
     expect(error(await x.get("eve", "ws/data/incidents"))).not.toBe("");
   });
 });

@@ -282,11 +282,13 @@ The module that decision 2 of 2026-12-25 announced. What was built is in the [ch
 
 *The breach decision*
 - Whoever led the incident at any time from Investigating on counts like the lead: they never decide, confirm, approve closing, set a later time of awareness or record a notice as not needed. Somebody who led it only during triage does not count.
-- Somebody who decided the breach question does not become the lead. Neither does the last person who can decide by duty or confirm, unless nobody else could lead.
-- Taking the Privacy Officer or Compliance Lead duty away, or giving a role that holds no duties, is refused while an open incident waits for a decision only that member can make by the duty. Until now one admin could always take a duty away at once. A suspension, an offboarding and the identity provider are not stopped.
+- Somebody who decided the breach question does not become the lead. Neither does the last person who can decide or confirm under the setting, the last such Company Admin included, unless nobody else could lead. This also holds when the answer is "no personal data" or a decision exists, because both can change.
+- A merge is refused when the former leads it brings would take the decision away from whoever decides the other incident by duty, or leave nobody to decide or confirm there.
+- Taking the Privacy Officer or Compliance Lead duty away, or giving a role that holds no duties, is refused while any incident is open on which only that member decides by the duty: also when it is decided, waits for triage or says "no personal data". Otherwise one admin could remove the duty and decide again. Until now one admin could always take a duty away at once. A suspension, an offboarding and the identity provider are not stopped.
 - Under "two people" a first decision is void when the person who made it is no longer the one who decides at the confirmation, for example because a Privacy Officer was appointed meanwhile. It is then rejected and decided again.
 - The confirmation needs a fresh sign-in check and reasons, and waits 72 hours. On the Regulated plan a Company Admin confirms, also without the Compliance Lead duty.
 - A missing decision does not stop anybody from recording a notice as sent.
+- When nobody who decides now sees an undecided incident (a new Privacy Officer, or the last one left), the check of the deadlines names them on it and tells them, also on a restricted one.
 
 *Access and roles*
 - On a restricted incident a Process Owner who is named on it does not choose the lead or name people: only its lead or a Company Admin does.
@@ -302,7 +304,9 @@ The module that decision 2 of 2026-12-25 announced. What was built is in the [ch
 - No notice and no deadline exists before the triage. A report that says that personal data was involved is therefore reminded every day, any other after a day and then every week.
 - The first rule is the 48-hour customer notice of the standard terms, for personal data or from severity High. Seven examples: EU GDPR Articles 33(1) and 34, UK GDPR Article 33, NIS2 early warning and notification, DORA initial notification, HIPAA notice to people.
 - On the Standard plan a Company Admin confirms a rule, on the Regulated plan a Compliance Lead, within 7 days. At most 50 rules that are not retired.
-- Reminders at half and three quarters of the time, when it is overdue, and then daily.
+- Reminders at half and three quarters of the time, when it is overdue, and then once each calendar day (UTC).
+- A notice of a rule about personal data is not recorded as not needed before the breach decision, unless the answer is "no personal data". One that was set aside comes back with the answer yes, or when the decision asks for it. Two notices to "somebody else" do not replace each other.
+- One email for each person and check. A page waits at most 3 seconds for emails about incidents; one that did not go is tried again after an hour or more, and dropped after three refusals.
 - Selvara records notices and sends none.
 
 *Limits and keeping*

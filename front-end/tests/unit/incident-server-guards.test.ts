@@ -45,8 +45,26 @@ describe("who decides", () => {
   it("an admin does not take the decision over: not by making the Privacy Officer the lead, nor by taking the duty or the role away, nor by offboarding somebody into it", async () => {
     const x = await incidentWorld(["ada", "ben", "rosa", "omar", "eve", "finn"]); x.duty("finn", "privacy_officer"); const id = await x.investigated("rosa"); await no(x, "ada", id, "lead", { memberId: x.who.finn.id }, 400, /only Privacy Officer/); expect((await x.view("ada", id)).people?.lead.map((m) => m.name)).not.toContain("Finn Member");
     const take = () => x.post("ada", `team/members/${x.who.finn.id}/duties`, { duty: "privacy_officer", on: false }); const role = () => x.post("ada", `team/members/${x.who.finn.id}/role`, { role: "auditor" });
-    for (const r of [await take(), await role()]) { expect(`${r.status} ${error(r)}`).toMatch(/^409 An open incident waits for a decision that only Finn Member can make as Privacy Officer/); expect(error(r)).not.toContain(id); }
-    await x.did("finn", id, "decide", { outcome: x.NONE, reasons: x.reasons }); expect(body(await take())).toMatchObject({ pending: false });
+    for (const r of [await take(), await role()]) { expect(`${r.status} ${error(r)}`).toMatch(/^409 An incident is open, and only Finn Member decides as Privacy Officer/); expect(error(r)).not.toContain(id); }
+    await x.did("finn", id, "decide", { outcome: x.NONE, reasons: x.reasons }); expect((await take()).status).toBe(409); await no(x, "ada", id, "decide", { outcome: x.NONE, reasons: x.reasons }, 403, /The Privacy Officer decides this/); // nor to decide it anew
+    x.duty("omar", "privacy_officer"); expect(body(await take())).toMatchObject({ pending: false });
+  });
+  it("nor by the answer no: the Privacy Officer does not lead then either, and no report is open while the duty goes", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve", "finn"]); x.duty("finn", "privacy_officer"); const id = await x.report("eve"); await x.did("ada", id, "move", { to: "Triage" }); await x.did("ada", id, "details", { severity: "Low", type: "Other" }); await x.did("ada", id, "personal-data", { answer: "no", why: WHY });
+    await no(x, "ada", id, "lead", { memberId: x.who.finn.id }, 400, /only Privacy Officer/); const r = await x.post("ada", `team/members/${x.who.finn.id}/duties`, { duty: "privacy_officer", on: false }); expect(r.status).toBe(409);
+  });
+  it("a merge neither makes the Privacy Officer a former lead, nor takes the last confirmer of a decision that waits", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve", "finn"]); const id = await x.investigated("rosa", { personalData: "yes" }), dummy = await x.investigated("finn", { personalData: "no" }); x.duty("finn", "privacy_officer"); await no(x, "ada", dummy, "merge", { into: id, why: WHY }, 400, /no longer decide or confirm whether INC-1/);
+    await x.get("finn", "ws/data/actionable"); await x.setting("two"); expect((await x.did("finn", id, "decide", { outcome: x.BREACH, reasons: x.reasons })).status).toBe("Waiting"); const a = await x.investigated("ada", { personalData: "no" }), b = await x.investigated("ben", { personalData: "no" }); await x.did("rosa", a, "merge", { into: id, why: WHY }); await no(x, "rosa", b, "merge", { into: id, why: WHY }, 400, /no longer decide or confirm/);
+    expect(error(await x.decide("ben", (await x.view("ben", id)).requests[0].id, "approve"))).toBe("");
+  });
+  it("the last Company Admin who decides does not become the lead while somebody else could", async () => {
+    const x = await incidentWorld(["ada", "rosa", "eve"]); await x.setting("admin"); const id = await x.investigated("rosa", { personalData: "yes" }); await no(x, "rosa", id, "lead", { memberId: x.who.ada.id }, 400, /only Company Admin who can decide/); await x.did("ada", id, "decide", { outcome: x.NONE, reasons: x.reasons });
+  });
+  it("whoever decides later is named and told by the sweep: a new Privacy Officer, and the next in line after the last one went", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "ana", "eve", "finn"]); x.regulated(); const id = await x.investigated("rosa", { personalData: "yes", restricted: true }); x.duty("finn", "privacy_officer"); x.duty("ana", "compliance_lead"); await no(x, "finn", id, "note", { text: "Hello there" }, 404, /not found/); x.outbox.length = 0;
+    await x.get("ben", "ws/data/actionable"); expect(x.tell("finn", /Decide whether the incident INC-1/)).toHaveLength(1); expect(x.outbox.map((m) => [m.to, m.subject])).toEqual([[x.who.finn.email, "INC-1: decide whether it is a personal data breach"]]); expect(JSON.stringify((await x.get("finn", "ws/data/actionable")).body)).toContain("incident-decision:INC-1"); expect((await x.view("finn", id)).can.decide).toBeNull(); expect(x.tell("ana", /INC-1/)).toHaveLength(0);
+    x.leave("finn"); await x.get("ben", "ws/data/actionable"); await x.get("ben", "ws/data/actionable"); expect(x.tell("ana", /Decide whether the incident INC-1/)).toHaveLength(1); await x.did("ana", id, "decide", { outcome: x.NONE, reasons: x.reasons });
   });
   it("offboarding the lead leaves the incident without one when the receiver is the last who decides by duty", async () => {
     const x = await incidentWorld(["ada", "ben", "rosa", "omar", "ana", "eve"]); x.duty("omar", "privacy_officer"); const id = await x.investigated("ana"); expect(error(await offboard(x, "ada", "ana", "omar"))).toBe(""); expect(await row(x, id)).toMatchObject({ leadId: null, ledIds: [x.who.ana.id] }); await x.did("omar", id, "decide", { outcome: x.NONE, reasons: x.reasons });
@@ -55,6 +73,17 @@ describe("who decides", () => {
     const x = await incidentWorld(["ada", "ben", "rosa", "omar", "eve"]); const id = await x.investigated("rosa", { personalData: "yes" }); await x.did("rosa", id, "lead", { memberId: x.who.omar.id }); const v = await x.view("rosa", id);
     await no(x, "rosa", id, "aware", { at: v.awareAt + 500, why: WHY }, 403, /nor anybody who led it/); const { noticeId } = await x.did("omar", id, "notice", { recipient: "other", name: "The insurer", dueAt: v.awareAt + 30 * H, source: "The policy we signed" }); await no(x, "rosa", id, "notice-waive", { noticeId, why: WHY }, 403, /You led this incident/); await x.did("ada", id, "notice-waive", { noticeId, why: WHY });
     await no(x, "omar", id, "notice", { recipient: "other", name: "The insurer", dueAt: 9e15, source: "The policy we signed" }, 400, /at most \d+ days/);
+  });
+});
+
+describe("a notice about personal data", () => {
+  it("is not set aside before the decision by raising the severity first", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const id = await x.investigated("rosa", { personalData: "yes" }); const noticeId = `${id}.n1`; await x.did("ben", id, "details", { severity: "High" }); await no(x, "ben", id, "notice-waive", { noticeId, why: WHY }, 403, /breach decision settles/); expect((await x.view("ben", id)).notices[0].can.waive).toMatch(/breach decision settles/);
+    await x.did("ada", id, "decide", { outcome: x.NONE, reasons: x.reasons }); await x.did("ben", id, "notice-waive", { noticeId, why: WHY });
+  });
+  it("comes back with the answer yes when it was set aside after the answer no", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const id = await x.report("eve"); await x.did("ada", id, "move", { to: "Triage" }); await x.did("ada", id, "details", { severity: "High", type: "Other" }); await x.did("ada", id, "personal-data", { answer: "no", why: WHY }); await x.did("ada", id, "details", { severity: "Low" }); await x.did("ada", id, "notice-waive", { noticeId: `${id}.n1`, why: WHY });
+    await x.did("ada", id, "personal-data", { answer: "yes", why: WHY }); const v = await x.view("ada", id); expect(v.notices).toMatchObject([{ status: "Waiting for decision", dueAt: v.awareAt + 48 * H }]);
   });
 });
 

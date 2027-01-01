@@ -2,7 +2,7 @@
    section 41; draft for compliance review). The company chooses one of three ways (the governance setting `incident.breachDecider`). The same function
    answers at every step: when the assessment opens, when somebody decides, and when a second person confirms. Nobody who leads the incident, or led
    it at any time from Investigating on, ever decides. Pure: the caller reads the members and their duties in force. */
-import { assessmentClosedWhy, childNo, everLed, frozenBlock, hasLed, incDecisionId, LEAD_ROLES, withLead, isFinal, isHandler, isInternal, ledText, nextChildNo, opensIncidents, roleBase, seesIncident, textBlock, LIMITS, isCompanyAdmin, type BreachOutcome, type Ctx, type DecidedAs, type Incident, type IncidentDecision, type Leads, type Person } from "./incidents";
+import { assessmentClosedWhy, childNo, everLed, frozenBlock, hasLed, incDecisionId, LEAD_ROLES, withLead, withMerged, isFinal, isHandler, isInternal, ledText, nextChildNo, opensIncidents, roleBase, seesIncident, textBlock, LIMITS, isCompanyAdmin, type BreachOutcome, type Ctx, type DecidedAs, type Incident, type IncidentDecision, type Leads, type Person } from "./incidents";
 import { canHoldDuties, deciderBase, decidesByDuty, type Duty } from "./duties";
 import type { Tier } from "./governance";
 import { BREACH_KIND } from "./incidentKinds";
@@ -46,21 +46,32 @@ const OTHER_LEAD = "Choosing another lead helps only before the investigation st
 export const NO_BREACH_DECIDER = `Nobody can decide this now: nobody who leads the incident or led it decides, and there is no other Privacy Officer, Compliance Lead or Company Admin. Give a colleague the Privacy Officer duty in Team & Rules › Duties, or invite another Company Admin. ${OTHER_LEAD}`;
 export const NO_ADMIN_DECIDER = `Nobody can decide this now: it needs a Company Admin who does not lead the incident and never led it. Invite another Company Admin in Team & Rules. ${OTHER_LEAD}`;
 export const NO_CONFIRMER = `Nobody can confirm this decision: your company asks for a second Company Admin, other than the person who decides and anybody who leads the incident or led it. Invite another Company Admin in Team & Rules. ${OTHER_LEAD}`;
-/** Why somebody cannot become the lead while the breach decision is missing, or null: nobody who led it ever decides, so this would hand the decision to somebody
- *  else for good. Refused for the last free Privacy Officer or Compliance Lead, and, while a decision waits (`pendingBy`: who made it), for the
- *  last person who can confirm it. Nobody else to choose at all: then they may, so that the incident is handled. Beside incidents.ts setLeadBlock. */
-export function lastDeciderBlock(setting: BreachSetting, members: readonly DutyMember[], x: Incident, m: { id: string; name: string } | null | undefined, rows: readonly IncidentDecision[], pendingBy?: string | null): string | null {
-  if (!m || isFinal(x.status) || x.personalData === "no" || currentDecision(rows)) return null;
-  if (!members.some((k) => k.active && k.id !== m.id && (LEAD_ROLES as readonly string[]).includes(roleBase(k.role)))) return null;
-  const next = withLead(x, m);
-  if (pendingBy) { const able = (y: Incident) => breachDeciders("two", members, y).confirmers.some((k) => k.id !== pendingBy); return able(x) && !able(next) ? `${m.name} is the only one who can confirm the breach decision that waits. Choose another lead.` : null; }
-  const was = breachDeciders(setting, members, x), then = breachDeciders(setting, members, next); if (was.as === null || was.as === "admin" || then.as === was.as) return null;
-  return was.deciders.some((k) => k.id === m.id) ? `${m.name} is the only ${AS_LABEL[was.as]} who can decide whether this is a personal data breach, and the lead never decides it. Choose another lead, or give somebody else the duty first.`
+/** Whether somebody else than `pendingBy`, who made the decision that waits, can confirm it. */
+const canConfirm = (members: readonly DutyMember[], x: Incident, pendingBy: string): boolean => breachDeciders("two", members, x).confirmers.some((k) => k.id !== pendingBy);
+/** Whether the breach decision goes to somebody else, or to nobody, when `x` becomes `next` (another lead, or more people who led it). Asked while the
+ *  incident is open, whatever it says of personal data and also when it is decided: the answer "no" can be corrected and a new decision asked for. */
+const movesDecision = (setting: BreachSetting, members: readonly DutyMember[], x: Incident, next: Incident): boolean => { const was = breachDeciders(setting, members, x).as; return was !== null && breachDeciders(setting, members, next).as !== was; };
+/** Why somebody cannot become the lead, or null: nobody who led it ever decides, so this would hand the breach decision to somebody else for good, or leave nobody.
+ *  Refused for the last free Privacy Officer or Compliance Lead, for the last who can decide or confirm at all, and, while a decision waits
+ *  (`pendingBy`: who made it), for the last who can confirm that one. Nobody else who could lead without the same: then they may, so that the
+ *  incident is handled. Beside incidents.ts setLeadBlock. */
+export function lastDeciderBlock(setting: BreachSetting, members: readonly DutyMember[], x: Incident, m: { id: string; name: string } | null | undefined, pendingBy?: string | null): string | null {
+  const others = m ? members.filter((k) => k.active && k.id !== m.id && (LEAD_ROLES as readonly string[]).includes(roleBase(k.role))) : []; if (!m || isFinal(x.status) || !others.length) return null;
+  const next = withLead(x, m); if (pendingBy && canConfirm(members, x, pendingBy) && !canConfirm(members, next, pendingBy)) return `${m.name} is the only one who can confirm the breach decision that waits. Choose another lead.`;
+  if (!movesDecision(setting, members, x, next)) return null; const was = breachDeciders(setting, members, x), as = was.as!;
+  if (breachDeciders(setting, members, next).as === null && others.every((k) => movesDecision(setting, members, x, withLead(x, k)))) return null;
+  return was.deciders.some((k) => k.id === m.id) ? `${m.name} is the only ${AS_LABEL[as]} who can decide whether this is a personal data breach, and the lead never decides it. Choose another lead, or ${as === "admin" ? "invite another Company Admin" : "give somebody else the duty"} first.`
     : `${m.name} is the only one who can confirm the breach decision. Choose another lead.`;
 }
-/** The open incidents that lose the person who decides by duty when a duty is taken away: `members` with it, `after` without it. */
+/** Why `from` cannot be merged into `x`, or null: whoever led it then counts as a former lead of `x`, so the same people are protected as when a lead is chosen.
+ *  Beside incidents.ts mergeBlock. */
+export const mergeDeciderBlock = (setting: BreachSetting, members: readonly DutyMember[], from: Pick<Incident, "ledIds">, x: Incident, pendingBy?: string | null): string | null => { const next = withMerged(x, from);
+  return movesDecision(setting, members, x, next) || (!!pendingBy && canConfirm(members, x, pendingBy) && !canConfirm(members, next, pendingBy))
+    ? `Whoever led this incident could then no longer decide or confirm whether ${x.id} is a personal data breach, and they are the last who can. Keep the two incidents apart and link them in a note.` : null; };
+/** The open incidents that lose the person who decides by duty when a duty is taken away: `members` with it, `after` without it. Also one that is decided, not
+ *  triaged or without personal data: a new decision or answer would then be somebody else's. */
 export const losesDecider = (setting: BreachSetting, members: readonly DutyMember[], after: readonly DutyMember[], x: Incident): boolean => {
-  if (isFinal(x.status) || x.personalData === "no") return false; const was = breachDeciders(setting, members, x).as; return was !== null && was !== "admin" && breachDeciders(setting, after, x).as !== was;
+  if (isFinal(x.status)) return false; const was = breachDeciders(setting, members, x).as; return was !== null && was !== "admin" && breachDeciders(setting, after, x).as !== was;
 };
 /** "Decided by a Privacy Officer" and the like, for the page. */
 export const decidersText = (d: BreachDeciders): string => (d.nobody ?? `${d.deciders.map((m) => m.name).join(" or ")} can decide, as ${AS_LABEL[d.as!]}.${d.fallbackWhy ? ` ${d.fallbackWhy}` : ""}${d.setting === "two" ? " A second Company Admin then confirms it." : ""}`);
@@ -74,6 +85,10 @@ export const decisionsOf = (rows: readonly IncidentDecision[]): IncidentDecision
 export const currentDecision = (rows: readonly IncidentDecision[]): IncidentDecision | null => decisionsOf(rows).at(-1) ?? null;
 /** Whether this incident still misses a breach decision. */
 export const decisionMissing = (x: Pick<Incident, "status" | "personalData">, rows: readonly IncidentDecision[]): boolean => !isFinal(x.status) && !assessmentClosedWhy(x) && !currentDecision(rows);
+
+/** Whether the decision is missing and nobody who makes it sees the incident: they got the duty, or became the next in line, after it was last
+ *  changed. The reminders' sweep then names and tells them. */
+export const decidersUnaware = (setting: BreachSetting, members: readonly DutyMember[], x: Incident, rows: readonly IncidentDecision[]): boolean => { if (!decisionMissing(x, rows)) return false; const d = breachDeciders(setting, members, x); return d.deciders.length > 0 && decidersToName(d, members, x).length === d.deciders.length; };
 
 /** What somebody decided, before it is stored: under the setting `two` it waits as the payload of the request to confirm it (BREACH_KIND), because a stored
  *  decision never changes. It holds the incident's severity, type and time of awareness now, never its title or description. */

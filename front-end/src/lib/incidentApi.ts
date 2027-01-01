@@ -188,7 +188,7 @@ export function noticeState(n: IncidentNotice, now: number): NoticeState {
   if (!isOpenNotice(n)) return "Not needed";
   return n.dueAt !== null && n.dueAt <= now ? "Overdue" : n.dueAt !== null && n.dueAt <= now + DAY ? "Due within 24 hours" : n.status;
 }
-export const noticeView = (p: Person, x: Incident, n: IncidentNotice, now: number, c: { closing?: boolean; others?: readonly IncidentNotice[] } = {}): NoticeView => ({ id: n.id, recipient: n.recipient, recipientLabel: RECIPIENT_LABEL[n.recipient], name: n.name, hours: n.hours, source: n.source, ruleId: n.ruleId ?? null, commitmentId: n.commitmentId ?? null, dueAt: n.dueAt, dueText: dueTextOf(n, now),
+export const noticeView = (p: Person, x: Incident, n: IncidentNotice, now: number, c: { closing?: boolean; decided?: boolean; others?: readonly IncidentNotice[] } = {}): NoticeView => ({ id: n.id, recipient: n.recipient, recipientLabel: RECIPIENT_LABEL[n.recipient], name: n.name, hours: n.hours, source: n.source, ruleId: n.ruleId ?? null, commitmentId: n.commitmentId ?? null, dueAt: n.dueAt, dueText: dueTextOf(n, now),
   status: n.status, state: noticeState(n, now), waiting: n.status === "Waiting for decision", requiredBy: n.requiredBy ?? null, sends: n.sends.map((s) => ({ at: s.at, sentAt: s.sentAt, channel: s.channel, reference: s.reference, note: s.note, evidenceId: s.evidenceId ?? null, by: s.by, late: s.late })),
   waivedWhy: n.waivedWhy ?? null, waivedBy: n.waivedBy ?? null, waivedAt: n.waivedAt ?? null, can: { send: sendBlock(p, x, n, undefined, now, c), waive: waiveBlock(p, x, n, undefined, c) } });
 export const eventView = (e: IncidentEvent): EventView => ({ id: e.id, n: childNo(e.id), at: e.at, occurredAt: e.occurredAt ?? null, by: e.by, code: e.code, label: eventLabel(e.code), text: e.text });
@@ -224,7 +224,7 @@ export function incidentView(x: Incident, events: readonly IncidentEvent[], deci
   };
   const deciderIds = deciderIdsOf(decisions, breach?.requestedById); const active = ctx.members.filter((m) => m.active);
   const people: Pickers = {
-    ...(can.lead ? {} : { lead: active.filter((m) => (LEAD_ROLES as readonly string[]).includes(roleBase(m.role)) && m.id !== x.leadId && !deciderIds.includes(m.id) && !lastDeciderBlock(ctx.setting, ctx.members, x, m, decisions, breach?.requestedById)).map(ref) }),
+    ...(can.lead ? {} : { lead: active.filter((m) => (LEAD_ROLES as readonly string[]).includes(roleBase(m.role)) && m.id !== x.leadId && !deciderIds.includes(m.id) && !lastDeciderBlock(ctx.setting, ctx.members, x, m, breach?.requestedById)).map(ref) }),
     ...(can.people ? {} : { people: active.filter((m) => isInternal(m.role) && m.id !== x.leadId && !x.accessIds.includes(m.id)).map(ref) }), ...(can.action ? {} : { owners: active.filter((m) => isInternal(m.role)).map(ref) }),
   };
   const personal = { yes: personalDataBlock(p, x, "yes", WRITTEN, c), no: personalDataBlock(p, x, "no", WRITTEN, c) }; const final = isFinal(x.status);
@@ -237,7 +237,7 @@ export function incidentView(x: Incident, events: readonly IncidentEvent[], deci
     mergedInto: x.mergedInto ? sees(x.mergedInto) : null, followUpOf: x.followUpOf ? sees(x.followUpOf) : null, followUps: (ctx.followUps ?? []).map(sees),
     closedAt: x.closedAt, closedBy: x.closedBy, outcome: x.outcome, outcomeKind: x.outcomeKind, legacyText: closedByText(x) ?? (x.legacy && !final && !x.leadId ? LEGACY_OPEN_TEXT : null),
     breach: { open: isOpen, missing: decisionMissing(x, decisions), current: current?.id ?? null, setting: ctx.setting, deciders: isOpen ? decidersText(d) : null, nobody: isOpen && !!d.nobody },
-    decisions: [...decisions].sort((a, b) => childNo(b.id) - childNo(a.id)).map((k) => decisionView(k, k.id === current?.id)), notices: notices.map((n) => noticeView(p, x, n, ctx.now, { closing: !!close, others: notices })), ...eventPage(events, ctx.eventsBefore),
+    decisions: [...decisions].sort((a, b) => childNo(b.id) - childNo(a.id)).map((k) => decisionView(k, k.id === current?.id)), notices: notices.map((n) => noticeView(p, x, n, ctx.now, { closing: !!close, decided: !!current, others: notices })), ...eventPage(events, ctx.eventsBefore),
     requests: [
       ...(close ? [requestView(p, close, closeTitle(x.id), { kind: "close", outcomeKind: close.payload.outcomeKind, text: close.payload.text }, closeDecideBlock(mine, x, facts, { tier: ctx.tier, requesterId: close.requestedById, outcomeKind: close.payload.outcomeKind }))] : []),
       ...(breach ? [requestView(p, breach, breachTitle(x.id), { kind: "breach", decider: breach.payload.decider, asLabel: AS_LABEL[breach.payload.as], fallbackWhy: breach.payload.fallbackWhy ?? null, outcome: breach.payload.outcome, outcomeText: outcomeText(breach.payload.outcome), reasons: breach.payload.reasons }, confirmBlock(p, x, breach.requestedById, { closing: !!close }))] : []),

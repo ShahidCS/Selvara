@@ -289,8 +289,9 @@ export function insightRoutes(h: WsHelpers) {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const rows = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const members = rows.map(asMember); const active = new Set(c.actor.role === "admin" ? members.map((m) => m.id) : []); const managers = new Set(members.filter((m) => !manageAuditBlock(m.role)).map((m) => m.id));
     const tier = c.actor.tier ?? "standard"; const duty: DutyMember[] = rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, duties: dutiesOf(m.role, m.duties ?? [], tier).effective, active: true }));
-    await sweepIncidents(d, c.actor).catch((e) => logFailure("incident reminders (My Work)", e)); // the deadline reminders that are due (docs/security/EXCEPTIONS.md EX-11): they never keep this page from opening
     const gov = await governanceIn(d, c.actor); // risk acceptances are decided by it, and it sets how often a risk is reviewed
+    const s = { tier, setting: breachSettingOf(settingOf(gov, BREACH_SETTING)), members: duty, emails: new Map(rows.map((m) => [m.userId, m.email])) };
+    await sweepIncidents(d, c.actor, { s }).catch((e) => logFailure("incident reminders (My Work)", e)); // the deadline reminders that are due (docs/security/EXCEPTIONS.md EX-11), in a few seconds at most: they never keep this page from opening
     const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).slice(0, MEMBER_LIST_MAX).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
     return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, policyDeciders(rows, c.actor), joins, duty)));
   });

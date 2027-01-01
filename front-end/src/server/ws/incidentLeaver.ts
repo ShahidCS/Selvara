@@ -36,7 +36,7 @@ export async function leaveIncidents(t: WsTx, p: Who, to: Who, deciders?: Decidi
     const leads = was.leadId === p.id && !isFinal(was.status); let next = false;
     if (leads) {
       const rows = (await t.find<IncidentDecision>(INCIDENT_DECISION_KIND, { incidentId: x.id })).map((d) => d.data), by = waiting.find((a) => a.subject === x.id)?.requestedBy; const decided = deciderIdsOf(rows, by);
-      const last = !!deciders && !!lastDeciderBlock(deciders.setting, deciders.members.filter((m) => m.id !== p.id), x, to, rows, by);
+      const last = !!deciders && !!lastDeciderBlock(deciders.setting, deciders.members.filter((m) => m.id !== p.id), x, to, by);
       next = (LEAD_ROLES as readonly string[]).includes(roleBase(role)) && !decided.includes(to.id) && !last && seesIncident({ id: to.id, role }, x);
       x = withLead(x, next ? to : null); said.push(next ? TELL.lead(x.id, to.name) : TELL.leadLeft(x.id, p.name)); if (!x.restricted) { if (next) moved++; else open++; }
     }

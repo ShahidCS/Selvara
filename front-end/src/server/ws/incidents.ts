@@ -26,8 +26,9 @@ import { asMember, invalid, missing, ok, readsModule, refuse, str, sweepApproval
 import type { Where } from "./fields";
 import { registerFourEyes } from "./foureyes";
 import { lockFirst, OPS, opensLinked, LINKED, tellReporter } from "./incidentOps";
+import { sendMails } from "./incidentMail";
 import { incidentRuleRoutes, ruleRequests, storedRules } from "./incidentRules";
-import { add, applyNotices, decidersOf, openAssessment, openWork, ownWork, readWork, save, sendMails, setupOf, stateOf, sweepIncidents, SYSTEM, tellTimeline, type Setup, type Work } from "./incidentStore";
+import { add, applyNotices, decidersOf, openAssessment, openWork, ownWork, readWork, save, setupOf, stateOf, sweepIncidents, SYSTEM, tellTimeline, type Setup, type Work } from "./incidentStore";
 import { seal, unseal } from "./webhooks";
 import type { Actor, WsTx } from "./store";
 
@@ -114,7 +115,7 @@ export function incidentRoutes(h: WsHelpers) {
       w.say.push({ ids: s.members.filter((m) => m.active && opensIncidents(m.role)).map((m) => m.id), text: SAY.reported(w.x), mail: mailOf("reported", w.x) }); // save() tells only those who see it
       await save(w, undefined, true); return { id, mails: w.mails };
     });
-    await sendMails(d, me, s, mails); return ok({ id, text: REPORT_THANKS(id) } satisfies ReportAnswer);
+    await sendMails(d, me, s.emails, mails); return ok({ id, text: REPORT_THANKS(id) } satisfies ReportAnswer);
   });
 
   const change = wsRoute(h, null, async (d, r, c) => {
@@ -129,11 +130,11 @@ export function incidentRoutes(h: WsHelpers) {
       if (op !== "people" || w.old) openAssessment(w, s, wasOpen); // somebody who was just taken off is not named again by the same change
       return { answer: { id, version: await save(w), ...(extra ?? {}) } as OpAnswer, mails: w.mails };
     });
-    await sendMails(d, me, s, mails); return ok(answer);
+    await sendMails(d, me, s.emails, mails); return ok(answer);
   });
 
   const detail = wsRoute(h, null, async (d, r, c) => {
-    const me = c.actor; const id = str(r.path[2], 20); if (!isInternal(me.role)) missing(NOT_FOUND); await sweepIncidents(d, me); const s = await setupOf(d, me); const before = Number(r.query?.eventsBefore?.[0]);
+    const me = c.actor; const id = str(r.path[2], 20); if (!isInternal(me.role)) missing(NOT_FOUND); const s = await setupOf(d, me); await sweepIncidents(d, me, { s }); const before = Number(r.query?.eventsBefore?.[0]);
     return ok(await d.ws.tx(me, d.now(), async (t) => {
       await sweepApprovals(t, KINDS); const found = await readWork(t, id); if (!found) return missing(NOT_FOUND); const { w, seen } = found; if (!seen) return receiptView(w.x, me) ?? missing(NOT_FOUND);
       const eventsBefore = Number.isSafeInteger(before) && before > 0 ? before : null; const events = eventPageIds(id, await t.count(INCIDENT_EVENT_KIND, { incidentId: id }), eventsBefore);
@@ -147,7 +148,7 @@ export function incidentRoutes(h: WsHelpers) {
   });
 
   const data = wsRoute(h, INCIDENT_MOD, async (d, r, c) => {
-    const me = c.actor; const mine = incidentScope(me); if (!mine) return missing(NOT_FOUND); const after = placeIn(d.secret, r.query?.decisionsAfter?.[0]); await sweepIncidents(d, me); const s = await setupOf(d, me);
+    const me = c.actor; const mine = incidentScope(me); if (!mine) return missing(NOT_FOUND); const after = placeIn(d.secret, r.query?.decisionsAfter?.[0]); const s = await setupOf(d, me); await sweepIncidents(d, me, { s });
     return ok(await d.ws.tx(me, d.now(), async (t) => {
       await sweepApprovals(t, KINDS); const open = await ruleRequests(t); const rules = await storedRules(t, open); const { counts } = await t.countMany(INCIDENT_KIND, mine as Where, kpiWheres(t.now) as Record<string, Where>);
       return incidentsData(me, { now: t.now, tier: s.tier, setting: s.setting, members: s.members, rules, requests: open.map(openRequest), counts: counts as Record<IncidentKpi, number>, ...(await register(t, after, d.secret)) });

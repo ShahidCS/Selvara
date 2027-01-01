@@ -233,7 +233,7 @@
   "steps": [
     "**Anybody of the company's own roles** reports an incident in My Work: what happened, when it was noticed, whether personal data could be involved, and whether to keep it restricted → the managers who may see it are told in the app and by email.",
     "**A Company Admin or Process Owner** starts the triage, sets severity, type and lead → the notification rules in force create notices with deadlines.",
-    "When personal data was or may have been involved, the people who **decide a breach** are named on the incident where needed and told in the app and by email → they fill in or read the assessment and decide, with reasons. Under the setting Two people a second **Company Admin** confirms.",
+    "When personal data was or may have been involved, the people who **decide a breach** are named on the incident where needed and told in the app and by email, also those who decide only later → they fill in or read the assessment and decide, with reasons. Under the setting Two people a second **Company Admin** confirms.",
     "**The lead** (or a manager) contains, recovers and keeps the timeline; sends each notice outside Selvara and records it.",
     "**The lead** writes the review and its actions (issues) and asks to close → **somebody else** who sees it and never led it approves or rejects.",
     "The **reporter** follows their own report in My Work in plain words and hears how it ended."
@@ -242,7 +242,7 @@
     "Who leads an incident, or led it from Investigating on, never decides whether it is a breach, never confirms that decision, never approves closing, never sets a later time of awareness and never records a notice as not needed.",
     "Closing takes a second person (incident.close): never the person who asked, the lead or a former lead; they must see the incident. What closing needs is checked when it is asked for and again when it is approved.",
     "The breach decision follows the company's setting (incident.breachDecider): by duty (default), any other Company Admin, or two people. The strictest choice applies at once; a looser one needs a second Company Admin.",
-    "Somebody who decided the breach question, or waits for its confirmation, does not become the lead. The last person who decides by duty, or who can confirm, does not become the lead while somebody else could.",
+    "Somebody who decided the breach question, or waits for its confirmation, does not become the lead. The last person who can decide or confirm by the setting, a Company Admin included, does not become the lead while somebody else could, also when the answer is no or a decision exists. A merge that would do the same through former leads is refused.",
     "A notification rule counts only once somebody who did not write, change or submit that version confirmed it (incident.rule).",
     "Recording as not an incident and merging are done by one manager with a reason, early and only when nothing is lost: no breach decision, no sent notice.",
     "While a request to close waits nothing on the incident changes; the requester can withdraw it."
@@ -285,9 +285,9 @@
       "channel": "in app"
     },
     {
-      "trigger": "Half and three quarters of a notice's time are gone, it is overdue, and every day after that",
+      "trigger": "Half and three quarters of a notice's time are gone, it is overdue, and once each day (UTC) after that",
       "recipients": "the lead, the Company Admins, the Process Owners who see it, and who decides while the decision is missing",
-      "channel": "in app and email (the id, the kind of recipient and the deadline only)"
+      "channel": "in app and email (the id, the kind of recipient and the deadline only; one email for each person and check)"
     },
     {
       "trigger": "A request to close, or to confirm or retire a rule, is made",
@@ -379,7 +379,7 @@
     },
     {
       "case": "Role downgraded mid-workflow",
-      "behaviour": "The role and the duties are read on every request. When one admin alone changes a role to one that holds no duties, or takes the Privacy Officer or Compliance Lead duty away, while an open incident waits for a breach decision only that person's duty decides, it is refused (409). Suspension, offboarding and the identity provider can still remove them: the next in line decides, and the decision says why."
+      "behaviour": "The role and the duties are read on every request. When one admin alone changes a role to one that holds no duties, or takes the Privacy Officer or Compliance Lead duty away, while an incident is open on which only that person's duty decides, it is refused (409), also after the decision. Suspension, offboarding and the identity provider can still remove them: the next in line decides, is named and told, and the decision says why."
     },
     {
       "case": "Record reassigned",
@@ -425,7 +425,7 @@
     },
     {
       "q": "Are reminders exact?",
-      "a": "They are worked out when somebody opens the module, an incident or My Work, and by scheduler job 35. While the scheduler runs once a day (EX-11), a reminder can come up to a day late when nobody opens Selvara. The notification rules page says so."
+      "a": "They are worked out when somebody opens the module, an incident or My Work, and by scheduler job 35. While the scheduler runs once a day (EX-11), a reminder can come up to a day late when nobody opens Selvara. The notification rules page says so. An email that could not be sent is tried again by a later check, an hour later at the earliest and at most three times."
     },
     {
       "q": "Do the company API, webhooks or the AI Assistant get incidents?",
@@ -663,7 +663,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Chooses the lead: an active Company Admin, Process Owner, Risk Analyst or Member. Never somebody who decided the breach question about it, nor the last person who can decide or confirm it by the company's setting while somebody else could lead.",
+        "admin": "Chooses the lead: an active Company Admin, Process Owner, Risk Analyst or Member. Never somebody who decided the breach question about it, nor the last person who can decide or confirm it by the company's setting, a Company Admin included, while somebody else could lead.",
         "owner": "As Company Admin; on a restricted incident only when they lead it.",
         "analyst": "A lead who is not a Company Admin or Process Owner does not choose another lead.",
         "employee": "As Risk Analyst.",
@@ -1288,7 +1288,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "From Reported, Triage or Investigating, into an open incident they see that is at least as far. Not when a breach decision or a sent notice exists, when the other one waits to be closed, or when the merge would hide that personal data may be involved.",
+        "admin": "From Reported, Triage or Investigating, into an open incident they see that is at least as far. Not when a breach decision or a sent notice exists, when the other one waits to be closed, when the merge would hide that personal data may be involved, or when its former leads would leave nobody to decide or confirm on the other one.",
         "owner": "As Company Admin, when they see the incident.",
         "auditor": "Never sees an incident and cannot be named on one.",
         "vendor": "Never sees an incident and cannot be named on one.",
@@ -1748,7 +1748,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "With a reason, when they never led the incident, and not for a notice the breach decision settles or asks for, unless another notice to the same recipient covers it.",
+        "admin": "With a reason, when they never led the incident, and not for a notice the breach decision asks for, unless another notice to the same recipient covers it (somebody else never does). A notice of a rule about personal data only after the breach decision, or while the answer is no.",
         "owner": "As Company Admin, when they see the incident.",
         "auditor": "Never sees an incident and cannot be named on one.",
         "vendor": "Never sees an incident and cannot be named on one.",
