@@ -48,7 +48,7 @@ export const canHoldDuties = (role: string) => (DUTY_ROLES as readonly string[])
 /** Duties that can be added to a member. Workspace Admin is the Company Admin role itself, never an extra. */
 export const EXTRA_DUTIES: Duty[] = DUTIES.filter((x) => x !== "workspace_admin");
 /** Adding these needs a second company admin's approval: they decide risk, policy or programme matters or personal data breaches, or read everything.
- *  Somebody who held one before it was on this list keeps it (the Privacy Officer: owner decision O6 of 2027-01-01). */
+ *  Somebody who held one before it was on this list keeps it (the Privacy Officer: owner decision O6 of 2027-01-02). */
 export const PRIVILEGED_DUTIES: Duty[] = ["compliance_lead", "risk_committee", "internal_auditor", "privacy_officer"];
 export const dutyNeedsSecondAdmin = (x: Duty) => PRIVILEGED_DUTIES.includes(x);
 
@@ -105,7 +105,7 @@ export function dutyChangeBlock(c: DutyChange): string | null {
  *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
 const WORKSPACE_KIND = /^(access-request|mfa-reset-member|password-recovery-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration|scim)\.)/;
 /** The confirmation of a breach decision: a second Company Admin gives it on every plan, whatever duties they hold, and nobody gives it by duty alone
- *  (owner decision O7 of 2027-01-01). Who makes the first decision is another rule: lib/incidentDecision.ts breachDeciders. */
+ *  (owner decision O7 of 2027-01-02). Who makes the first decision is another rule: lib/incidentDecision.ts breachDeciders. */
 export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind) && kind !== BREACH_KIND;
 /** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
  *  role), and only by one on the Regulated tier. */

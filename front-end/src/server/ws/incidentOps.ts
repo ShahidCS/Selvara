@@ -2,13 +2,14 @@
    operation asks its rule in lib/incident*.ts, then says what changes; incidentStore.ts stores it. `need` answers 403 (this person may not, or the
    incident does not allow it now), `given` 400 (what was typed). Nothing here reads the directory or sends an email: that is done before and after the
    unit of work (connGuard.ts). The breach decision and the two kinds of request that end elsewhere are in incidents.ts. */
-import { askAgainBlock, BREACH_PENDING, deciderIdsOf } from "@/lib/incidentDecision";
+import { askAgainBlock, BREACH_PENDING, currentDecision, deciderIdsOf, lastDeciderBlock } from "@/lib/incidentDecision";
 import { CLOSE_KIND, CLOSE_TTL_MS, closeTitle } from "@/lib/incidentKinds";
-import { addNoticeBlock, moveDeadlines, newNotice, recordSend, sendBlock, settleEnded, settleNoData, waiveBlock, waiveNotice, type NoticeChange, type NoticeInput, type SendInput } from "@/lib/incidentRules";
-import { actionInputBlock, CLOSE_APPROVERS, closeAskBlock, closeForbid, closersOf, noCloser, ownReport, REVIEW_LABEL, reviewBlock, reviewInputBlock, type ReviewField } from "@/lib/incidentSteps";
+import { addNoticeBlock, moveDeadlines, newNotice, recordSend, sendBlock, settleEnded, settleNoData, waiveBlock, waiveNotice, rulesOf, type IncidentRule, type NoticeChange, type NoticeInput, type SendInput } from "@/lib/incidentRules";
+import { mergeInto } from "@/lib/incidentMerge";
+import { actionInputBlock, CLOSE_APPROVERS, closeAskBlock, closeForbid, closersOf, noCloserFor, ownReport, REVIEW_LABEL, reviewBlock, reviewInputBlock, type ReviewField } from "@/lib/incidentSteps";
 import { mailOf, reporterText, SAY, TELL } from "@/lib/incidentTexts";
-import { ASSESSMENT_LABEL, assessBlock, assessmentInputBlock, assessmentOpen, awareBlock, detailsInputBlock, handleBlock, INCIDENT_KIND, INC_ID, linkBlock, manageBlock, mergeBlock, moveOf, namedPersonBlock, namePeopleBlock, noteBlock, noteInputBlock, notIncidentBlock, pastBlock,
-  personalDataBlock, reasonText, restrictBlock, seesIncident, setLeadBlock, transitionBlock, unlinkBlock, unrestrictBlock, withLead, withMerged, withStatus, LIMITS,
+import { ASSESSMENT_LABEL, assessBlock, assessmentInputBlock, assessmentOpen, awareBlock, chooseLeadBlock, detailsInputBlock, handleBlock, INCIDENT_KIND, INCIDENT_RULE_KIND, INC_ID, linkBlock, mergeBlock, moveOf, namedPersonBlock, namePeopleBlock, noteBlock, noteInputBlock, notIncidentBlock, pastBlock,
+  personalDataBlock, reasonText, restrictBlock, seesIncident, setLeadBlock, transitionBlock, unlinkBlock, unrestrictBlock, withLead, withStatus, LIMITS,
   type AssessmentField, type Incident, type IncidentNotice, type IncidentType, type LinkKind, type OutcomeKind, type PersonalData, type Severity } from "@/lib/incidents";
 import type { ClosePayload, IncidentOp } from "@/lib/incidentApi";
 import { invalid, missing, readsModule, refuse, type Member } from "./common";
@@ -56,9 +57,10 @@ export const OPS: { readonly [K in Exclude<IncidentOp, "decide">]: Op } = {
   async merge(w, { b, me, s }) {
     const c = stateOf(w); need(mergeBlock(me, w.x, undefined, undefined, c) ?? (c.pending ? BREACH_PENDING : null));
     const id = said(b.into); const why = said(b.why);
-    const found = id === w.x.id ? w : await ownWork(w.t, id); const to = found && seesIncident(me, found.x) ? found : null; given(mergeBlock(me, w.x, to?.x ?? null, why, { ...c, intoClosing: !!to?.closing }));
-    const into = to!; add(w, TELL.merged(w.x.id, into.x.id, why)); end(w, "Merged", { mergedInto: into.x.id, outcome: why.trim() }, settleEnded(w.notices, { mergedInto: into.x.id }, me, w.t.now));
-    const was = assessmentOpen(into.x); into.x = withMerged(into.x, w.x); add(into, TELL.mergedIn(into.x.id, w.x.id)); openAssessment(into, s, was); await save(into); w.mails.push(...into.mails);
+    const found = id === w.x.id ? w : await ownWork(w.t, id); const to = found && seesIncident(me, found.x) ? found : null; given(mergeBlock(me, w.x, to?.x ?? null, why, { ...c, intoClosing: !!to?.closing, intoDecided: !!to && (!!to.pending || !!currentDecision(to.decisions)) }));
+    const into = to!; const from = { x: w.x, notices: w.notices }; add(w, TELL.merged(w.x.id, into.x.id, why)); end(w, "Merged", { mergedInto: into.x.id, outcome: why.trim() }, settleEnded(w.notices, { mergedInto: into.x.id }, me, w.t.now));
+    const was = assessmentOpen(into.x); const rules = rulesOf((await w.t.list<IncidentRule>(INCIDENT_RULE_KIND)).map((r) => r.data)); const got = mergeInto(into, from, rules, w.t.now);
+    into.x = got.x; into.notices = got.notices; for (const t of got.told) add(into, t); openAssessment(into, s, was); await save(into); w.mails.push(...into.mails);
   },
   async details(w, { b, me }) {
     need(handleBlock(me, w.x, stateOf(w))); const f = { title: b.title, description: b.description, severity: b.severity, type: b.type }; given(detailsInputBlock(f)); const x = w.x; const fields: string[] = [];
@@ -68,7 +70,7 @@ export const OPS: { readonly [K in Exclude<IncidentOp, "decide">]: Op } = {
     w.x = { ...x, title, description, severity, type }; if (severity !== x.severity) await askRules(w);
   },
   lead(w, { b, me, s }) {
-    const c = { ...stateOf(w), deciderIds: deciderIdsOf(w.decisions, w.pending?.requestedBy) }; need(manageBlock(me, w.x, c)); const m = s.members.find((k) => k.id === b.memberId); given(setLeadBlock(me, w.x, m, c));
+    const c = { ...stateOf(w), deciderIds: deciderIdsOf(w.decisions, w.pending?.requestedBy) }; need(chooseLeadBlock(me, w.x, c)); const m = s.members.find((k) => k.id === b.memberId); given(setLeadBlock(me, w.x, m, c) ?? lastDeciderBlock(s.setting, s.members, w.x, m, w.decisions, w.pending?.requestedBy));
     w.x = withLead(w.x, m!); add(w, TELL.lead(w.x.id, m!.name)); w.say.push({ ids: [m!.id], text: SAY.lead(w.x) });
   },
   people(w, { b, me, s }) {
@@ -116,7 +118,7 @@ export const OPS: { readonly [K in Exclude<IncidentOp, "decide">]: Op } = {
     const next = recordSend(n, f as SendInput, me, w.t.now); applyNotices(w, { add: [], update: [next] }, true); add(w, TELL.noticeSent(w.x.id, n, b.sentAt as number, next.sends.at(-1)!.late, n.sends.length > 0));
   },
   "notice-waive"(w, { b, me }) {
-    const c = stateOf(w); const n = noticeOf(w, b.noticeId); need(waiveBlock(me, w.x, n, undefined, c)); const why = said(b.why); given(reasonText(why));
+    const c = { ...stateOf(w), others: w.notices }; const n = noticeOf(w, b.noticeId); need(waiveBlock(me, w.x, n, undefined, c)); const why = said(b.why); given(reasonText(why));
     applyNotices(w, { add: [], update: [waiveNotice(n, why, me, w.t.now)] }, true); add(w, TELL.noticeWaived(w.x.id, n, why));
   },
   review(w, { b, me }) {
@@ -130,7 +132,7 @@ export const OPS: { readonly [K in Exclude<IncidentOp, "decide">]: Op } = {
   },
   async close(w, { b, me, s }) {
     const c = stateOf(w); need(closeAskBlock(me, w.x, w, undefined, c)); given(closeAskBlock(me, w.x, w, { kind: b.kind, text: b.text }, c));
-    const able = closersOf(s.members, w.x, { tier: s.tier, requesterId: me.id }); if (!able.length) need(noCloser(s.tier)); const kind = b.kind as OutcomeKind; const payload: ClosePayload = { incidentId: w.x.id, outcomeKind: kind, text: said(b.text).trim() };
+    const ask = { tier: s.tier, requesterId: me.id }; const able = closersOf(s.members, w.x, ask); if (!able.length) need(noCloserFor(s.members, w.x, ask)); const kind = b.kind as OutcomeKind; const payload: ClosePayload = { incidentId: w.x.id, outcomeKind: kind, text: said(b.text).trim() };
     const a = await w.t.request({ kind: CLOSE_KIND, title: closeTitle(w.x.id), subject: w.x.id, payload: { ...payload }, needs: 1, approverRoles: [...CLOSE_APPROVERS], forbid: closeForbid(w.x), ttlMs: CLOSE_TTL_MS });
     add(w, TELL.closeAsked(w.x.id, kind)); w.say.push({ ids: able.map((m) => m.id), text: SAY.closeAsked(w.x) }); return { requestId: a.id };
   },

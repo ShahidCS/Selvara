@@ -1327,7 +1327,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (a.requestedBy !== me.id) refuse(\"Only the requester can withdraw a request.\");",
+          "find": "if (!own) refuse(\"Only the requester can withdraw a request.\");",
           "what": "requester only"
         }
       ]

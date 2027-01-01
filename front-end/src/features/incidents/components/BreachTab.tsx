@@ -6,6 +6,7 @@ import { uiMessage } from "@/lib/grcSod";
 import type { DecisionView, IncidentView } from "@/lib/incidentApi";
 import { ASSESSMENT_FIELDS, ASSESSMENT_LABEL, LIMITS, assessmentInputBlock, type Assessment, type AssessmentField } from "@/lib/incidents";
 import type { Run } from "../lib/useIncident";
+import { breachChip } from "../lib/shown";
 import { useUnsaved } from "../lib/unsaved";
 import { askDecide, askNewDecision, askPersonalData } from "./dialogs";
 import { ErrorText, TextField } from "./fields";
@@ -48,13 +49,13 @@ export function DecisionText({ d }: { d: DecisionView }) {
 }
 
 export function BreachTab({ x, run }: { x: IncidentView; run: Run }) {
-  const L = useLayer(); const final = x.next === null; const q = x.requests.find((r) => r.what.kind === "breach");
+  const L = useLayer(); const final = x.next === null; const q = x.requests.find((r) => r.what.kind === "breach"); const chip = breachChip(x, !!q);
   return (
     <div className="rec-grid">
       <div className="rec-main">{x.can.assessment ? <AssessmentRead x={x} /> : <AssessmentForm x={x} run={run} />}</div>
       <div className="rec-side">
         {q && q.what.kind === "breach" ? <RequestCard q={q}><div><strong>{q.what.outcomeText}</strong><Written>{q.what.reasons}</Written></div><p className="field help" style={{ margin: 0 }}>Decided by {q.what.decider} as {q.what.asLabel}.{q.what.fallbackWhy ? ` ${q.what.fallbackWhy}` : ""}</p></RequestCard> : null}
-        <section className="card" data-testid="incident-decision"><div className="c-head"><h2>Breach decision</h2>{x.breach.missing ? <Chip cls="warn" icon="gauge">{q ? "Waiting for confirmation" : "Needed"}</Chip> : x.breach.current ? <Chip cls="ok" icon="check">Decided</Chip> : <Chip cls="neutral" icon="dot">Not needed</Chip>}</div>
+        <section className="card" data-testid="incident-decision"><div className="c-head"><h2>Breach decision</h2><Chip cls={chip.cls} icon={chip.icon}>{chip.text}</Chip></div>
           <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <p className="field help" style={{ margin: 0 }}>Personal data involved: <strong>{x.personalDataText}</strong></p>
             {x.breach.nobody && x.breach.deciders ? <FormMessage>{x.breach.deciders}</FormMessage> : x.breach.deciders ? <p className="field help" style={{ margin: 0 }}>{x.breach.deciders}</p> : null}

@@ -2,7 +2,8 @@ import { test, expect } from "@playwright/test";
 import { ALL_ROUTES, ROLES, gotoModule, isAllowed, openAs } from "./helpers";
 
 /* (a) every route renders for a role that is allowed to see it: heading present, no "not migrated" / 404 body, no console errors, no dialogs. */
-const EXTRA: [string, string, string][] = [["admin", "/admin/billing/cust-101", "super"], ["ws", "/ws/audits/AUD-01", "admin"]];
+const EXTRA: [string, string, string][] = [["admin", "/admin/billing/cust-101", "super"], ["ws", "/ws/audits/AUD-01", "admin"],
+  ["ws", "/ws/incidents/INC-1", "admin"], ["ws", "/ws/incidents/new", "owner"], ["ws", "/ws/incidents/rules", "owner"], ["ws", "/ws/incidents/decisions", "admin"], ["ws", "/ws/work/report-incident", "billing"], ["ws", "/ws/work/INC-3", "employee"]];
 
 function allowedRole(space: string, key: string): string {
   const r = ROLES.find((x) => x.spaces.includes(space) && isAllowed(x.id, space as "ws" | "admin", key));

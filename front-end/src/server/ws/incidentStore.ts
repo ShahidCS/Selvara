@@ -7,14 +7,14 @@
    - a row of release 0.9.0 and earlier is stored in the new form by the first change, with the customer notice of its clock;
    - emails go out after the change has committed, and hold what lib/incidentTexts.ts allows.
    The rules themselves are in lib/incident*.ts; the operations are in incidents.ts, the notification rules in incidentRules.ts. */
-import { dutiesOf } from "@/lib/duties";
+import { canHoldDuties, dutiesOf, DUTY_LABEL, isDuty, type Duty } from "@/lib/duties";
 import { settingOf, type Tier } from "@/lib/governance";
-import { BREACH_SETTING, breachDeciders, breachSettingOf, currentDecision, decidersToName, decisionMissing, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
+import { BREACH_SETTING, breachDeciders, breachSettingOf, currentDecision, decidersToName, decisionMissing, losesDecider, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
 import { BREACH_KIND, CLOSE_KIND } from "@/lib/incidentKinds";
 import { deadlineMail, mailOf, SAY, TELL, auditAction, type IncidentMail, type Told } from "@/lib/incidentTexts";
 import { noticesFor, noticesOf, remindedOf, rulesOf, stageDue, stampStage, triageReminderDue, TRIAGE_WAIT, withChange, legacyNotice, type IncidentRule, type NoticeChange } from "@/lib/incidentRules";
 import { listFacts } from "@/lib/incidentSteps";
-import { INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_NOTICE_KIND, INCIDENT_RULE_KIND, NOT_FOUND, asIncident, assessmentOpen, incEventId, incPathFor, isFinal, isInternal, isOldRow, opensIncidents, roleBase, seesIncident,
+import { INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_NOTICE_KIND, INCIDENT_RULE_KIND, NOT_FOUND, asIncident, assessmentOpen, incEventId, incPathFor, isFinal, isInternal, isOldRow, opensIncidents, roleBase, seesIncident, storedIncident,
   type Incident, type IncidentDecision, type IncidentEvent, type IncidentNotice } from "@/lib/incidents";
 import type { ApprovalRow } from "../directory";
 import { sendMail } from "../mail";
@@ -37,6 +37,18 @@ export async function setupOf(d: Deps, a: Actor): Promise<Setup> {
   const tier: Tier = a.tier ?? ((await d.dir.governanceOf(a.tenantId, a.id)).platform.tier === "regulated" ? "regulated" : "standard");
   return { tier, setting: breachSettingOf(settingOf(gov, BREACH_SETTING)), emails: new Map(rows.filter((m) => m.status === "Active").map((m) => [m.userId, m.email])),
     members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, active: m.status === "Active", duties: dutiesOf(roleBase(m.role), m.duties ?? [], tier).effective })) };
+}
+
+const DECIDE: readonly Duty[] = ["privacy_officer", "compliance_lead"];
+/** Why one admin alone cannot take this duty (or, by another role, every duty) from a member now, or null: a breach decision is missing that the Privacy Officer
+ *  or the Compliance Lead makes, and it would fall to somebody else, perhaps to the admin who takes it. Giving the duty to a colleague first needs a second
+ *  admin (duties.ts PRIVILEGED_DUTIES). Call it outside a unit of work. */
+export async function deciderBlock(d: Deps, a: Actor, memberId: string, lost: { duty: string } | { role: string }): Promise<string | null> {
+  const gone = (x: Duty): boolean => ("duty" in lost ? x === lost.duty : !canHoldDuties(lost.role)); if ("duty" in lost && !DECIDE.includes(lost.duty as Duty)) return null;
+  const s = await setupOf(d, a); const m = s.members.find((k) => k.id === memberId); const took = DECIDE.filter((x) => m?.duties.includes(x) && gone(x)); if (!m || !took.length) return null;
+  const after = s.members.map((k) => (k === m ? { ...k, duties: k.duties.filter((x) => !(isDuty(x) && gone(x))) } : k)); let hit = false;
+  await d.ws.tx(a, d.now(), (t) => t.scan<Raw>(INCIDENT_KIND, { needsDecision: true }, async (b) => { hit = b.some((r) => losesDecider(s.setting, s.members, after, asIncident(r.data))); return !hit; }), { readOnly: true });
+  return hit ? `An open incident waits for a decision that only ${m.name} can make as ${took.map((x) => DUTY_LABEL[x]).join(" or ")}: is it a personal data breach? Give a colleague the duty first, or wait for the decision.` : null;
 }
 
 /* ---------- an incident while it is being changed ---------- */
@@ -100,7 +112,7 @@ export function openAssessment(w: Work, s: Setup, wasOpen: boolean): void {
 export async function save(w: Work, by?: By, light = false): Promise<number> {
   const { t, x } = w; const id = w.rec.id; const system = by === SYSTEM; const who = by ?? { id: t.actor.id, name: t.actor.name }; let version = w.rec.version;
   const facts = listFacts(x, w); const was = asIncident(w.rec.data);
-  if (!light || w.old || JSON.stringify({ ...x, ...facts }) !== JSON.stringify(was)) { await t.update(INCIDENT_KIND, id, { ...x, ...facts }, version); version++; }
+  if (!light || w.old || JSON.stringify({ ...x, ...facts }) !== JSON.stringify(was)) { await t.update(INCIDENT_KIND, id, storedIncident({ ...x, ...facts }), version); version++; }
   for (const n of w.notices) {
     const has = w.stored.get(n.id); if (!has) await t.insert(INCIDENT_NOTICE_KIND, n.id, n); else if (has.data !== n) await t.update(INCIDENT_NOTICE_KIND, n.id, n, has.version);
   }

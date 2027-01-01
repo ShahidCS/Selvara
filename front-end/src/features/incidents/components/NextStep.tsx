@@ -17,7 +17,7 @@ export function NextStepCard({ x, run, open }: { x: IncidentView; run: Run; open
   return (
     <section className="card inc-next" aria-labelledby="inc-next-h" data-testid="incident-next">
       <div className="inc-next-t">
-        <h2 id="inc-next-h" className="eyebrow">Next step</h2>
+        <h2 id="inc-next-h" className="eyebrow" tabIndex={-1}>Next step</h2>
         <p className="inc-next-w">{n.text}</p>
         <p className="field help" style={{ margin: 0 }}><Icon name="user" /> {n.who}</p>
         {n.missing.length ? <div className="inc-missing"><span className="flab">Still missing</span><ul>{n.missing.map((m) => <li key={m}>{m}</li>)}</ul></div> : null}

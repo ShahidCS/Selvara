@@ -36,9 +36,10 @@ export function endOfLocalDay(day: string, tz?: string): number {
   let at = next - offsetAt(next, tz); at = next - offsetAt(at, tz); return at;
 }
 /** The UTC instant of a wall-clock time ("HH:MM") on a calendar day in a time zone (UTC when none). A time skipped by a daylight-saving
- *  change resolves to the same wall-clock reading just after it. */
+ *  change resolves to the same wall-clock reading just after it; of a time that comes twice, the first counts (a deadline never ends later than it reads). */
 export function localTimeOn(day: string, hhmm: string, tz?: string): number {
   const wall = Date.parse(`${day}T${hhmm}:00Z`); if (!tz) return wall;
+  const twice = [wall - offsetAt(wall - 86_400_000, tz), wall - offsetAt(wall + 86_400_000, tz)].filter((at) => at + offsetAt(at, tz) === wall); if (twice.length) return Math.min(...twice);
   let at = wall - offsetAt(wall, tz); at = wall - offsetAt(at, tz); return at;
 }
 

@@ -532,7 +532,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (!opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
+          "find": "if (!own && !opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
           "what": "decider must open the assistant module (Owners do since GAP-068)"
         },
         {
@@ -713,7 +713,7 @@
         },
         {
           "file": "front-end/src/lib/exportPolicy.ts",
-          "find": "export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: [\"admin\"] };",
+          "find": "export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: [\"admin\"],",
           "what": "GAP-068: the AI Assistant's export defaults to Company Admins"
         }
       ]

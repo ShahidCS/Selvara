@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { BusyButton, Chip, Icon, SeverityBars, When } from "@/components/ui";
 import { attempt } from "@/components/kit/sodKit";
 import { useLayer } from "@/hooks/useLayer";
-import type { RequestView } from "@/lib/incidentApi";
+import type { NoticeState, RequestView } from "@/lib/incidentApi";
 import { untilText } from "@/lib/incidentRules";
 import { askRequest } from "./dialogs";
 
@@ -21,6 +21,9 @@ export function Acts({ acts, title }: { acts: (Act | null | false | undefined)[]
 }
 export const Severity = ({ level }: { level: string | null }) => (level ? <SeverityBars level={level} /> : <span className="muted">Not set</span>);
 export const RestrictedChip = () => <Chip cls="bad" icon="lock" title="Only Company Admins, the lead and the people named on it see this incident">Restricted</Chip>;
+/** What a notice is called now. Its own colours: a questionnaire or a document that was "sent" elsewhere may still wait for an answer. */
+const NOTICE: Record<NoticeState, [string, string]> = { Overdue: ["bad", "alert"], "Due within 24 hours": ["warn", "clock"], Due: ["info", "clock"], "Waiting for decision": ["warn", "gauge"], Sent: ["ok", "check"], "Sent late": ["warn", "check"], "Not needed": ["neutral", "x"] };
+export const NoticeChip = ({ s }: { s: NoticeState }) => <Chip cls={NOTICE[s][0]} icon={NOTICE[s][1]}>{s}</Chip>;
 /** A deadline in the page's time zone, with how far away it is. */
 export const Deadline = ({ at, now, settled }: { at: number | null; now: number; settled?: boolean }) => (at === null ? <>No fixed time</> : <><When at={at} />{settled ? null : <> ({untilText(at, now)})</>}</>);
 

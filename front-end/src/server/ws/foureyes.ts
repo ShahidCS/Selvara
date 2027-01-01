@@ -11,7 +11,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { approvalRecordedText } from "@/lib/requestReason";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { expiredHooks, invalid, membersOf, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, tellAbout, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { asMember, expiredHooks, invalid, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, tellAbout, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
@@ -20,7 +20,7 @@ export interface FourEyesKind { mod: string;
   /** A kind's own reason why this person may not approve or reject (BP-027), asked before any vote is recorded. */ block?: (t: WsTx, a: ApprovalRow) => Promise<string | null>;
   /** Applies the change in the decision's unit of work. It may return what runs once that has committed (an email: its log entry is written
    *  on another connection and would wait for this unit of work's audit chain lock; connGuard.ts); a failure there never undoes the change. */
-  apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string, /** the active members, read before the unit of work (connGuard.ts) */ ms: readonly Member[]) => Promise<void | (() => Promise<unknown>)>;
+  apply: (d: Deps, t: WsTx, a: ApprovalRow, by: string, /** the active members with the duties they were given, read before the unit of work (connGuard.ts) */ ms: readonly (Member & { duties: readonly string[] })[]) => Promise<void | (() => Promise<unknown>)>;
   /** Runs in the same unit of work when the request is rejected (with the reason) or withdrawn. */ closed?: (t: WsTx, a: ApprovalRow, how: "rejected" | "withdrawn", reason: string) => Promise<void>;
   /** The same when nobody decided it in time (common.ts sweepApprovals). */ expired?: (t: WsTx, a: ApprovalRow) => Promise<void>;
   /** The approver's reason stays out of the audit log and of the notice to the person who asked, because fewer people may read it than those (an
@@ -44,14 +44,15 @@ export function fourEyesRoutes(h: WsHelpers) {
     const me = c.actor; const decision = r.path[3];
     if (!["approve", "reject", "withdraw"].includes(decision)) return missing("Action");
     let after: (() => Promise<unknown>) | null = null;
-    const ms = decision === "approve" ? await membersOf(d, me) : [];
+    const ms = decision === "approve" ? (await d.dir.members(me.tenantId, me.id, "Active")).map((m) => ({ ...asMember(m), duties: m.duties ?? [] })) : [];
     const res = await d.ws.tx(me, d.now(), async (t) => {
       const kinds = fourEyesKinds(); await sweepApprovals(t, kinds);
       const a = (await t.approval(str(r.path[2], 60), kinds)) ?? missing("Request");
       const k = KINDS.get(a.kind)!; const rec = { record: approvalRecord(a) }; // WS7: the request's record, on each of its entries
-      if (!opensRequest(me, k.mod, a)) refuse("Not permitted."); // BP-003: or decided by the Compliance Lead duty
+      const own = decision === "withdraw" && a.requestedBy === me.id; // who asked takes it back, also without the module (an incident's lead)
+      if (!own && !opensRequest(me, k.mod, a)) refuse("Not permitted."); // BP-003: or decided by the Compliance Lead duty
       if (decision === "withdraw") {
-        if (a.requestedBy !== me.id) refuse("Only the requester can withdraw a request.");
+        if (!own) refuse("Only the requester can withdraw a request.");
         if (a.status !== "Pending") invalid(`Request is ${a.status.toLowerCase()}.`);
         await t.setApproval(a.id, "Withdrawn"); await t.audit(`approval.${a.kind}.withdrawn`, `${a.title} (${a.id})`, "Approval", false, rec);
         await k.closed?.(t, a, "withdrawn", "");

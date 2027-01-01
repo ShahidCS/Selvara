@@ -63,6 +63,7 @@ import type { Deps, Profile, SessionRow } from "./types";
 import { cronPurge } from "./purge";
 import { breakGlassAfterSave } from "./sso/breakGlass";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
+import { deciderBlock } from "./ws/incidentStore";
 import { breakGlassUsed, endUncoveredSessions, domainNeeded, enforceBlock, outsideRefusal, requirementNotice, SSO_REQUIRED, ssoRequirement } from "./sso/enforce";
 import { tellDuties, tellResumed, tellRoleChanged } from "./memberNotices";
 import { settleRequirement } from "./sso/planPause";
@@ -1234,6 +1235,7 @@ const roleChange = admin(async (d, r, c) => {
   // Grants only: taking admin away from the only other admin through the platform would let one admin push out the other.
   const needsSecond = roleChangeNeedsSecondAdmin(m.role, to); const none = needsSecond ? secondAdminBlock(admins.filter((x) => x !== me.id && x !== id).length, true) : null;
   if (none && !grantNeedsSecondAdmin(to)) return err(409, none);
+  const decides = needsSecond ? null : await deciderBlock(d, wsActor(c, r), id, { role: to }); if (decides) return err(409, decides);
   const confirm = await confirmGate(d, r, c, rolePurpose(id, to), ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm; // BP-029
   if (!needsSecond) {
     const had = await leadsHeld(d, company.id, id);
@@ -1484,6 +1486,7 @@ const dutyChange = admin(async (d, r, c) => {
   const g = await d.dir.governanceOf(company.id, me.id); const tier = g.platform.tier; const stored = m.duties ?? [];
   const block = dutyChangeBlock({ self: id === me.id, role: m.role, duty, on, stored, tier, pending: await d.dir.pendingApproval(company.id, me.id, DUTY_KIND, id, now) });
   if (block) return err(id === me.id ? 403 : isDuty(duty) ? 409 : 400, block);
+  const decides = on ? null : await deciderBlock(d, wsActor(c, r), id, { duty }); if (decides) return err(409, decides);
   const label = DUTY_LABEL[duty as keyof typeof DUTY_LABEL];
   const needsSecond = on && dutyNeedsSecondAdmin(duty as never);
   if (needsSecond) {

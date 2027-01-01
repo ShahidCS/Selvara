@@ -15,6 +15,7 @@ import { actsAs } from "./delegation";
 import { approvalRecord } from "./structured";
 import { ownerNow } from "../adminsLeft";
 import { afterLoss, leadsHeld } from "./afterLoss";
+import { setupOf } from "./incidentStore";
 import { PEOPLE_KINDS, VERB, applyMfaReset, dropFiles, endSessions, mailMfaReset, offboardIn, sweepPeople, withLinks } from "./people";
 import { afterLeaving } from "../billingContact";
 import { resetKeepsPasskeys, SUPPORT_RESETS, supportResets } from "../mfaReset";
@@ -37,7 +38,7 @@ export function flowRoutes(h: WsHelpers) {
     // GAP-076: whether an approved MFA reset keeps the person's passkeys (a platform super admin's) is a directory read, made before the unit
     // of work (connGuard.ts): the request is read first in a short read-only one (its payload never changes)
     const pre = decision === "approve" ? await d.ws.tx(me, d.now(), (t) => t.approval(id, ["mfa-reset-member", RECOVERY_MEMBER, "offboard"])) : null;
-    const had = pre?.kind === "offboard" ? await leadsHeld(d, me.tenantId, String(pre.payload.personId)) : [];
+    const had = pre?.kind === "offboard" ? await leadsHeld(d, me.tenantId, String(pre.payload.personId)) : []; const deciders = pre?.kind === "offboard" ? await setupOf(d, me) : null;
     const keep = pre && pre.kind !== "offboard" ? { personId: String(pre.payload.personId), passkeys: await resetKeepsPasskeys(d, String(pre.payload.personId)), support: await supportResets(d, String(pre.payload.personId)),
       recovery: pre.kind === RECOVERY_MEMBER ? (await recoveryRefusal(d, String(pre.payload.personId), me.tenantId, false, r.ip)) ?? recoveryMailBlock(d) : null } : null;
     const owner = decision === "approve" ? await ownerNow(d, me.tenantId) : undefined; // who held it before an offboarding
@@ -128,7 +129,7 @@ export function flowRoutes(h: WsHelpers) {
       } else if (a.kind === "offboard") {
         const p = { id: String(a.payload.personId), name: String(a.payload.person), member: a.payload.member !== false };
         const to = { id: String(a.payload.transferToId), name: String(a.payload.transferTo) };
-        const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`);
+        const { files } = await offboardIn(t, d, p, to, `; approved by ${by}`, deciders!);
         after = async () => {
           if (p.member) {
             await endSessions(d, p.id, me.tenantId, "Offboarded"); Object.assign(answer, await afterLoss(d, me, p, "was offboarded", had, owner));

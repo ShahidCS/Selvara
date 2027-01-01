@@ -157,7 +157,7 @@ function AddNotice({ x, run }: P) {
   const commitments = modAllowed(role, "ws", "commitments") ? (DATA.commitments as Commitment[]).filter((c) => c.id) : [];
   const pick = (id: string) => { setFrom(id); const c = commitments.find((k) => k.id === id); if (!c) return; const text = `${c.name ?? ""} ${c.detail ?? ""}`; const h = hoursInText(text); setRecipient("customers"); setName((c.name ?? "").slice(0, LIMITS.noticeName.max)); setSource(text.trim().slice(0, LIMITS.source.max)); if (h) { setHow("hours"); setHours(String(h)); } };
   const body = { recipient, name: name.trim(), hours: how === "hours" && hours.trim() ? Number(hours) : null, dueAt: how === "date" ? momentMs(due, tz) : null, source: source.trim(), ...(from ? { commitmentId: from } : {}) };
-  const when = () => (how === "hours" && !(Number.isInteger(body.hours) && body.hours! >= 1 && body.hours! <= RULE_HOURS_MAX) ? `Hours: a whole number from 1 to ${RULE_HOURS_MAX}.` : how === "date" && !(body.dueAt! >= x.awareAt) ? "The deadline: a date and time after you became aware of the incident." : null);
+  const when = () => (how === "hours" && !(Number.isInteger(body.hours) && body.hours! >= 1 && body.hours! <= RULE_HOURS_MAX) ? `Hours: a whole number from 1 to ${RULE_HOURS_MAX}.` : how === "date" && !(body.dueAt! >= x.awareAt) ? "The deadline: a date and time after you became aware of the incident." : how === "date" && body.dueAt! > x.awareAt + RULE_HOURS_MAX * 3600_000 ? `The deadline: at most ${RULE_HOURS_MAX / 24} days after you became aware of the incident.` : null);
   return (
     <DialogForm confirm="Add the notice" error="in-err" check={() => textBlock("A name", name, LIMITS.noticeName) ?? when() ?? textBlock("The source", source, LIMITS.source)} run={async () => { await run("notice", body); return "Notice added"; }}>
       {(bad) => <>
@@ -241,5 +241,5 @@ const DONE = { approve: "Approved", reject: "Rejected", withdraw: "Request withd
 const ASK = { approve: "Approve", reject: "Reject", withdraw: "Withdraw the request" } as const;
 /** Approving, rejecting or withdrawing a request of this module. */
 export const askRequest = (L: LayerApi, q: RequestView, d: keyof typeof ASK) => askReason(L, { title: `${ASK[d]}: ${q.title}`, label: d === "withdraw" ? "" : "Reason", confirm: ASK[d], danger: d !== "approve", min: 10, max: 300, focusCancel: d === "withdraw",
-  intro: d === "approve" ? <>Your name and reason are kept with the record.</> : d === "reject" ? <>Nothing changes. {q.requestedBy} is told why.</> : <>Nobody decides it any more. You can ask again later.</>,
+  intro: d === "approve" ? <>Your name and reason are kept with the record.</> : d === "reject" ? <>{q.what.kind === "rule" ? <>Nothing changes. {q.requestedBy} is told why.</> : <>{q.what.kind === "close" ? "The incident stays open." : "The decision does not count."} {q.requestedBy} is told that you rejected it. Your reason is kept on the incident.</>}</> : <>Nobody decides it any more. You can ask again later.</>,
   run: async (reason) => { await decideIncidentRequest(q.id, d, reason); return DONE[d]; } });

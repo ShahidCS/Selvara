@@ -91,7 +91,7 @@ describe("what leaves the incident", () => {
     expect(x.store.notices.every((n) => !n.text.includes("Not yet complete"))).toBe(true); expect(x.outbox.every((m) => !m.text.includes("Look again"))).toBe(true);
   });
   it("its reporter hears every end in neutral words, with the way to My Work", async () => {
-    const x = await incidentWorld(["ada", "rosa", "eve"]); const a = await x.report(), b = await x.report(), c = await x.report(); await x.did("ada", a, "not-incident", { why: "A zebra was mistaken for it." }); await x.did("ada", b, "merge", { into: c, why: "The same zebra was seen twice." });
+    const x = await incidentWorld(["ada", "rosa", "eve"]); const a = await x.report(), b = await x.report(), c = await x.report(); await x.did("ada", a, "not-incident", { why: "A zebra was mistaken for it." }); await x.did("ada", c, "move", { to: "Triage" }); await x.did("ada", b, "merge", { into: c, why: "The same zebra was seen twice." });
     const told = x.tell("eve", /INC-/); expect(told.map((n) => n.text)).toEqual([expect.stringMatching(/INC-1 was looked at. It was not an incident/), expect.stringMatching(/INC-2 is handled together with another report/)]); expect(told.every((n) => n.link === "/ws/work" && !/zebra|INC-3|Ada/.test(n.text))).toBe(true);
   });
 });

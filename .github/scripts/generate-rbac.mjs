@@ -36,7 +36,7 @@ const WORD = { Y: "allowed", C: "conditional", N: "denied", NI: "not implemented
 const RISK = { H: "High", M: "Medium", L: "Low" };
 /** Module order in every output (the README's module index uses the same order). */
 export const ORDER = [
-  "overview", "work", "reports", "frameworks", "controls", "evidence", "policies", "audits", "issues", "risk", "people", "access", "ai",
+  "overview", "work", "reports", "frameworks", "controls", "evidence", "policies", "audits", "issues", "incidents", "risk", "people", "access", "ai",
   "vendors", "questionnaires", "vendor-portal", "commitments", "trust", "trust-public", "team", "integrations", "api", "assistant", "billingws",
   "auditlog", "ropa", "appsec", "account", "help", "admin-customers", "admin-billing", "admin-rates", "admin-mfa", "admin-auditlog",
   "admin-elevation", "admin-security",

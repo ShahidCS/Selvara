@@ -63,9 +63,10 @@ export const TELL = {
   closeEnded: (id: string, how: "rejected" | "withdrawn" | "expired", reason?: string) => told("close.ended", `The request to close was ${how === "expired" ? "not decided in time" : how}.${why(reason)}`, `${id}: closure request ${how}`),
   closed: (id: string, kind: string) => told("closed", `Closed: ${kind}.`, `${id}: closed, ${kind}`),
   merged: (id: string, into: string, reason: string) => told("merged", `Merged into ${into}.${why(reason)}`, `${id}: merged into ${into}`),
-  mergedIn: (id: string, from: string) => told("merged.in", `${from} was merged into this incident.`, `${id}: ${from} merged into it`),
+  /** A restricted one is not named: people who see this incident may not know of it. The same for a follow-up, which can become restricted later: its link shows it to whoever sees it. */
+  mergedIn: (id: string, from: Pick<Incident, "id" | "restricted">) => { const what = from.restricted ? "Another incident" : from.id; return told("merged.in", `${what} was merged into this incident.`, `${id}: ${what.replace(/^A/, "a")} merged into it`); },
   dismissed: (id: string, reason: string) => told("dismissed", `Recorded as not an incident.${why(reason)}`, `${id}: not an incident`),
-  followedUp: (id: string, next: string) => told("follow-up", `A follow-up was reported: ${next}.`, `${id}: follow-up ${next}`),
+  followedUp: (id: string) => told("follow-up", "A follow-up was reported.", `${id}: follow-up reported`),
 } as const;
 const STAGE_TEXT: Record<Stage, string> = { half: "half of the time is gone", threeQuarters: "three quarters of the time are gone", overdue: "overdue", daily: "still overdue" };
 

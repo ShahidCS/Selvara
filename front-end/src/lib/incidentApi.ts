@@ -6,11 +6,11 @@
    A screen builds an address with the functions under "addresses". A change sends the version it holds (`_v`) as X-Record-Version by itself
    (services/ws.ts). Refusals: 400 with the rule's text, 403 when the person may not, 404 "Incident not found." when it does not exist or they do not see
    it, 409 when the record changed since. */
-import { actionsOf, CLOSER_WHO, closeAskBlock, closeDecideBlock, closersOf, closingGaps, needsAction, nextStep, noCloser, ownReport, REPORT_STATE, reviewBlock, stepIndex, type ActionInput, type Gap, type IncidentKpi, type IncidentRow, type NextStep, type OwnIncidentReport, type ReviewField } from "./incidentSteps";
-import { AS_LABEL, askAgainBlock, breachDeciders, confirmBlock, currentDecision, decideBlock, decidersText, decisionMissing, deciderIdsOf, outcomeText, type BreachProposal, type BreachSetting, type DutyMember } from "./incidentDecision";
+import { actionsOf, CLOSER_WHO, closeAskBlock, closeDecideBlock, closersOf, closingGaps, needsAction, nextStep, noCloserFor, ownReport, REPORT_STATE, reviewBlock, stepIndex, type ActionInput, type Gap, type IncidentKpi, type IncidentRow, type NextStep, type OwnIncidentReport, type ReviewField } from "./incidentSteps";
+import { AS_LABEL, askAgainBlock, breachDeciders, confirmBlock, currentDecision, decideBlock, decidersText, decisionMissing, deciderIdsOf, lastDeciderBlock, outcomeText, type BreachProposal, type BreachSetting, type DutyMember } from "./incidentDecision";
 import { addNoticeBlock, DAY, discardRuleBlock, dueTextOf, isOpenNotice, noRuleDecider, retireRuleBlock, RECIPIENT_LABEL, ruleChangeBlock, ruleContent, ruleDecideBlock, ruleDeciders, ruleEditBlock, ruleLimitBlock, rulesOf, sendBlock, sentLate, submitRuleBlock, waiveBlock,
   type IncidentRule, type NoticeInput, type RuleContent, type RuleStatus, type SendInput } from "./incidentRules";
-import { assessBlock, assessmentOpen, awareBlock, childNo, closedByText, followUpBlock, handleBlock, incPathFor, isFinal, isHandler, isInternal, LEAD_ROLES, LEGACY_OPEN_TEXT, LINK_LABEL, LINKS_MAX, LIMITS, manageBlock, mergeBlock, movesFrom, namePeopleBlock, noteBlock, notIncidentBlock,
+import { assessBlock, assessmentOpen, awareBlock, childNo, chooseLeadBlock, closedByText, followUpBlock, handleBlock, incPathFor, isFinal, isHandler, isInternal, LEAD_ROLES, LEGACY_OPEN_TEXT, LINK_LABEL, LINKS_MAX, LIMITS, mergeBlock, movesFrom, namePeopleBlock, noteBlock, notIncidentBlock,
   opensIncidents, personalDataBlock, personalDataText, reportBlock, restrictBlock, roleBase, seesDecision, seesIncident, transitionBlock, unrestrictBlock,
   type Assessment, type BreachOutcome, type DecidedAs, type DetailsInput, type Incident, type IncidentDecision, type IncidentEvent, type IncidentNotice, type IncidentStatus, type IncidentType, type LinkKind, type NoticeSend, type NoticeStatus, type OutcomeKind, type Person, type PersonalData, type Recipient, type ReportInput, type Severity } from "./incidents";
 import { BREACH_KIND, breachTitle, CLOSE_KIND, closeTitle, RULE_KIND, ruleTitle } from "./incidentKinds";
@@ -91,7 +91,7 @@ export interface DecisionView { id: string; incidentId: string; at: number; deci
 /** A breach decision in the register. `gone`: its incident was deleted after the retention period; only Company Admins get such a row. `path`: its page. */
 export interface RegisterRow extends DecisionView { gone: boolean; path: string | null }
 /** What a notice is called now, in one word for the chip. */
-export type NoticeState = "Overdue" | "Due in 24 hours" | "Due" | "Waiting for decision" | "Sent" | "Sent late" | "Not needed";
+export type NoticeState = "Overdue" | "Due within 24 hours" | "Due" | "Waiting for decision" | "Sent" | "Sent late" | "Not needed";
 export type SendView = Omit<NoticeSend, "byId" | "evidenceId"> & { evidenceId: string | null };
 export interface NoticeView { id: string; recipient: Recipient; recipientLabel: string; name: string; hours: number | null; source: string; ruleId: string | null; commitmentId: string | null; dueAt: number | null; dueText: string; status: NoticeStatus; state: NoticeState;
   /** the breach decision is still missing, while the time runs */ waiting: boolean; /** the decision that asks for it */ requiredBy: string | null; sends: SendView[]; waivedWhy: string | null; waivedBy: string | null; waivedAt: number | null; can: { send: string | null; waive: string | null } }
@@ -186,9 +186,9 @@ export const decisionView = (d: IncidentDecision, inForce: boolean): DecisionVie
 export function noticeState(n: IncidentNotice, now: number): NoticeState {
   if (n.status === "Sent") return sentLate(n) ? "Sent late" : "Sent";
   if (!isOpenNotice(n)) return "Not needed";
-  return n.dueAt !== null && n.dueAt <= now ? "Overdue" : n.dueAt !== null && n.dueAt <= now + DAY ? "Due in 24 hours" : n.status;
+  return n.dueAt !== null && n.dueAt <= now ? "Overdue" : n.dueAt !== null && n.dueAt <= now + DAY ? "Due within 24 hours" : n.status;
 }
-export const noticeView = (p: Person, x: Incident, n: IncidentNotice, now: number, c: { closing?: boolean } = {}): NoticeView => ({ id: n.id, recipient: n.recipient, recipientLabel: RECIPIENT_LABEL[n.recipient], name: n.name, hours: n.hours, source: n.source, ruleId: n.ruleId ?? null, commitmentId: n.commitmentId ?? null, dueAt: n.dueAt, dueText: dueTextOf(n, now),
+export const noticeView = (p: Person, x: Incident, n: IncidentNotice, now: number, c: { closing?: boolean; others?: readonly IncidentNotice[] } = {}): NoticeView => ({ id: n.id, recipient: n.recipient, recipientLabel: RECIPIENT_LABEL[n.recipient], name: n.name, hours: n.hours, source: n.source, ruleId: n.ruleId ?? null, commitmentId: n.commitmentId ?? null, dueAt: n.dueAt, dueText: dueTextOf(n, now),
   status: n.status, state: noticeState(n, now), waiting: n.status === "Waiting for decision", requiredBy: n.requiredBy ?? null, sends: n.sends.map((s) => ({ at: s.at, sentAt: s.sentAt, channel: s.channel, reference: s.reference, note: s.note, evidenceId: s.evidenceId ?? null, by: s.by, late: s.late })),
   waivedWhy: n.waivedWhy ?? null, waivedBy: n.waivedBy ?? null, waivedAt: n.waivedAt ?? null, can: { send: sendBlock(p, x, n, undefined, now, c), waive: waiveBlock(p, x, n, undefined, c) } });
 export const eventView = (e: IncidentEvent): EventView => ({ id: e.id, n: childNo(e.id), at: e.at, occurredAt: e.occurredAt ?? null, by: e.by, code: e.code, label: eventLabel(e.code), text: e.text });
@@ -213,18 +213,18 @@ export function incidentView(x: Incident, events: readonly IncidentEvent[], deci
   const open = ctx.requests.filter((r) => r.subject === x.id && r.expiresAt > ctx.now); const close = open.find(isClose); const breach = open.find(isBreach);
   const me = ctx.members.find((m) => m.id === p.id && m.active); const mine: DutyMember = { id: p.id, name: me?.name ?? "", role: p.role, duties: me?.duties ?? [], active: true };
   const current = currentDecision(decisions); const c = { closing: !!close, decided: !!current, sent: notices.some((n) => n.status === "Sent"), pending: !!breach };
-  const facts = { notices, decisions }; const isOpen = assessmentOpen(x); const d = breachDeciders(ctx.setting, ctx.members, x);
-  const closers = closersOf(ctx.members, x, { tier: ctx.tier, requesterId: close ? close.requestedById : isHandler(p, x) ? p.id : null });
+  const facts = { notices, decisions, pending: !!breach }; const isOpen = assessmentOpen(x); const d = breachDeciders(ctx.setting, ctx.members, x);
+  const ask = { tier: ctx.tier, requesterId: close ? close.requestedById : isHandler(p, x) ? p.id : null }; const closers = closersOf(ctx.members, x, ask); const nobody = noCloserFor(ctx.members, x, ask);
   const nameOf = (id: string) => ctx.members.find((m) => m.id === id)?.name ?? "Former member"; const sees = (id: string): RelatedView => ({ id, opens: ctx.sees?.(id) ?? false });
-  const manage = manageBlock(p, x, c), handle = handleBlock(p, x, c), review = reviewBlock(p, x, c), name = namePeopleBlock(p, x, c);
+  const choose = chooseLeadBlock(p, x, c), handle = handleBlock(p, x, c), review = reviewBlock(p, x, c), name = namePeopleBlock(p, x, c);
   const can: Record<CanKey, string | null> = {
-    "not-incident": notIncidentBlock(p, x, undefined, c), merge: mergeBlock(p, x, undefined, undefined, c), details: handle, lead: manage, people: name, restrict: restrictBlock(p, x, c), unrestrict: unrestrictBlock(p, x, WRITTEN, c),
+    "not-incident": notIncidentBlock(p, x, undefined, c), merge: mergeBlock(p, x, undefined, undefined, c), details: handle, lead: choose, people: name, restrict: restrictBlock(p, x, c), unrestrict: unrestrictBlock(p, x, WRITTEN, c),
     aware: awareBlock(p, x, x.awareAt - 1, WRITTEN, ctx.now, c), note: noteBlock(p, x, c), attach: handle ?? (x.links.length >= LINKS_MAX ? `At most ${LINKS_MAX} links per incident.` : null), assessment: assessBlock(p, x, c), decide: decideBlock(p, x, d, c), "ask-decision": askAgainBlock(p, x, !!current, c),
-    notice: handle ?? addNoticeBlock(p, x, { recipient: "other", name: "Name", hours: null, dueAt: null, source: "Source" }, c), review, action: review, close: closeAskBlock(p, x, facts, undefined, c) ?? (closers.length ? null : noCloser(ctx.tier)), "follow-up": followUpBlock(p, x),
+    notice: handle ?? addNoticeBlock(p, x, { recipient: "other", name: "Name", hours: null, dueAt: null, source: "Source" }, c), review, action: review, close: closeAskBlock(p, x, facts, undefined, c) ?? (closers.length ? null : nobody), "follow-up": followUpBlock(p, x),
   };
   const deciderIds = deciderIdsOf(decisions, breach?.requestedById); const active = ctx.members.filter((m) => m.active);
   const people: Pickers = {
-    ...(can.lead ? {} : { lead: active.filter((m) => (LEAD_ROLES as readonly string[]).includes(roleBase(m.role)) && m.id !== x.leadId && !deciderIds.includes(m.id)).map(ref) }),
+    ...(can.lead ? {} : { lead: active.filter((m) => (LEAD_ROLES as readonly string[]).includes(roleBase(m.role)) && m.id !== x.leadId && !deciderIds.includes(m.id) && !lastDeciderBlock(ctx.setting, ctx.members, x, m, decisions, breach?.requestedById)).map(ref) }),
     ...(can.people ? {} : { people: active.filter((m) => isInternal(m.role) && m.id !== x.leadId && !x.accessIds.includes(m.id)).map(ref) }), ...(can.action ? {} : { owners: active.filter((m) => isInternal(m.role)).map(ref) }),
   };
   const personal = { yes: personalDataBlock(p, x, "yes", WRITTEN, c), no: personalDataBlock(p, x, "no", WRITTEN, c) }; const final = isFinal(x.status);
@@ -237,12 +237,12 @@ export function incidentView(x: Incident, events: readonly IncidentEvent[], deci
     mergedInto: x.mergedInto ? sees(x.mergedInto) : null, followUpOf: x.followUpOf ? sees(x.followUpOf) : null, followUps: (ctx.followUps ?? []).map(sees),
     closedAt: x.closedAt, closedBy: x.closedBy, outcome: x.outcome, outcomeKind: x.outcomeKind, legacyText: closedByText(x) ?? (x.legacy && !final && !x.leadId ? LEGACY_OPEN_TEXT : null),
     breach: { open: isOpen, missing: decisionMissing(x, decisions), current: current?.id ?? null, setting: ctx.setting, deciders: isOpen ? decidersText(d) : null, nobody: isOpen && !!d.nobody },
-    decisions: [...decisions].sort((a, b) => childNo(b.id) - childNo(a.id)).map((k) => decisionView(k, k.id === current?.id)), notices: notices.map((n) => noticeView(p, x, n, ctx.now, c)), ...eventPage(events, ctx.eventsBefore),
+    decisions: [...decisions].sort((a, b) => childNo(b.id) - childNo(a.id)).map((k) => decisionView(k, k.id === current?.id)), notices: notices.map((n) => noticeView(p, x, n, ctx.now, { closing: !!close, others: notices })), ...eventPage(events, ctx.eventsBefore),
     requests: [
-      ...(close ? [requestView(p, close, closeTitle(x.id), { kind: "close", outcomeKind: close.payload.outcomeKind, text: close.payload.text }, closeDecideBlock(mine, x, facts, { tier: ctx.tier, requesterId: close.requestedById }))] : []),
-      ...(breach ? [requestView(p, breach, breachTitle(x.id), { kind: "breach", decider: breach.payload.decider, asLabel: AS_LABEL[breach.payload.as], fallbackWhy: breach.payload.fallbackWhy ?? null, outcome: breach.payload.outcome, outcomeText: outcomeText(breach.payload.outcome), reasons: breach.payload.reasons }, confirmBlock(p, x, breach.requestedById))] : []),
+      ...(close ? [requestView(p, close, closeTitle(x.id), { kind: "close", outcomeKind: close.payload.outcomeKind, text: close.payload.text }, closeDecideBlock(mine, x, facts, { tier: ctx.tier, requesterId: close.requestedById, outcomeKind: close.payload.outcomeKind }))] : []),
+      ...(breach ? [requestView(p, breach, breachTitle(x.id), { kind: "breach", decider: breach.payload.decider, asLabel: AS_LABEL[breach.payload.as], fallbackWhy: breach.payload.fallbackWhy ?? null, outcome: breach.payload.outcome, outcomeText: outcomeText(breach.payload.outcome), reasons: breach.payload.reasons }, confirmBlock(p, x, breach.requestedById, { closing: !!close }))] : []),
     ],
-    gaps: final ? [] : closingGaps(x, facts), next: nextStep(x, facts, ctx.now, { tier: ctx.tier, closing: !!close, pendingDecision: !!breach, closers, ...(isOpen ? { deciders: decidersText(d) } : {}) }), can,
+    gaps: final ? [] : closingGaps(x, facts), next: nextStep(x, facts, ctx.now, { tier: ctx.tier, closing: !!close, pendingDecision: !!breach, closers, noCloser: nobody, ...(isOpen ? { deciders: decidersText(d) } : {}) }), can,
     moves: final ? [] : movesFrom(x.status).map((m) => ({ to: m.to, label: m.label, note: m.note ?? null, why: transitionBlock(p, x, m.to, undefined, c) })), personalDataCan: personal,
     laterAware: x.awareAt < ctx.now ? awareBlock(p, x, x.awareAt + 1, WRITTEN, ctx.now, c) : "The time you became aware cannot be in the future.", ...(Object.keys(people).length ? { people } : {}),
   };

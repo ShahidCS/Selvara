@@ -137,7 +137,7 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are d
 | # | Decision | Implementation |
 |---|---|---|
 | 1 | A manual test's Pass still counts for **14 days** after its next-due day. After that the test needs data until a new result is recorded; a Fail stays a Fail | BP-004: `TEST_PASS_GRACE_DAYS` in `lib/rulesWs.ts`, applied by the daily job (`server/controlJobs.ts`) |
-| 2 | A **full incident record** is a later module, not part of these fixes | Recorded; not started |
+| 2 | A **full incident record** is a later module, not part of these fixes | Built as the Incidents module after v0.9.0: decisions 76 to 82 below |
 
 **Confirmed by the owner, 2026-12-25** (chosen while building, confirmed as built after the deployment to staging)
 
@@ -264,8 +264,56 @@ Six decisions taken before the fixes were built (numbering continues from the se
 | 74 | While an emergency policy change is undecided, **whoever published it or wrote its text does not approve the policy's next version**, neither as the named approver nor as a delegate, unless nobody else active in the company could by the approval's own rule; then they may, and the approval window and the audit log say so. Checked when the approver is named or changed and again at the approval. Reminders skip somebody who may not approve, and the policy's owner is told once to name another approver (2026-12-30; draft for compliance review) | `lib/policyEmergency.ts` (`nextApprovalOf`), `lib/policyApprovals.ts`, `server/ws/policies.ts`, `server/scheduler.ts`; SOD_MATRIX section 5; CONTROLS ACC-18 |
 | 75 | For a company's only admin, **only another active Company Admin** counts as the colleague who confirms an MFA reset or a password recovery; the Company Owner is always an admin. **A Process Owner does not count.** Otherwise a contact on record confirms it. A waiting request that a Process Owner confirmed is refused at the approval when there is no other active Company Admin, and a contact on record confirms the next one. Supersedes decision 43 in part: a Process Owner no longer rules out the contact on record; the rest of 43 stays (2026-12-30; draft for compliance review) | `lib/soleAdmin.ts`, `lib/resetReview.ts`, `server/admin8.ts`, `services/mfa.ts`; SOD_MATRIX section 4; CONTROLS ACC-24 |
 
+## Incidents module (owner decisions, 2027-01-02)
+
+The module that decision 2 of 2026-12-25 announced. What was built is in the [changelog](../../CHANGELOG.md); the rules are in SOD_MATRIX section 41. Everything about breaches, deadlines and retention is a draft for qualified compliance, privacy and legal review.
+
+| # | Decision | Implementation |
+|---|---|---|
+| 76 | **Access.** Company Admins and Process Owners open Incidents and see every incident that is not restricted; anybody else sees only those they are named on. A restricted one is visible only to the people named on it and to Company Admins. Every internal role reports an incident from My Work. `incidents` is added to the Process Owner role in `roles.json` (2027-01-02) | `lib/incidents.ts` (`seesIncident`, `reportBlock`), `data/roles.json` (`owner`, `owner2`), `server/ws/incidents.ts`; CONTROLS ACC-58 |
+| 77 | **Who decides whether it is a personal data breach** is a company setting with three choices. By duty (the default): a Privacy Officer, else the Compliance Lead, else another Company Admin. Any other Company Admin. Two people: as by duty, and a second Company Admin confirms. Never the lead. Decisions and reasons are kept for good (2027-01-02; draft for compliance review) | `incident.breachDecider` in `lib/governance.ts`, `lib/incidentDecision.ts`; migration 0053 (`retention_purge` leaves decisions, the trigger keeps them unchanged); CONTROLS GOV-10 |
+| 78 | **Deadlines come from the company's own rules**, confirmed by a second person, plus draft templates: examples that are not confirmed and that the legal team checks first (2027-01-02; draft for compliance review) | `lib/incidentRules.ts` (`RULE_TEMPLATES`), `server/ws/incidentRules.ts` (`incident.rule`); CONTROLS GOV-10 |
+| 79 | **Everything in one release** (2027-01-02) | The release after v0.9.0; migration 0053 |
+| 80 | `lib/rbac.ts`: **exactly one added entry**, `incidents`, in the list of modules the server offers (2027-01-02) | `SERVER_READY.ws` in `lib/rbac.ts` |
+| 81 | **Giving the Privacy Officer duty needs a second Company Admin.** Whoever held it before keeps it (2027-01-02) | `PRIVILEGED_DUTIES` in `lib/duties.ts`; `server/core.ts` (`team-duty`), `lib/scim.ts`; SOD_MATRIX sections 25 and 37; CONTROLS ACC-41 |
+| 82 | **On the Regulated plan, when no Privacy Officer and no Compliance Lead can decide, another Company Admin decides**: for breach decisions only, and the decision says that the fallback was used and why. "Any other Company Admin" may be chosen on that plan too (2027-01-02; draft for compliance review) | `breachDeciders` in `lib/incidentDecision.ts`, `isProgrammeKind` in `lib/duties.ts`, no plan limit in `lib/governance.ts`; SOD_MATRIX sections 24 and 25 |
+
+**Proposed by the implementation, to be confirmed by the owner** (chosen while building, in force as described until the owner decides; none of these is an owner decision)
+
+*The breach decision*
+- Whoever led the incident at any time from Investigating on counts like the lead: they never decide, confirm, approve closing, set a later time of awareness or record a notice as not needed. Somebody who led it only during triage does not count.
+- Somebody who decided the breach question does not become the lead. Neither does the last person who can decide by duty or confirm, unless nobody else could lead.
+- Taking the Privacy Officer or Compliance Lead duty away, or giving a role that holds no duties, is refused while an open incident waits for a decision only that member can make by the duty. Until now one admin could always take a duty away at once. A suspension, an offboarding and the identity provider are not stopped.
+- Under "two people" a first decision is void when the person who made it is no longer the one who decides at the confirmation, for example because a Privacy Officer was appointed meanwhile. It is then rejected and decided again.
+- The confirmation needs a fresh sign-in check and reasons, and waits 72 hours. On the Regulated plan a Company Admin confirms, also without the Compliance Lead duty.
+- A missing decision does not stop anybody from recording a notice as sent.
+
+*Access and roles*
+- On a restricted incident a Process Owner who is named on it does not choose the lead or name people: only its lead or a Company Admin does.
+- The Internal Auditor duty opens no incident. External Auditors, Vendor Contacts and Visitors never see one.
+- Somebody who sees an incident reads the number of the one it was merged into or follows up, even when they cannot open that one. A restricted incident that was merged in, and a follow-up, are not named to people who do not see them.
+
+*States, merging and closing*
+- One manager alone records a report as not an incident, or merges it, early and with a reason. Both are refused when a breach decision or a sent notice exists. A merge is also refused into a report without triage, a less advanced incident, one that waits to be closed, and one whose answer or decision on personal data was given without what is known here.
+- Closing is approved by a Company Admin or a Process Owner; on the Regulated plan by a Compliance Lead or a Process Owner. The request waits 72 hours.
+- The answer "no personal data" is possible only before the investigation, and only from "not known yet".
+
+*Deadlines and notices*
+- No notice and no deadline exists before the triage. A report that says that personal data was involved is therefore reminded every day, any other after a day and then every week.
+- The first rule is the 48-hour customer notice of the standard terms, for personal data or from severity High. Seven examples: EU GDPR Articles 33(1) and 34, UK GDPR Article 33, NIS2 early warning and notification, DORA initial notification, HIPAA notice to people.
+- On the Standard plan a Company Admin confirms a rule, on the Regulated plan a Compliance Lead, within 7 days. At most 50 rules that are not retired.
+- Reminders at half and three quarters of the time, when it is overdue, and then daily.
+- Selvara records notices and sends none.
+
+*Limits and keeping*
+- Retention: 84 months from the end of the incident, never less than 60. The timeline cannot be changed in the database.
+- At most 20 reports of one person wait for triage. At most 40 emails an hour about incidents for each address; other emails keep their limit of 10.
+- The export holds no free text but the title, and asks for a fresh confirmation by default.
+- An incident of an earlier version that was open gets the 48-hour notice of its clock; a closed one says that one person closed it.
+
 ## Still open (need an owner answer)
 - The choice P7 above.
+- The list under decision 82 (Incidents).
 
 ## Backend (cannot be solved in the front-end)
 Design for the server foundation (tenants, isolation, server-side rules, approvals, audit), with the decisions it needs: [BACKEND_FOUNDATION.md](BACKEND_FOUNDATION.md) (design accepted by the owner on 2026-11-18, all six decisions as recommended; security and compliance review pending).

@@ -103,6 +103,18 @@ test("a role group with its own tour sees it; another role sees the module's gen
   expect(m.errors).toEqual([]); await m.close();
 });
 
+test("the incidents tour points at every part of the page, for a Process Owner too; a member's My Work tour says where to report one", async ({ browser }, ti) => {
+  const play = async (p: Page, path: string) => {
+    await gotoModule(p, path); await p.getByRole("button", { name: "Help", exact: true }).click(); await p.getByRole("menuitem", { name: "Take the tour of this page" }).click();
+    return bubble(p);
+  };
+  const s = await openAs(browser, ti, "owner"); const b = await play(s.page, "/ws/incidents"); await expect(b).toContainText("1 / 8"); // a step whose element is missing is skipped, so all eight were found
+  for (const title of ["What is waiting", "Find and open an incident", "Record an incident", "From report to closing", "Breach decisions", "Notification rules", "Sending a notice"]) { await b.getByRole("button", { name: /Next/ }).click(); await expect(b).toContainText(title); }
+  await b.getByRole("button", { name: /Done/ }).click(); await expect(b).toBeHidden(); expect(s.errors).toEqual([]); await s.close();
+  const m = await openAs(browser, ti, "employee"); const w = await play(m.page, "/ws/work"); await expect(w).toBeVisible(); for (let k = 0; k < 12 && !(await w.innerText()).includes("Report an incident"); k++) await w.getByRole("button", { name: /Next/ }).click();
+  await expect(w).toContainText("you do not have to be sure"); expect(m.errors).toEqual([]); await m.close();
+});
+
 /* Every role-group variant plays to the end as a role of its group, with no page errors. */
 const VARIANT_WALKS: [role: string, paths: string[]][] = [
   ["analyst", ["/ws/overview", "/ws/work", "/ws/risk", "/ws/issues", "/ws/controls", "/ws/evidence", "/ws/vendors"]],

@@ -3,7 +3,9 @@
    them. Pure: no store, no server, no screen. People are compared by id: member ids on the server, persona ids in the demonstration.
    This file: the records, old rows, who sees and does what, the states, and the checks on what people type. Beside it: incidentRules.ts
    (notification rules, notices, deadlines), incidentDecision.ts (who decides a breach and what the decision does), incidentSteps.ts (closing, the
-   next step, lists, the reporter's view) and incidentTexts.ts (notices, emails, the audit log). Every rule here answers a refusal or null. */
+   next step, lists, the reporter's view), incidentMerge.ts (what a merge takes over) and incidentTexts.ts (notices, emails, the audit log). Every rule
+   here answers a refusal or null. */
+import { INCIDENT_NOTICE_H } from "./rulesWs";
 
 /* ---------- records ---------- */
 export const INCIDENT_KIND = "incident", INCIDENT_EVENT_KIND = "incident-event", INCIDENT_DECISION_KIND = "incident-decision", INCIDENT_NOTICE_KIND = "incident-notice", INCIDENT_RULE_KIND = "incident-rule";
@@ -63,7 +65,7 @@ export interface NoticeSend { at: number; sentAt: number; channel: string; refer
 export interface NoticeStamps { half?: number; threeQuarters?: number; overdue?: number; daily?: number }
 export interface IncidentNotice {
   id: string; incidentId: string; ruleId?: string; commitmentId?: string; recipient: Recipient; name: string; /** counted from `awareAt`; null: no fixed time, or a date set by hand */ hours: number | null; source: string; dueAt: number | null;
-  status: NoticeStatus; /** only the personal data condition of its rule matched, so the breach decision settles it */ byData: boolean; /** the decision that says to send it */ requiredBy?: string | null; /** a decision added it, because no rule covered the recipient */ byDecision?: true;
+  status: NoticeStatus; /** only the personal data condition of its rule matched, so the breach decision settles it */ byData: boolean; /** its rule is about personal data, also when the severity asked for it: a sending of it counts for a breach decision */ data?: true; /** the decision that says to send it */ requiredBy?: string | null; /** a decision added it, because no rule covered the recipient */ byDecision?: true;
   createdAt: number; notified: NoticeStamps; sends: NoticeSend[]; waivedWhy?: string | null; waivedBy?: string | null; waivedById?: string | null; waivedAt?: number | null;
 }
 export type DecidedAs = "privacy_officer" | "compliance_lead" | "admin";
@@ -91,7 +93,7 @@ export function asIncident(d: Raw): Incident {
   const old = isOldRow(d); const started = numOr(d.startedAt, 0); const closedAt = numNull(d.closedAt);
   const status: IncidentStatus = old ? (closedAt !== null ? "Closed" : "Investigating") : oneOf(INCIDENT_STATUSES, d.status) ?? "Investigating";
   const final = isFinal(status); const reportedAt = numOr(d.reportedAt, started); const a = d.assessment && typeof d.assessment === "object" && !Array.isArray(d.assessment) ? (d.assessment as Raw) : {};
-  const notified = d.notified && typeof d.notified === "object" ? (d.notified as { triage?: number }) : undefined; const legacyDeadline = numNull(d.legacyDeadline) ?? numNull(d.deadline);
+  const notified = d.notified && typeof d.notified === "object" ? (d.notified as { triage?: number }) : undefined; const legacyDeadline = numNull(d.legacyDeadline) ?? (old ? numNull(d.deadline) : null);
   const legacy = old || d.legacy === true; const title = textOr(d.title) || textOr(d.summary) || "Incident";
   return keepLeads({
     id: textOr(d.id), title, reportTitle: textOr(d.reportTitle) || title, description: textOr(d.description), status, severity: oneOf(SEVERITIES, d.severity), type: oneOf(INCIDENT_TYPES, d.type),
@@ -99,11 +101,17 @@ export function asIncident(d: Raw): Incident {
     leadId: textNull(d.leadId), lead: textNull(d.lead), ledIds: idsOf(d.ledIds), restricted: d.restricted === true || d.restricted === "true", accessIds: idsOf(d.accessIds),
     personalData: oneOf(PERSONAL_DATA, d.personalData) ?? "unknown", assessment: Object.fromEntries(ASSESSMENT_FIELDS.filter((k) => typeof a[k] === "string").map((k) => [k, a[k]])) as Assessment,
     impact: textOr(d.impact), rootCause: textOr(d.rootCause), lessons: textOr(d.lessons), noActionsWhy: textOr(d.noActionsWhy), links: Array.isArray(d.links) ? (d.links as IncidentLink[]) : [],
-    mergedInto: textNull(d.mergedInto), followUpOf: textNull(d.followUpOf), closedAt: final ? closedAt : null, closedBy: final ? textNull(d.closedBy) : null, closedById: final ? textNull(d.closedById) : null,
-    outcome: final ? textOr(d.outcome) : "", outcomeKind: final ? oneOf(OUTCOME_KINDS, d.outcomeKind) : null,
+    mergedInto: textNull(d.mergedInto), followUpOf: textNull(d.followUpOf), closedAt: final ? closedAt : null, closedBy: final ? textNull(d.closedByName) ?? textNull(d.closedBy) : null, closedById: final ? textNull(d.closedById) : null,
+    outcome: final ? textOr(d.outcomeText) || textOr(d.outcome) : "", outcomeKind: final ? oneOf(OUTCOME_KINDS, d.outcomeKind) : null,
     nextDueAt: old ? (final ? null : legacyDeadline) : numNull(d.nextDueAt), needsDecision: old ? !final : d.needsDecision === true,
     ...(notified ? { notified } : {}), ...(legacy ? { legacy: true as const } : {}), ...(legacy && legacyDeadline !== null ? { legacyDeadline } : {}),
   });
+}
+/** The incident as the server stores it. Release 0.9.0 reads every `incident` row on its Commitments page, for more people than see the incident, and
+ *  stops with an error at one without its own fields; so, should somebody go back to it, each row holds them without anything about the
+ *  incident: the id for a summary, a deadline, nobody's name. The outcome and who closed it have names that release does not know. */
+export function storedIncident(x: Incident): Raw {
+  const { outcome, closedBy, ...rest } = x; return { ...rest, outcomeText: outcome, closedByName: closedBy, summary: x.id, started: `${new Date(x.reportedAt).toISOString().slice(0, 16).replace("T", " ")} UTC`, startedBy: "", deadline: x.legacyDeadline ?? x.nextDueAt ?? x.awareAt + INCIDENT_NOTICE_H * 3600_000 };
 }
 /** "Was personal data involved?" as it is shown: a closed old record never asked. */
 export const personalDataText = (x: Pick<Incident, "personalData" | "legacy" | "status">): string => (x.legacy && isFinal(x.status) && x.personalData === "unknown" ? "Not recorded" : PERSONAL_DATA_LABEL[x.personalData]);
@@ -215,9 +223,12 @@ export interface Candidate { id: string; name: string; role: string; active: boo
 export const namedPersonBlock = (m: Candidate | null | undefined, x?: Pick<Incident, "accessIds" | "leadId">): string | null =>
   !m || !m.active ? "Choose an active member of your company." : !isInternal(m.role) ? `${m.name} cannot be named: external auditors, vendor contacts and visitors never see incidents.`
     : x && (x.accessIds.includes(m.id) || x.leadId === m.id) ? `${m.name} is already named on this incident.` : null;
-/** Setting the lead: a manager. `deciderIds`: who decided, or asked to decide, whether it is a breach: never its lead, also not afterwards. */
+/** Who chooses the lead: a manager; on a restricted incident its lead or a Company Admin, because the lead decides who sees it. */
+export const chooseLeadBlock = (p: Person, x: Incident, c: Ctx = {}): string | null =>
+  x.restricted && isManager(p, x) && !isLead(p, x) && !isCompanyAdmin(p.role) ? "This incident is restricted: only its lead or a Company Admin decides who leads it." : manageBlock(p, x, c);
+/** Setting the lead: chooseLeadBlock, and incidentDecision.ts lastDeciderBlock beside it. `deciderIds`: who decided, or asked to decide, whether it is a breach: never its lead, also not afterwards. */
 export const setLeadBlock = (p: Person, x: Incident, m: Candidate | null | undefined, c: Ctx & { deciderIds?: readonly string[] } = {}): string | null =>
-  manageBlock(p, x, c) ?? (!m || !m.active ? "Choose an active member of your company." : !inRoles(LEAD_ROLES, m.role) ? `${m.name} cannot lead an incident. Choose a Company Admin, a Process Owner, a Risk Analyst or a Member.`
+  chooseLeadBlock(p, x, c) ?? (!m || !m.active ? "Choose an active member of your company." : !inRoles(LEAD_ROLES, m.role) ? `${m.name} cannot lead an incident. Choose a Company Admin, a Process Owner, a Risk Analyst or a Member.`
     : x.leadId === m.id ? `${m.name} already leads this incident.` : c.deciderIds?.includes(m.id) ? `${m.name} decided whether this is a personal data breach, so they cannot lead it. Choose somebody else.` : null);
 
 /* ---------- what people type ---------- */
@@ -255,13 +266,13 @@ export const severityInputBlock = (v: unknown): string | null => (oneOf(SEVERITI
 export const typeInputBlock = (v: unknown): string | null => (oneOf(INCIDENT_TYPES, v) ? null : "Choose the type of incident.");
 
 /* ---------- when the company became aware, and personal data ---------- */
-/** Changing when the company became aware, from which every deadline counts. Later gives more time, so the lead never does it. `sentAt`: the times
+/** Changing when the company became aware, from which every deadline counts. Later gives more time, so nobody who leads it or led it does it. `sentAt`: the times
  *  notices were sent: none can be before the company knew. */
 export function awareBlock(p: Person, x: Incident, at: unknown, why: string, now: number, c: Ctx & { sentAt?: readonly number[] } = {}): string | null {
   const no = handleBlock(p, x, c) ?? pastBlock("The time you became aware", at, now); if (no) return no;
   const t = at as number;
   if (t === x.awareAt) return "That is already the time.";
-  if (t > x.awareAt && (isLead(p, x) || !isManager(p, x))) return "A later time moves the deadlines back, so the incident's lead cannot set it. Ask another Company Admin or Process Owner.";
+  if (t > x.awareAt && (hasLed(p, x) || !isManager(p, x))) return "A later time moves the deadlines back, so the incident's lead cannot set it, nor anybody who led it. Ask another Company Admin or Process Owner.";
   if (c.sentAt?.some((s) => s < t)) return "A notice was already sent before that time.";
   return reasonText(why);
 }
@@ -311,9 +322,10 @@ export function notIncidentBlock(p: Person, x: Incident, why: string | undefined
   return why === undefined ? null : reasonText(why);
 }
 export const MERGE_FROM: readonly IncidentStatus[] = ["Reported", "Triage", "Investigating"];
-/** Merging `x` into `into`: a manager who sees both, with a reason. Never when something would be lost: a decision, a sent notice, or personal data
- *  that the other incident says was not involved. `into` null: not found, or not seen. */
-export function mergeBlock(p: Person, x: Incident, into: Incident | null | undefined, why: string | undefined, c: Ctx & { decided?: boolean; sent?: boolean; intoClosing?: boolean } = {}): string | null {
+/** Merging `x` into `into`: a manager who sees both, with a reason. Never when something would be lost: a decision, a sent notice, personal data that
+ *  the other incident says was not involved or whose breach decision (`intoDecided`: made, or waiting for its confirmation) was made without this
+ *  one, or the investigation, when the other one could still be ended by one person. What the other one takes over: incidentMerge.ts. `into` null: not found, or not seen. */
+export function mergeBlock(p: Person, x: Incident, into: Incident | null | undefined, why: string | undefined, c: Ctx & { decided?: boolean; sent?: boolean; intoClosing?: boolean; intoDecided?: boolean } = {}): string | null {
   const no = manageBlock(p, x, c); if (no) return no;
   if (!MERGE_FROM.includes(x.status)) return `An incident in ${x.status} is no longer merged. Link the other incident in a note and close this one.`;
   if (c.decided) return "A breach decision was made on this incident, so it cannot be merged.";
@@ -323,7 +335,10 @@ export function mergeBlock(p: Person, x: Incident, into: Incident | null | undef
   if (into.id === x.id) return "Choose another incident.";
   if (isFinal(into.status)) return `${into.id} is no longer open. Choose an open incident.`;
   if (c.intoClosing) return `${into.id} is waiting to be closed. Choose another incident, or wait for the decision.`;
-  if (x.personalData === "yes" && into.personalData === "no") return `Personal data was involved here, but ${into.id} says it was not. Correct ${into.id} first.`;
+  if (x.personalData !== "no" && into.personalData === "no") return `Personal data ${x.personalData === "yes" ? "was" : "may have been"} involved here, but ${into.id} says it was not. Correct ${into.id} first.`;
+  if (into.status === "Reported") return `Nobody has started the triage of ${into.id} yet. Start it first, or merge that report into this incident.`;
+  if (EARLY.includes(into.status) && !EARLY.includes(x.status)) return `This incident is already investigated, but ${into.id} is not. Start the investigation of ${into.id} first, or merge it into this incident.`;
+  if (x.personalData !== "no" && c.intoDecided) return `${into.id} already has a breach decision, made without what is known here. Decide about this incident on its own instead.`;
   return why === undefined ? null : reasonText(why);
 }
 /** Linking a record. */

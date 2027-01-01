@@ -9,6 +9,7 @@ const ROLE = (space: string) => (space === "admin" ? "super" : "admin");
 const EXTRA: [string, string][] = [
   ["ws", "policies/new"], ["ws", "issues/new"], ["ws", "controls/new"], ["ws", "vendors/new"], ["ws", "evidence/new"], ["ws", "audits/new"], ["ws", "frameworks/new"],
   ["ws", "ai/new"], ["ws", "assistant/new"], ["ws", "api/new-key"], ["ws", "team/invite"], ["ws", "billingws/plan"], ["ws", "audits/AUD-01"], ["ws", "policies/P-001"],
+  ["ws", "incidents/new"], ["ws", "incidents/rules"], ["ws", "incidents/decisions"], ["ws", "incidents/INC-2"], ["ws", "incidents/INC-4"], ["ws", "work/report-incident"],
 ];
 
 for (const theme of ["light", "dark"] as const) {

@@ -21,7 +21,7 @@ export const VARIANTS: Record<string, TourVariant> = {
     ],
   },
   work: {
-    version: 1,
+    version: 2,
     steps: [
       { target: "main#content h1", title: "Everything waiting for you", body: "My Work collects what you need to act on: the records you own, the evidence asked of you, the reviews you can decide and the policies to acknowledge." },
       { target: "main#content .kpi-strip", title: "Your counts", body: "Open tasks, overdue, due this week, decisions waiting and policies to acknowledge. Members have no decisions to take; a Risk Analyst's decisions are issue closures to verify and evidence to review." },
@@ -32,6 +32,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { title: "Evidence asked of you", body: "Open request takes you to the request's page: upload the files asked for and submit, with a note if you like. Your submission becomes the evidence. Someone who is neither a contributor nor you reviews it." },
       { target: 'main#content [role="tablist"] [role="tab"]:nth-of-type(2)', title: "Policies to acknowledge", body: "Policies lists every published policy. Open one to read it: Acknowledge becomes available once you have read it to the end. You can also send its owner a remark or raise a concern." },
       { target: '[data-tour="work-remarks"]', title: "My remarks", body: "The remarks and concerns you sent to policy owners, with their status and the owners' answers. Reply from here." },
+      { target: '[data-tour="work-incident"]', title: "Report an incident", body: "Something went wrong, or might have? Report it here as soon as you can; you do not have to be sure. Follow your report under My requests." },
       { target: '[data-tour="work-requests"]', title: "Ask for something", body: "Request access asks for access to a system; Members ask for themselves only. Request a new vendor puts a vendor forward. A Company Admin or owner other than you decides both." },
     ],
   },

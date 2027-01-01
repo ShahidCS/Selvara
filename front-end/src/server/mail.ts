@@ -224,7 +224,8 @@ export function compose(to: string, m: Template): MailMessage {
 }
 
 export const maskEmail = (e: string) => { const [u, dom] = e.split("@"); return dom ? `${u.slice(0, 1)}•••@${dom}` : "•••"; };
-const RATE = 10; const HOUR = 3600_000;
+/** Emails to one address in an hour. Those about incidents have a count of their own, and a higher one: a deadline set by law must not be dropped because of other emails. */
+const RATE = 10, INCIDENT_RATE = 40; const HOUR = 3600_000;
 export interface MailResult { sent: boolean; reason?: "not configured" | "invalid address" | "rate limited" | "failed" }
 /** The company of a link to one of its pages, for a reader who is an active member there: the page can then say which company it belongs to
  *  (lib/companyLink.ts). Anyone else gets the link as it is. */
@@ -241,7 +242,7 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const addr = to.trim().toLowerCase(); if (!isMailable(addr)) return { sent: false, reason: "invalid address" };
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
-  if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
+  const urgent = m.t === "incident"; if ((await d.store.hit("mail-rate", urgent ? `incident:${key}` : key, HOUR)) > (urgent ? INCIDENT_RATE : RATE)) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
   try { await mailer.send(compose(addr, await forMember(d, addr, m, log.tenantId).catch(() => m))); }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
   // the email has gone: a log entry that fails is not a refusal, or a job would send the email again

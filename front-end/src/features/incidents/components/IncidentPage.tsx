@@ -8,6 +8,7 @@ import { isOpenNotice } from "@/lib/incidentRules";
 import { REPORT_STATE } from "@/lib/incidentSteps";
 import { API_ON } from "@/lib/rbac";
 import { stampsOf } from "@/services/activity";
+import { useKeepFocus } from "../lib/focus";
 import { useIncident, type Run } from "../lib/useIncident";
 import { Unsaved } from "../lib/unsaved";
 import { BreachTab } from "./BreachTab";
@@ -32,7 +33,7 @@ export function IncidentPage({ id, back }: { id: string; back: Back }) {
 function Receipt({ r, back }: { r: IncidentReceipt; back: Back }) {
   const s = REPORT_STATE[r.state];
   return (
-    <Page title={r.title} rid={r.id} back={back} status={<Chip cls={s.cls} icon={s.icon}>{r.label}</Chip>}>
+    <Page title={r.title} rid={r.id} back={back} status={<span className="inc-marks"><Chip cls={s.cls} icon={s.icon}>{r.label}</Chip></span>}>
       <div className="scroll rec-scroll"><section className="card" style={{ maxWidth: 720 }} data-testid="incident-receipt"><div className="c-head"><h2>Your report</h2></div><div className="c-body">
         <p style={{ marginTop: 0 }}>{r.text}</p>
         <dl className="meta-grid lstart"><dt>Reported</dt><dd><When at={r.reportedAt} /></dd><dt>Where it stands</dt><dd>{r.label}</dd></dl>
@@ -50,6 +51,7 @@ function Record({ x, run, back, stale, retry }: { x: IncidentView; run: Run; bac
   const [unsaved, setUnsaved] = useState<Record<string, boolean>>({});
   const tell = useCallback((form: string, on: boolean) => setUnsaved((u) => (!!u[form] === on ? u : { ...u, [form]: on })), []);
   useUnsavedGuard(Object.values(unsaved).some(Boolean), L, { stays: true });
+  useKeepFocus(x, () => document.getElementById("inc-next-h") ?? document.getElementById(`inc-tab-${tab}`)); // what comes next, or the open tab once it ended
   const open = x.notices.filter(isOpenNotice).length;
   const tabs: { key: TabKey; label: string; n?: number; dirty?: boolean; body: ReactNode }[] = [
     { key: "details", label: "Details", body: <DetailsTab x={x} run={run} /> },

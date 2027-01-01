@@ -27,6 +27,8 @@ import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pick
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
 import { moveWork, ownedBy } from "./offboardWork";
+import type { Deciding } from "./incidentLeaver";
+import { setupOf } from "./incidentStore";
 import { endDelegation, type Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
@@ -129,7 +131,7 @@ async function noteSuspended(t: WsTx, d: Deps, id: string) {
 /** What offboarding does inside the company's records (the membership itself is ended by the directory first). Every item is found by the
  *  person's id with the store's targeted reads (paging phase 1a), so nothing past the first 5,000 records of a kind is missed. At most
  *  OFFBOARD_RUN_MAX items are changed: when that is reached, `left` says what remains (null: nothing). */
-export async function offboardRecords(t: WsTx, p: { id: string; name: string }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; left: OffboardLeft | null; files: string[] }> {
+export async function offboardRecords(t: WsTx, p: { id: string; name: string }, to: { id: string; name: string }, note: string, deciders?: Deciding): Promise<{ revoked: number; left: OffboardLeft | null; files: string[] }> {
   let budget = OFFBOARD_RUN_MAX; const take = () => (budget > 0 ? (budget--, true) : false);
   let revoked = 0, denied = 0, controls = 0, policies = 0;
   await endDelegations(t, p.id, "offboarded"); // at most one live delegation per person and direction, so never left for later
@@ -170,7 +172,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   await t.scan<AiSystem>("ai-system", { ownerId: p.id, status: { not: "Archived" } }, async (batch) => {
     for (const x of batch) { if (!take()) return false; aiOwnerChanged(x.data, to); await t.update("ai-system", x.id, x.data, x.version); ai++; }
   });
-  const work = await moveWork(t, p, to, take); // BP-019
+  const work = await moveWork(t, p, to, take, deciders); // BP-019
   const c = await t.get<Contractor>("contractor", p.id); if (c) { await rememberContractor(t, c.data); await t.remove("contractor", p.id, c.version); }
   // the run used all it may: count what is left (a run that stopped short of the limit reached everything)
   const left: OffboardLeft | null = budget > 0 ? null : await ownedBy(t, p.id);
@@ -369,7 +371,7 @@ export function peopleRoutes(h: WsHelpers) {
       });
     }
     const had = p.member ? await leadsHeld(d, me.tenantId, p.id) : [];
-    const n = await tx(d, c, (t) => offboardIn(t, d, p, to, "")); let warn: { warning?: string } = {};
+    const s = await setupOf(d, me); const n = await tx(d, c, (t) => offboardIn(t, d, p, to, "", s)); let warn: { warning?: string } = {};
     if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); warn = await afterLoss(d, me, p, "was offboarded", had); await afterLeaving(d, me); }
     await dropFiles(d, n.files);
     return ok({ pending: false, ...warn, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
@@ -404,9 +406,9 @@ export function peopleRoutes(h: WsHelpers) {
  *  already ended is passed over, so a retry carries on). Sessions end after the commit
  *  (and fail their membership check at the next request anyway). Returns the grants revoked and, when one run could not reach everything,
  *  the run record that keeps what is left (paging phase 1a): the membership ends in this first run whatever is left. */
-export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string; member: boolean }, to: { id: string; name: string }, note: string): Promise<{ revoked: number; run: OffboardRun | null; files: string[] }> {
+export async function offboardIn(t: WsTx, d: Deps, p: { id: string; name: string; member: boolean }, to: { id: string; name: string }, note: string, /** read before the unit of work (incidentStore.ts setupOf) */ deciders: Deciding): Promise<{ revoked: number; run: OffboardRun | null; files: string[] }> {
   const a = t.actor;
-  const res = await offboardRecords(t, p, to, note);
+  const res = await offboardRecords(t, p, to, note, deciders);
   let run: OffboardRun | null = null;
   if (res.left) {
     const id = `OB-${await t.next(OFFBOARD_RUN, 0)}`;

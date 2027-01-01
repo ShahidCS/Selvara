@@ -12,11 +12,12 @@
    - The audit log and the requests' titles hold ids and codes only, and an approver's reason stays with the incident (foureyes.ts `quiet`).
    Selvara sends no notice to anybody outside: people record what they sent. Reads, writes and reminders: incidentStore.ts. Rules: incidentRules.ts. */
 import { BREACH_KIND, BREACH_TTL_MS, breachTitle, CLOSE_KIND, INCIDENT_APPROVALS } from "@/lib/incidentKinds";
-import { breachForbid, confirmBlock, decideBlock, decisionInputBlock, proposeDecision, recordDecision } from "@/lib/incidentDecision";
+import { dutiesOf } from "@/lib/duties";
+import { breachForbid, confirmBlock, decideBlock, decisionInputBlock, firstDeciderBlock, proposeDecision, recordDecision } from "@/lib/incidentDecision";
 import { applyDecision, noticesFor, rulesOf, type IncidentRule } from "@/lib/incidentRules";
 import { closeDecideBlock, kpiWheres, type IncidentKpi } from "@/lib/incidentSteps";
 import { mailOf, REPORT_THANKS, SAY, TELL } from "@/lib/incidentTexts";
-import { assessmentOpen, asIncident, followUpBlock, INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_MOD, INCIDENT_RULE_KIND, incidentScope, isInternal, LINK_KINDS, NOT_FOUND, opensIncidents, reportBlock, reportInputBlock, reportsWaitingBlock, seesIncident, withStatus, hasLed,
+import { assessmentOpen, asIncident, followUpBlock, INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_MOD, INCIDENT_RULE_KIND, incidentScope, isInternal, LINK_KINDS, NOT_FOUND, opensIncidents, reportBlock, reportInputBlock, reportsWaitingBlock, roleBase, seesIncident, storedIncident, withStatus,
   type BreachOutcome, type Incident, type IncidentDecision, type IncidentEvent, type LinkKind, type OutcomeKind, type PersonalData } from "@/lib/incidents";
 import { decisionRegister, eventPageIds, incidentsData, incidentView, isIncidentOp, linkedIncidents, receiptView, REGISTER_PAGE, type BreachPayload, type ClosePayload, type OpAnswer, type OpenRequest, type ReportAnswer } from "@/lib/incidentApi";
 import type { ApprovalRow } from "../directory";
@@ -71,17 +72,16 @@ const ends = { closed: ended, expired: (t: WsTx, a: ApprovalRow) => ended(t, a, 
 registerFourEyes(CLOSE_KIND, {
   mod: INCIDENT_MOD, ...ends, block: async (t, a) => closeDecideBlock(decider(t.actor), (await asked(t, a)).x, null, { tier: t.actor.tier ?? "standard", requesterId: a.requestedBy }),
   async apply(_d, t, a) {
-    const w = await asked(t, a); const me = t.actor; const p = a.payload as unknown as ClosePayload; refuse(closeDecideBlock(decider(me), w.x, w, { tier: me.tier ?? "standard", requesterId: a.requestedBy })); // nothing may be missing now either
+    const w = await asked(t, a); const me = t.actor; const p = a.payload as unknown as ClosePayload; refuse(closeDecideBlock(decider(me), w.x, w, { tier: me.tier ?? "standard", requesterId: a.requestedBy, outcomeKind: p.outcomeKind })); // nothing may be missing now either
     w.x = { ...withStatus(w.x, "Closed"), closedAt: t.now, closedBy: me.name, closedById: me.id, outcome: p.text, outcomeKind: p.outcomeKind as OutcomeKind };
     add(w, TELL.closed(w.x.id, p.outcomeKind)); w.say.push({ ids: [w.x.leadId], text: SAY.closed(w.x) }); tellReporter(w); await save(w);
   },
 });
 registerFourEyes(BREACH_KIND, {
-  mod: INCIDENT_MOD, ...ends, block: async (t, a) => confirmBlock(t.actor, (await asked(t, a)).x, a.requestedBy),
-  async apply(_d, t, a) {
-    const w = await asked(t, a); const me = t.actor; refuse(confirmBlock(me, w.x, a.requestedBy));
-    const first = (await t.activeRoles([a.requestedBy])).get(a.requestedBy); // whoever decided first must still be somebody who may
-    if (!first || !isInternal(first) || hasLed({ id: a.requestedBy }, w.x)) refuse("The person who made this decision can no longer decide about this incident. Reject it, so that somebody else decides.");
+  mod: INCIDENT_MOD, ...ends, block: async (t, a) => { const w = await asked(t, a); return confirmBlock(t.actor, w.x, a.requestedBy, { closing: !!w.closing }); },
+  async apply(_d, t, a, _by, ms) {
+    const w = await asked(t, a); const me = t.actor; refuse(confirmBlock(me, w.x, a.requestedBy, { closing: !!w.closing }));
+    refuse(firstDeciderBlock(ms.map((m) => ({ id: m.id, name: m.name, role: m.role, active: true, duties: dutiesOf(roleBase(m.role), m.duties, me.tier ?? "standard").effective })), w.x, a.requestedBy)); // whoever decided first must still be somebody who may
     await settle(w, recordDecision(a.payload as unknown as BreachPayload, w.decisions, { id: me.id, name: me.name, at: t.now, why: (await t.approval(a.id, [BREACH_KIND]))?.votes.find((v) => v.by === me.id)?.reason ?? "" })); await save(w);
   },
 });
@@ -107,10 +107,10 @@ export function incidentRoutes(h: WsHelpers) {
     const { id, mails } = await d.ws.tx(me, now, async (t) => {
       const id = `INC-${await t.next(INCIDENT_KIND, 0)}`; // the number first: it makes two reports wait for each other, so the limit holds
       refuse(reportsWaitingBlock(await t.count(INCIDENT_KIND, { status: "Reported", reporterId: me.id }))); const from = said(b.followUpOf);
-      if (b.followUpOf !== undefined && b.followUpOf !== null) { const src = await openWork(t, from); refuse(followUpBlock(me, src.x)); await tellTimeline(t, from, [{ t: TELL.followedUp(from, id) }]); }
+      if (b.followUpOf !== undefined && b.followUpOf !== null) { const src = await openWork(t, from); refuse(followUpBlock(me, src.x)); await tellTimeline(t, from, [{ t: TELL.followedUp(from) }]); }
       const title = said(f.title).trim(), at = f.noticedAt as number, restricted = f.restricted as boolean;
       const row = asIncident({ id, title, reportTitle: title, description: said(f.description).trim(), status: "Reported", reporterId: me.id, reporter: me.name, reportedAt: now, noticedAt: at, awareAt: at, restricted, personalData: f.personalData as PersonalData, followUpOf: from || null });
-      await t.insert(INCIDENT_KIND, id, row); const w = (await ownWork(t, id))!; add(w, TELL.reported(id, restricted, row.followUpOf));
+      await t.insert(INCIDENT_KIND, id, storedIncident(row)); const w = (await ownWork(t, id))!; add(w, TELL.reported(id, restricted, row.followUpOf));
       w.say.push({ ids: s.members.filter((m) => m.active && opensIncidents(m.role)).map((m) => m.id), text: SAY.reported(w.x), mail: mailOf("reported", w.x) }); // save() tells only those who see it
       await save(w, undefined, true); return { id, mails: w.mails };
     });

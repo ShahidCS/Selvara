@@ -10,7 +10,7 @@ import type { Audit } from "./audits";
 import { contributors, type Evidence } from "./evidence";
 import { ER_KIND, requestsOfEvidence, tellRequester, type EvidenceRequest } from "./evidenceRequests";
 import { pendingOf } from "./foureyes";
-import { leaveIncidents, ledBy } from "./incidentLeaver";
+import { leaveIncidents, ledBy, type Deciding } from "./incidentLeaver";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import type { Contractor } from "./people";
 import { isoUtc, type WsTx } from "./store";
@@ -40,7 +40,7 @@ export async function ownedBy(t: WsTx, id: string): Promise<OffboardLeft> {
 }
 
 /** Moves them to `to`. Returns what was done, in words, and the files of unsubmitted evidence to remove once the change has committed. */
-export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): Promise<{ text: string; moved: number; files: string[] }> {
+export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean, deciders?: Deciding): Promise<{ text: string; moved: number; files: string[] }> {
   const files: string[] = []; const by = t.actor.name; const at = isoUtc(t.now);
   let ropa = 0, asked = 0, kept = 0, items = 0, reviews = 0, unnamed = 0, sponsored = 0;
   // RoPA: a draft that names the new owner. It takes effect as every version does, once a second person approves it (ropa.ts).
@@ -91,7 +91,7 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
   await t.scan<Contractor>("contractor", { sponsorId: p.id }, async (batch) => {
     for (const x of batch) { if (!take()) return false; x.data.sponsorId = to.id; x.data.sponsor = to.name; await t.update("contractor", x.id, x.data, x.version); sponsored++; await t.audit("contractor.updated", `${x.data.name}: sponsor ${p.name} → ${to.name} (${p.name} offboarded)`, "Access"); }
   });
-  const inc = await leaveIncidents(t, p, to); // all of them, whatever is left of the budget
+  const inc = await leaveIncidents(t, p, to, deciders); // all of them, whatever is left of the budget
   const moved = ropa + asked + items + reviews + unnamed + sponsored + inc.moved;
   const text = [[ropa, "RoPA activity owner change(s) drafted for approval"], [asked, "evidence request(s) reassigned"], [kept, "evidence request(s) left to their requester"], [items, "audit request item(s) transferred"],
     [reviews, "evidence review(s) transferred"], [unnamed, "evidence review(s) without a named reviewer now"], [sponsored, "contractor(s) with a new sponsor"], [inc.moved, "incident(s) with a new lead"], [inc.open, "incident(s) without a lead now"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");

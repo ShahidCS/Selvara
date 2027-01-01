@@ -222,8 +222,8 @@
     "**Company Admin** invites an email as analyst, employee or auditor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
     "**Company Admin** invites as admin, owner or Billing admin, or changes a member's role to one of them → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
     "**Company Admin** changes a member between analyst, employee and auditor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
-    "**Company Admin** opens Team & Rules › Duties, chooses a member and adds a duty the role does not bring (never for themselves) → Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer applies at once and the member is told; Compliance Lead, Risk Committee member or Internal Auditor needs a reason and becomes a request → **another Company Admin** (not the member) approves it under Requests within 72 hours, and then the member is told. On the Regulated plan a combination that breaks segregation of duties is refused.",
-    "**Company Admin** takes an added duty away in Team & Rules › Duties (never their own) → applied at once, and the member is told. When nobody is left on the Regulated plan with Compliance Lead or Risk Committee member, the person who made the change is warned and the other admins are told.",
+    "**Company Admin** opens Team & Rules › Duties, chooses a member and adds a duty the role does not bring (never for themselves) → Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner or Access Approver applies at once and the member is told; Compliance Lead, Risk Committee member, Internal Auditor or Privacy Officer needs a reason and becomes a request → **another Company Admin** (not the member) approves it under Requests within 72 hours, and then the member is told. On the Regulated plan a combination that breaks segregation of duties is refused.",
+    "**Company Admin** takes an added duty away in Team & Rules › Duties (never their own) → applied at once, and the member is told. Refused while an open incident waits for a breach decision that only this member can make by the duty: give a colleague the duty first, or wait. When nobody is left on the Regulated plan with Compliance Lead or Risk Committee member, the person who made the change is warned and the other admins are told.",
     "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
     "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.",
     "**Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason).",
@@ -241,7 +241,7 @@
     "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.",
     "Suspending is one Company Admin with a reason, at once; never oneself, the Company Owner or the last active admin. Resuming is one Company Admin with a reason, and a second one when the person holds privileged access (team-resume, 72 h). Platform staff decide neither, and the identity provider cannot end a suspension, also not for someone who left while suspended: they come back only when a Company Admin lets them in (BP-028; draft for compliance review).",
     "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change, as does applying any change held from the identity provider, a removal included; rejecting and discarding do not (BP-029).",
-    "Nobody gives or takes their own duty. Compliance Lead, Risk Committee member and Internal Auditor need a second Company Admin, never the requester or the member; Selvara staff never decide a duty. The role, the plan and the combination are checked again when the request is approved (SOD_MATRIX section 25).",
+    "Nobody gives or takes their own duty. Compliance Lead, Risk Committee member, Internal Auditor and Privacy Officer need a second Company Admin, never the requester or the member (Privacy Officer since the owner decision of 2027-01-02; whoever held it keeps it); Selvara staff never decide a duty. The role, the plan and the combination are checked again when the request is approved (SOD_MATRIX section 25).",
     "Configuration that needs a second Company Admin (settings, automation rules, retention, legal holds, trusted networks, the approval window, Critical approvers, export permissions, SCIM tokens and mappings) is refused when it is asked for while no other active one could approve it, saying to resume or invite one. A request Selvara platform staff may decide instead (invitations and roles, single sign-on enforcement) is accepted and goes to them (owner decision 2026-12-30; draft for compliance review)."
   ],
   "deletion": [
@@ -559,7 +559,7 @@
     },
     {
       "q": "Who changes data retention, what are the minimums, and when is a second admin needed?",
-      "a": "Company Admins only, each change with a reason of 10+ characters. A longer period applies at once; a shorter one becomes a team-retention request approved by a different Company Admin and is refused below the minimum (draft minimums: audit logs, control evidence, closed risks and retired policy versions 60 months; Trust Center NDA acceptances 60; closed issues, and access reviews and former contractors, 12; sign-in history 6; rejected requests to join 1; at most 240 months). The approval re-checks the period, and the purge job ignores any stored value below the minimum."
+      "a": "Company Admins only, each change with a reason of 10+ characters. A longer period applies at once; a shorter one becomes a team-retention request approved by a different Company Admin and is refused below the minimum (draft minimums: audit logs, control evidence, closed risks and retired policy versions 60 months; Trust Center NDA acceptances and closed incidents 60; closed issues, and access reviews and former contractors, 12; sign-in history 6; rejected requests to join 1; at most 240 months). The approval re-checks the period, and the purge job ignores any stored value below the minimum."
     },
     {
       "q": "Who places and lifts a legal hold?",
@@ -575,7 +575,7 @@
     },
     {
       "q": "Who can give or take duties, and when is a second person needed?",
-      "a": "Only a Company Admin, in Team & Rules › Duties, and never their own. Adding Compliance Lead, Risk Committee member or Internal Auditor needs a reason and a second Company Admin (team-duty, 72 hours; neither the requester nor the member; never Selvara staff, so a company with one admin cannot add them). The other duties, and taking any added duty away, apply at once. External Auditors, Vendor Contacts, Trust Center Visitors and Billing admins hold none. Workspace Admin comes only with the Company Admin role. Each change asks for a fresh confirmation and is audited."
+      "a": "Only a Company Admin, in Team & Rules › Duties, and never their own. Adding Compliance Lead, Risk Committee member, Internal Auditor or Privacy Officer needs a reason and a second Company Admin (team-duty, 72 hours; neither the requester nor the member; never Selvara staff, so a company with one admin cannot add them). The other duties, and taking any added duty away, apply at once. One exception: taking the Privacy Officer or Compliance Lead duty away (or giving a role that holds no duties) is refused (409) while an open incident waits for a breach decision that this duty makes and no other holder of it could make. External Auditors, Vendor Contacts, Trust Center Visitors and Billing admins hold none. Workspace Admin comes only with the Company Admin role. Each change asks for a fresh confirmation and is audited."
     }
   ],
   "demoDifferences": [
@@ -2361,7 +2361,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "Any other company admin, never the requester; on approval the members' roles and duties are recomputed (Company Admin, Billing admin, Compliance Lead, Risk Committee member and Internal Auditor are held for a person); audited (scim.mapping.changed)."
+        "admin": "Any other company admin, never the requester; on approval the members' roles and duties are recomputed (Company Admin, Billing admin, Compliance Lead, Risk Committee member, Internal Auditor and Privacy Officer are held for a person); audited (scim.mapping.changed)."
       },
       "sources": [
         {
@@ -2572,7 +2572,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Never their own. Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver and Privacy Officer apply at once. Compliance Lead, Risk Committee member and Internal Auditor need a reason and a different Company Admin, not the member (team-duty, 72 h). On the Regulated plan a toxic combination is refused (SOD_MATRIX section 25)."
+        "admin": "Never their own. Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner and Access Approver apply at once. Compliance Lead, Risk Committee member, Internal Auditor and Privacy Officer need a reason and a different Company Admin, not the member (team-duty, 72 h). On the Regulated plan a toxic combination is refused (SOD_MATRIX section 25)."
       },
       "sources": [
         {
@@ -2608,7 +2608,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Never their own; at once. Only an added duty: the ones a role brings go with the role."
+        "admin": "Never their own; at once. Only an added duty: the ones a role brings go with the role. Not the Privacy Officer or Compliance Lead duty while an open incident waits for a breach decision that only this member can make by it."
       },
       "sources": [
         {
@@ -2620,6 +2620,11 @@
           "file": "front-end/src/lib/duties.ts",
           "find": "if (!c.on) return held ? null : \"They do not hold this duty as an extra.\";",
           "what": "an added duty only"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const decides = on ? null : await deciderBlock(d, wsActor(c, r), id, { duty }); if (decides) return err(409, decides);",
+          "what": "an open incident still needs this person's breach decision"
         }
       ],
       "extra": true

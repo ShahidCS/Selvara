@@ -21,7 +21,7 @@ function NextDue({ x, now }: { x: IncidentRow; now: number }) {
 }
 const columns = (now: number): DTColumn<IncidentRow>[] => [
   { key: "title", header: "Incident", locked: true, width: 250, value: (x) => x.title, render: (x) => <span className="strong" style={{ whiteSpace: "normal" }}>{x.title}</span>, sub: (x) => <span className="inc-sub"><span className="num">{x.id}</span>{x.restricted ? <RestrictedChip /> : null}{x.needsDecision ? <span><Icon name="gauge" /> Breach decision needed</span> : null}</span> },
-  { key: "sev", header: "Severity", fit: true, value: (x) => x.severity ?? "", sortBy: (x) => rank(x.severity), render: (x) => <Severity level={x.severity} /> },
+  { key: "sev", header: "Severity", fit: true, width: 120, value: (x) => x.severity ?? "", sortBy: (x) => rank(x.severity), render: (x) => <span className="inc-sev"><Severity level={x.severity} /></span> },
   { key: "status", header: "Status", fit: true, value: (x) => x.status, sortBy: (x) => INCIDENT_STATUSES.indexOf(x.status), render: (x) => <StatusChip s={x.status} /> },
   { key: "owner", header: "Lead", width: 165, value: (x) => x.lead ?? "", render: (x) => (x.lead ? <Person name={x.lead} size={22} /> : <span className="muted">Nobody yet</span>) },
   { key: "due", header: "Next deadline", width: 200, value: (x) => x.nextDueAt ?? "", sortBy: (x) => x.nextDueAt ?? Number.MAX_SAFE_INTEGER, render: (x) => <NextDue x={x} now={now} />, sub: (x) => (x.nextDueAt === null ? null : <When at={x.nextDueAt} />) },
@@ -37,18 +37,18 @@ export function IncidentList() {
   const k = m?.counts; const n = (v: number | undefined) => v ?? "…"; const why = m ? m.can.report : null;
   return (
     <Page mod="incidents" acts={<>
-      <button className="btn btn-secondary" onClick={() => go(INCIDENT_RULES_PATH)}><Icon name="bell" />Notification rules</button>
-      <button className="btn btn-secondary" onClick={() => go("/ws/incidents/decisions")}><Icon name="gauge" />Breach decisions</button>
-      {why ? null : <button className="btn btn-primary" onClick={() => go("/ws/incidents/new")}><Icon name="plus" />New incident</button>}
+      <button className="btn btn-secondary" data-tour="incidents-rules" onClick={() => go(INCIDENT_RULES_PATH)}><Icon name="bell" />Notification rules</button>
+      <button className="btn btn-secondary" data-tour="incidents-decisions" onClick={() => go("/ws/incidents/decisions")}><Icon name="gauge" />Breach decisions</button>
+      {why ? null : <button className="btn btn-primary" data-tour="incidents-add" onClick={() => go("/ws/incidents/new")}><Icon name="plus" />New incident</button>}
     </>}>
       <KpiStrip label="Incidents summary">
         <KpiTile label={KPI_LABEL.open} value={n(k?.open)} caption="Not ended yet" />
-        <KpiTile label={KPI_LABEL.triage} value={n(k?.triage)} delta={k?.triage ? { tone: "watch", text: "To read" } : undefined} caption="Reported, nobody has looked yet" />
-        <KpiTile label={KPI_LABEL.decision} value={n(k?.decision)} delta={k?.decision ? { tone: "watch", text: "To decide" } : undefined} caption="Personal data is or may be involved" />
+        <KpiTile label={KPI_LABEL.triage} value={n(k?.triage)} delta={k?.triage ? { tone: "watch", text: "To read" } : undefined} caption="Nobody has looked yet" />
+        <KpiTile label={KPI_LABEL.decision} value={n(k?.decision)} delta={k?.decision ? { tone: "watch", text: "To decide" } : undefined} caption="May involve personal data" />
         <KpiTile label={KPI_LABEL.soon} value={n(k?.soon)} delta={k?.soon ? { tone: "watch", text: "Soon" } : undefined} caption="Incidents with a notice due" />
         <KpiTile label={KPI_LABEL.overdue} value={n(k?.overdue)} delta={k?.overdue ? { tone: "bad", text: "Overdue" } : undefined} caption="Incidents with a late notice" />
       </KpiStrip>
-      <div className="card inc-list"><div className="c-body flush">
+      <div className="card inc-list" data-tour="incidents-table"><div className="c-body flush">
         <DataTable<IncidentRow> id="incidents" label="Incidents" rows={rows} source={{ dataset: "incidents", version }} rowKey={(x) => x.id} rowLabel={(x) => `${x.id} ${x.title}`} columns={cols}
           tabs={INCIDENT_TABS.map((t) => ({ key: t, label: t, match: (x: IncidentRow) => inTab(x, t, now || Date.now()) }))} searchText={INCIDENT_SEARCH}
           filters={[{ key: "severity", label: "Severity", options: [...SEVERITIES], get: (x) => x.severity ?? "" }, { key: "status", label: "Status", options: [...INCIDENT_STATUSES], get: (x) => x.status },

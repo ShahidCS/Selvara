@@ -155,7 +155,7 @@ describe("offboarding", () => {
     await put("incident", "INC-2", inc(2, t, { status: "Closed" })); await put("incident", "INC-3", inc(3, t, { status: "Triage", ledIds: [], personalData: "unknown" }));
     expect(offboardLeftText((await call("GET", `ws/people/${t.ana.id}/offboard`, {}, t.jordan.cookie)).body as OffboardLeft)).toBe("2 incidents they lead");
     expect((await leave(t.ana.id, t.owen.id, t.jordan.cookie)).status).toBe(200);
-    expect(await get("incident", "INC-1")).toMatchObject({ leadId: t.owen.id, lead: "Owen Hart", ledIds: [t.ana.id, t.owen.id], title: `${SECRET} 1` }); expect(await get("incident", "INC-2")).toMatchObject({ leadId: t.ana.id, status: "Closed" });
+    expect(await get("incident", "INC-1")).toMatchObject({ leadId: t.owen.id, lead: "Owen Hart", ledIds: [t.ana.id, t.owen.id], title: `${SECRET} 1` }); expect(await get("incident", "INC-2")).toMatchObject({ leadId: null, lead: "Ana Ruiz", ledIds: [t.ana.id], status: "Closed" }); // it keeps who led it, and opens to them no more
     expect(await get("incident", "INC-3")).toMatchObject({ leadId: t.owen.id, ledIds: [] }); // it was never investigated under them
     expect((await events("INC-1")).map((e) => [e.id, e.code, e.by])).toEqual([["INC-1.e1", "reported", "Priya Nair"], ["INC-1.e2", "lead.changed", "Jordan Avery"]]);
     expect(told(t.owen.id).filter((n) => /You lead/.test(n.text)).map((n) => n.link).sort()).toEqual(["/ws/incidents/INC-1", "/ws/incidents/INC-3"]);

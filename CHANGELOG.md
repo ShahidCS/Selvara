@@ -4,6 +4,78 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+Incidents have a module of their own: from the report of anybody in the company to a closing review that a second person approves, with the decision whether it is a personal data breach and the deadlines of the company's own notification rules. The owner's decisions of 2027-01-02 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (76 to 82), with a list of further choices that the owner still confirms. Everything about breaches, deadlines and retention is a draft for compliance, privacy and legal review.
+
+**One new migration: the server needs schema 53** (it was 52). Run `supabase/migrations/0053_incident_records.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table and no company data, can run while the previous release is live, and can be run twice. The check query is in docs/guides/SUPABASE.md.
+
+### Added
+- **Incidents** (Assurance): a list, and a page for each incident with its next step, who takes it and what is missing. It goes through triage, investigation, containment, recovery and review. Company Admins and Process Owners open the module.
+- **Reporting:** everybody who works in the company reports an incident from My Work and follows it under My requests. External Auditors, Vendor Contacts and Visitors neither report nor see one.
+- **Restricted incidents:** only Company Admins, the lead and the people named on it see one. To anybody else it does not exist. The person who reported it sees their own title and where it stands.
+- **Breach decision:** when personal data was or may have been involved, somebody decides whether it is a personal data breach and who has to be told. Nobody who leads the incident, or led it from the investigation on, decides. Each decision needs a fresh confirmation that it is you and written reasons, and is kept for good; a new one replaces it.
+- **Who decides a breach** is a setting in Team & Rules › Governance: a Privacy Officer, else the Compliance Lead, else another Company Admin (the default); any other Company Admin; or two people. A looser choice needs a second Company Admin. When the decision falls to another Company Admin, it says why.
+- **Notification rules:** the company's own rules for whom to tell and by when. A rule works once somebody who did not write, change or submit it confirms it. The 48-hour customer notice of the standard terms is the first rule. Seven examples from public law can be used as a start; have your legal team check them first.
+- **Deadlines:** the triage creates the notices that apply, counted from the time the company became aware. The people who handle the incident are reminded at half and three quarters of the time, when a notice is overdue, and daily after that, in the app and by email. Selvara sends no notice to an authority, a customer or the people affected: people send it and record when and how.
+- **Closing:** the lead or a manager asks, and a second person who sees the incident and never led it approves. The review, the breach decision and the notices have to be complete.
+- **Merging, follow-ups and links:** a report about the same event is merged, a closed incident gets a follow-up, and an incident links to risks, vendors, issues, controls and AI systems. Their pages list the linked incidents a person sees.
+- **Register of breach decisions,** with the outcome and the reasons of each, for people who see the incident.
+- **My Work** lists reports to triage, the next step of incidents you lead, breach decisions you may make and notices that are due.
+- **Export** of the incident list, for Company Admins and Process Owners by default, with a fresh confirmation. Its only free text is the title.
+- **Retention:** ended incidents, with their timeline and notices, are kept 84 months, never less than 60, and then deleted by the daily purge. Breach decisions are kept until the company is deleted.
+- **Help:** a guide on reporting an incident, a guided tour of Incidents, and a step on reporting in the tours of My Work.
+
+### Changed
+- **Commitments** no longer has an incident clock, its banner and its history. Earlier incidents are in Incidents, with what was recorded then.
+- **Privacy Officer:** giving this duty needs a second Company Admin, also when the identity provider's groups give it. People who hold it keep it.
+- **Duties:** one admin cannot take the Privacy Officer or Compliance Lead duty away while an open incident waits for a breach decision that only this member can make by it.
+- **Offboarding** hands over the incidents a person leads and takes their name off the incidents they were named on. An incident that the new person may not lead is left without a lead, and its managers find it in My Work.
+- **Issues:** an action from an incident's review is an issue with the incident's id as its source. Everybody who opens Issues reads the id; the incident itself opens only for its own people. The company API and the AI Assistant get neither.
+- **Emails about incidents** have a limit of their own, 40 an hour for each address. Other emails keep the limit of 10.
+- **Dates with a time:** when clocks go back, a time that comes twice counts as the first one. This also applies to evidence requests.
+
+### Before approving the production release
+1. **v0.9.0 first:** its production release is approved and live, or skipped on purpose. This release contains it. If it is skipped, carry out its own steps first, with migration 0052.
+2. **Migration 0053**, on `selvara-staging`, then on `selvara-production`. The check query in [SUPABASE.md](docs/guides/SUPABASE.md) returns `53`, `1`, `84/60`, `true` and `false`.
+3. **Incident clocks that run:** tell the companies that the clock moves to Incidents, and that closing an incident needs a lead, a breach decision, a review and a second person.
+4. **Staging first.** Move `staging` to this commit and check it, with synthetic people:
+   - **Before the move:** start an incident clock in Commitments. After it, the incident is in Incidents, with its 48-hour notice and without a lead.
+   - **Report:** as a Member, report an incident and keep it confidential. A Process Owner does not find it; a Company Admin does. The Member sees only its state.
+   - **Breach decision:** as the lead, try to decide. It is refused. A Privacy Officer decides after a fresh confirmation, and the notices follow the decision.
+   - **Two people:** set "Two people" in Governance. The first decision counts only once a second Company Admin confirms it.
+   - **Notification rules:** add one from an example. Its author cannot confirm it; another Company Admin can (a Compliance Lead on the Regulated plan).
+   - **Closing:** ask for it as the lead. Only somebody who never led the incident approves it.
+   - **Reminders:** use a rule of a few hours. Opening Incidents after half of the time gives the reminder, in the app and by email.
+   - **Audit log:** read the entries of a restricted incident. They hold its id and no title, text or reason.
+   - **Privacy Officer:** give the duty to a member. A second Company Admin has to approve it.
+5. **Review:** technical, security, compliance and management review under the organisation's rules. Who decides a breach, the examples of notification rules, the deadlines, the retention periods and the texts are drafts for compliance, privacy and legal review. The owner confirms or changes the list under decision 82.
+6. **Not tested:** nothing ran on a hosted environment or as a rollback.
+7. **After the deploy:** `/api/system/ready` answers ready; sign in once. The next day, check that the daily jobs finished.
+
+### Good to know when deploying
+- The deployment itself signs nobody out.
+- **Reminders once a day:** the scheduler runs at 04:07 UTC (exception EX-11). Opening Incidents or My Work gives the reminders that are due at once. A company with a deadline shorter than a day should not rely on the emails alone.
+- **Incidents started before** keep their number and their deadline. An open one is under investigation without a lead, and a breach decision is missing. A closed one says that one person closed it.
+- **The first scheduled run** reminds about clocks that still run, also when their deadline has passed.
+- **Small companies:** closing an incident needs somebody who never led it, and so does the breach decision. A company with one person who can do this is told whom to name or invite.
+- **Pages left open:** the clock's buttons on a Commitments page opened before the update no longer work. Reload the page.
+- **Notification rules:** only the 48-hour customer notice works from the start. Add the company's own rules before they are needed.
+
+### Rollback
+Prefer a forward fix. Going back to v0.9.0 means promoting the previous deployment. The database stays at schema 53, which v0.9.0 accepts. The whole step has not been tested.
+
+Settle these before going back:
+1. **Requests about incidents, breach decisions and notification rules:** decide or withdraw them. v0.9.0 does not know them.
+2. **Open deadlines:** write them down and follow them by hand. v0.9.0 has no notices, no reminders for them and no Incidents page.
+
+What stays after going back:
+- **Incidents** and everything recorded on them stay in the database. The Commitments page of v0.9.0 lists them by their number, without a title, a text or a name, and shows the oldest open one as the running clock. No other clock can be started while one is open.
+- **Do not use "Close incident" there** for an incident of this release: it does not close it here.
+- **Ended incidents** are still deleted when their period is over, because the database does that.
+
+While v0.9.0 is live, its own rules apply again: one admin gives the Privacy Officer duty, and nobody reports an incident from My Work.
+
+After moving forward again, incidents, decisions, notices and rules are as they were, the reminders that are due are given, and a clock started meanwhile is shown as an earlier incident.
+
 ## [0.9.0] - 2026-12-30
 
 Work that waits for somebody reaches them: requests, decisions, dates and questions are told to the people concerned and listed in My Work, and pages, guides and messages state the rules in force. The owner's decisions of 2026-12-29 and 2026-12-30 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (46 to 75).

@@ -11,7 +11,7 @@ import { DAY, isOpenNotice, nearestDue, RECIPIENT_LABEL } from "./incidentRules"
 /* ---------- closing ---------- */
 export type GapKey = "state" | "severity" | "type" | "lead" | "impact" | "rootCause" | "lessons" | "actions" | "decision" | "notice";
 export interface Gap { key: GapKey; text: string; /** the notice it is about */ noticeId?: string }
-export interface Facts { notices: readonly IncidentNotice[]; decisions: readonly IncidentDecision[] }
+export interface Facts { notices: readonly IncidentNotice[]; decisions: readonly IncidentDecision[]; /** the decision that waits for its confirmation, or whether one does */ pending?: unknown }
 const filled = (v: string) => v.trim().length >= LIMITS.review.min;
 /** The actions the review created (each one is an issue), or the reason why none is needed. */
 export const actionsOf = (x: Pick<Incident, "links">) => x.links.filter((l) => l.kind === "issue" && l.action);
@@ -21,35 +21,40 @@ export function closingGaps(x: Incident, f: Facts): Gap[] {
   const out: Gap[] = []; const add = (key: GapKey, text: string, noticeId?: string) => out.push({ key, text, ...(noticeId ? { noticeId } : {}) });
   if (x.status !== "In review") add("state", "Start the review first.");
   if (!x.severity) add("severity", "Set the severity."); if (!x.type) add("type", "Set the type."); if (!x.leadId) add("lead", "Choose a lead.");
-  if (decisionMissing(x, f.decisions)) add("decision", "A breach decision is needed, because personal data was or may have been involved.");
+  if (f.pending) add("decision", "A breach decision waits for a second Company Admin. It has to be confirmed or rejected first.");
+  else if (decisionMissing(x, f.decisions)) add("decision", "A breach decision is needed, because personal data was or may have been involved.");
   for (const n of f.notices) if (isOpenNotice(n)) add("notice", n.status === "Due" ? `Record the notice "${n.name}" as sent, or as not needed.` : `The notice "${n.name}" waits for the breach decision.`, n.id);
   if (!filled(x.impact)) add("impact", "Describe the impact."); if (!filled(x.rootCause)) add("rootCause", "Record the root cause."); if (!filled(x.lessons)) add("lessons", "Record what you learned.");
   if (!actionsOf(x).length && !filled(x.noActionsWhy)) add("actions", "Create an action, or say why none is needed.");
   return out;
 }
+const outcomeKindBlock = (kind: unknown, f: Facts): string | null => (kind === "Not an incident" && currentDecision(f.decisions)?.outcome.breach ? "The breach decision says it was a personal data breach, so the outcome cannot be Not an incident." : null);
 /** Asking to close: a handler, when nothing is missing. `outcome` undefined: asked before they wrote it (the button). */
 export function closeAskBlock(p: Person, x: Incident, f: Facts, o?: { kind: unknown; text: unknown }, c: Ctx = {}): string | null {
   const no = handleBlock(p, x, c); if (no) return no;
   const gaps = closingGaps(x, f); if (gaps.length) return gaps.length === 1 ? gaps[0].text : `${gaps[0].text} ${gaps.length - 1} more ${gaps.length === 2 ? "point is" : "points are"} missing.`;
   if (!o) return null;
   if (!(OUTCOME_KINDS as readonly unknown[]).includes(o.kind)) return "Choose the outcome.";
-  if (o.kind === "Not an incident" && currentDecision(f.decisions)?.outcome.breach) return "The breach decision says it was a personal data breach, so the outcome cannot be Not an incident.";
-  return textBlock("The outcome", o.text, LIMITS.outcome);
+  return outcomeKindBlock(o.kind, f) ?? textBlock("The outcome", o.text, LIMITS.outcome);
 }
 /** Who never decides the closure, besides the person who asks for it (the engine refuses them itself): the lead, and whoever led it. */
 export const closeForbid = (x: Leads): string[] => everLed(x);
 export const CLOSE_APPROVERS: readonly string[] = ["admin", "owner"];
 /** Who approves a closure, by plan: the four-eyes engine's rule for programme requests. */
 export const CLOSER_WHO: Record<Tier, string> = { standard: "a Company Admin or a Process Owner", regulated: "a Compliance Lead or a Process Owner" };
-export interface CloseAsk { tier: Tier; /** who asked, or would ask */ requesterId?: string | null }
+export interface CloseAsk { tier: Tier; /** who asked, or would ask */ requesterId?: string | null; /** the outcome that was asked for, checked with `f` against the decision in force */ outcomeKind?: unknown }
 /** Why this person cannot approve or reject the closure, or null: they must see the incident, not have asked, never have led it (also when they became its
  *  lead after the request), and be somebody who decides it on this plan. `f`: and nothing may be missing. Ask it before the vote and when it is applied. */
 export const closeDecideBlock = (p: Pick<DutyMember, "id" | "role" | "duties">, x: Incident, f: Facts | null, c: CloseAsk): string | null => (!seesIncident(p, x) ? "You cannot see this incident, so you cannot decide this."
   : c.requesterId && c.requesterId === p.id ? "Segregation of duties: you asked to close this incident, so somebody else decides." : hasLed(p, x) ? `Segregation of duties: ${ledText(p, x)}, so somebody else closes it.`
-    : !decidesKind(p, CLOSE_KIND, CLOSE_APPROVERS, c.tier) ? `Only ${CLOSER_WHO[c.tier]} closes an incident${c.tier === "regulated" ? " on the Regulated plan" : ""}.` : frozenBlock(x) ?? (f ? closingGaps(x, f)[0]?.text ?? null : null));
+    : !decidesKind(p, CLOSE_KIND, CLOSE_APPROVERS, c.tier) ? `Only ${CLOSER_WHO[c.tier]} closes an incident${c.tier === "regulated" ? " on the Regulated plan" : ""}.` : frozenBlock(x) ?? (f ? closingGaps(x, f)[0]?.text ?? outcomeKindBlock(c.outcomeKind, f) : null));
 /** Who can approve closing it now: active members who pass closeDecideBlock. A request nobody could approve is refused (noCloser). */
 export const closersOf = (members: readonly DutyMember[], x: Incident, c: CloseAsk): { id: string; name: string }[] => members.filter((m) => m.active && !closeDecideBlock(m, x, null, c)).map((m) => ({ id: m.id, name: m.name }));
 export const noCloser = (tier: Tier): string => `Nobody else could approve this: it needs ${CLOSER_WHO[tier]} who can see the incident, did not ask for it and never led it. Name one on the incident, ${tier === "regulated" ? "or give a colleague the Compliance Lead duty in Team & Rules › Duties and name them" : "or invite one in Team & Rules"}.`;
+
+/** The same when this person would ask: somebody who may approve it can have the lead ask instead. */
+export const noCloserFor = (members: readonly DutyMember[], x: Incident, c: CloseAsk): string => (x.leadId && x.leadId !== c.requesterId && members.some((m) => m.active && m.id === x.leadId) && closersOf(members, x, { ...c, requesterId: x.leadId }).some((m) => m.id === c.requesterId)
+  ? `${noCloser(c.tier)} Or let the lead${x.lead ? `, ${x.lead},` : ""} ask to close it: you can approve that.` : noCloser(c.tier));
 
 /* ---------- the review ---------- */
 export const REVIEW_FIELDS = ["impact", "rootCause", "lessons", "noActionsWhy"] as const;
@@ -74,7 +79,7 @@ export interface NextStep { /** what */ text: string; /** who */ who: string; /*
 const MANAGERS = "A Company Admin or a Process Owner";
 /** The step that moves the incident on, who takes it, and what stands in its way. `closing`: a request to close waits. `deciders`: who decides a breach, in
  *  words (incidentDecision.ts decidersText). `closers`: closersOf, when the caller knows the members. Null once it ended. */
-export function nextStep(x: Incident, f: Facts, now: number, c: Ctx & { tier: Tier; deciders?: string; pendingDecision?: boolean; closers?: readonly { name: string }[] }): NextStep | null {
+export function nextStep(x: Incident, f: Facts, now: number, c: Ctx & { tier: Tier; deciders?: string; pendingDecision?: boolean; closers?: readonly { name: string }[]; /** noCloserFor, when there are none */ noCloser?: string }): NextStep | null {
   if (isFinal(x.status)) return null;
   const lead = x.lead ? `The lead (${x.lead}), a Company Admin or a Process Owner` : MANAGERS; const also: string[] = [];
   const open = f.notices.filter(isOpenNotice).filter((n) => n.dueAt !== null).sort((a, b) => a.dueAt! - b.dueAt!);
@@ -87,8 +92,8 @@ export function nextStep(x: Incident, f: Facts, now: number, c: Ctx & { tier: Ti
   if (x.status === "Reported") return step("Read the report and start the triage.", MANAGERS, "Triage");
   if (x.status === "Triage") return step("Set the severity, the type and the lead, then start the investigation.", lead, "Investigating", triageGaps(x).map((g) => `Set ${g}.`));
   if (x.status !== "In review") { const m = movesFrom(x.status)[0]; return step({ Contained: "Stop it from getting worse, then record how it was contained.", Recovered: "Put things right, then record how.", "In review": "Start the review: impact, root cause, lessons and actions." }[m.to as string] ?? m.label, lead, m.to); }
-  const gaps = closingGaps(x, f).map((g) => g.text);
-  return gaps.length ? step("Finish the review.", lead, undefined, gaps) : step("Ask a second person to close this incident.", lead, "Closed", c.closers && !c.closers.length ? [noCloser(c.tier)] : []);
+  const gaps = closingGaps(x, { ...f, pending: f.pending || c.pendingDecision }).map((g) => g.text);
+  return gaps.length ? step("Finish the review.", lead, undefined, gaps) : step("Ask a second person to close this incident.", lead, "Closed", c.closers && !c.closers.length ? [c.noCloser ?? noCloser(c.tier)] : []);
 }
 /** The steps of the page's progress bar, and where the incident is. */
 export const stepIndex = (x: Pick<Incident, "status">): number => ["Reported", "Triage", "Investigating", "Contained", "Recovered", "In review", "Closed"].indexOf(x.status);

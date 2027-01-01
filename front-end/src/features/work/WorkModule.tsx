@@ -85,7 +85,7 @@ function WorkHome() {
   return (
     <Page mod="work" sub={ABOUT} acts={
       <>
-        {reportBlock(role) ? null : <button className="btn btn-secondary" onClick={() => go(`/ws/work/${REPORT_INCIDENT}`)}><Icon name="alert" />Report an incident</button>}
+        {reportBlock(role) ? null : <button className="btn btn-secondary" data-tour="work-incident" onClick={() => go(`/ws/work/${REPORT_INCIDENT}`)}><Icon name="alert" />Report an incident</button>}
         <IconAction icon="access" label="Request access" tour="work-requests" onClick={() => L.openModal("Request access", (close) => <AccessRequestForm close={close} />)} />
         <IconAction icon="vendors" label="Request a new vendor" onClick={() => L.openModal("Request a new vendor", (close) => <VendorRequestForm close={close} />)} />
         {/* a role without the Overview (a Billing admin) is not offered a page it cannot open */}

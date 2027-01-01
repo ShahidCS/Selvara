@@ -24,12 +24,12 @@ export function DetailsTab({ x, run }: { x: IncidentView; run: Run }) {
         <section className="card"><div className="c-head"><h2>What happened</h2>{x.can.details ? null : <div className="r"><IconAction sm icon="edit" label="Edit details" onClick={() => askDetails(L, x, run)} /></div>}</div>
           <div className="c-body"><Written>{x.description}</Written></div></section>
         <section className="card"><div className="c-head"><h2>Linked records</h2>{x.can.attach ? null : <div className="r"><button className="btn btn-secondary sm" onClick={() => askLink(L, x, run)}><Icon name="plus" />Link a record</button></div>}</div>
-          <div className="c-body flush">
+          <div className={`c-body${x.links.length ? " flush" : ""}`}>
             {x.links.length ? <ul className="inc-rows" aria-label="Linked records">{x.links.map((l) => (
               <li key={l.kind + l.id}><Chip cls="neutral">{l.label}</Chip>
                 <span className="inc-rows-t">{l.opens ? <Link href={recordHref(l.kind, l.id)}>{l.name ?? l.id}</Link> : l.id}{l.opens && l.name && !/^[0-9a-f]{8}-/i.test(l.id) && l.id !== l.name ? <span className="cell-sub">{l.id}</span> : l.opens ? null : <span className="cell-sub">Your role does not open this record.</span>}</span>
                 {x.can.attach && x.links.length < 50 ? null : <button className="btn btn-ghost sm" aria-label={`Remove the link to ${l.name ?? l.id}`} onClick={() => void run("detach", { kind: l.kind, id: l.id }).then(() => L.toast("Link removed"), (e: Error) => L.toast(e.message, false))}>Remove</button>}</li>))}</ul>
-              : <div className="c-body"><Empty compact icon="frameworks" title="Nothing linked yet">Link the risks, vendors, controls, issues or AI systems it touches.</Empty></div>}
+              : <Empty compact icon="frameworks" title="Nothing linked yet">Link the risks, vendors, controls, issues or AI systems it touches.</Empty>}
           </div></section>
         {x.mergedInto || x.followUpOf || x.followUps.length ? (
           <section className="card"><div className="c-head"><h2>Related incidents</h2></div><div className="c-body"><dl className="meta-grid lstart">
@@ -65,7 +65,7 @@ export function DetailsTab({ x, run }: { x: IncidentView; run: Run }) {
           </div></section>)}
         <section className="card"><div className="c-head"><h2>Who sees it</h2></div><div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <p className="field help" style={{ margin: 0 }}>{x.restricted ? "Restricted: only Company Admins, the lead and the people named here see it." : "Company Admins, Process Owners, the lead and the people named here see it."}</p>
-          {x.named.length ? <ul className="inc-people" aria-label="People named">{x.named.map((m) => <li key={m.id}><Person name={m.name} size={22} />{canName ? <button className="btn btn-ghost sm" aria-label={`Take ${m.name} off this incident`} onClick={() => askUnname(L, x, run, m)}>Take off</button> : null}</li>)}</ul> : null}
+          {x.named.length ? <ul className="inc-people" aria-label="People named">{x.named.map((m) => <li key={m.id}><Person name={m.name} size={22} />{canName ? <button className="btn btn-ghost sm" aria-label={`Take off: ${m.name}`} onClick={() => askUnname(L, x, run, m)}>Take off</button> : null}</li>)}</ul> : null}
           {final ? null : <Acts acts={[{ label: "Name somebody", icon: "plus", why: x.can.people, run: () => askPeople(L, x, run) },
             x.restricted ? { label: "Lift the restriction", icon: "unlock", why: x.can.unrestrict, run: () => askUnrestrict(L, x, run) } : { label: "Make restricted", icon: "lock", why: x.can.restrict, run: () => askRestrict(L, x, run) }]} />}
         </div></section>

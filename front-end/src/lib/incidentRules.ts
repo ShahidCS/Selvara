@@ -1,7 +1,7 @@
 /* Incidents: the company's notification rules, the notices they create, and the deadlines (docs/security/SOD_MATRIX.md section 41; draft for
    compliance review). A rule is the company's own and has an effect only once a second person confirmed it. The templates are examples from public
    law: Selvara never says that one applies to a company. Nothing here sends anything: people send a notice themselves and record it. Pure. */
-import { childNo, incNoticeId, isFinal, isHandler, isLead, isManager, isOldRow, asIncident, frozenBlock, nextChildNo, opensIncidents, pastBlock, reasonText, textBlock, LIMITS, SEVERITIES,
+import { childNo, hasLed, incNoticeId, isFinal, isHandler, isManager, isOldRow, ledText, asIncident, frozenBlock, nextChildNo, opensIncidents, pastBlock, reasonText, textBlock, LIMITS, SEVERITIES,
   type BreachOutcome, type Ctx, type Incident, type IncidentDecision, type IncidentNotice, type NoticeSend, type Person, type Recipient, type Severity } from "./incidents";
 import { decidesKind, type DutyMember } from "./incidentDecision";
 import type { Tier } from "./governance";
@@ -125,38 +125,43 @@ export function noticesFor(x: Incident, rules: readonly IncidentRule[], notices:
   for (const r of rulesInForce(rules)) {
     const m = ruleMatch(r, x); if (!m.applies) continue;
     const has = notices.find((k) => k.ruleId === r.id);
-    if (has) {
-      if (has.byData && !m.byData && has.status !== "Sent") out.update.push({ ...has, ...OPEN, byData: false });
-      else if (has.byData && m.byData && has.status === "Not needed" && !decision) out.update.push({ ...has, ...OPEN, status: "Waiting for decision", dueAt: has.hours === null ? null : x.awareAt + has.hours * HOUR }); // the answer "no" was wrong: it runs again
-      continue;
-    }
+    if (has) { if (has.byData && !m.byData && has.status !== "Sent") out.update.push({ ...again(has, x.awareAt), byData: false }); continue; }
     const asked = !!decision && r.recipient !== "other" && tells(decision.outcome, r.recipient);
     if (m.byData && decision && !tells(decision.outcome, r.recipient)) continue; // settled: it is no breach, or nobody of this kind is told
     out.add.push({ id: incNoticeId(x.id, n++), incidentId: x.id, ruleId: r.id, recipient: r.recipient, name: r.name, hours: r.hours, source: r.source, dueAt: r.hours === null ? null : x.awareAt + r.hours * HOUR,
-      status: m.byData && !decision ? "Waiting for decision" : "Due", byData: m.byData, ...(asked ? { requiredBy: decision.id } : {}), createdAt: now, notified: {}, sends: [] });
+      status: m.byData && !decision ? "Waiting for decision" : "Due", byData: m.byData, ...(r.personalData ? { data: true as const } : {}), ...(asked ? { requiredBy: decision.id } : {}), createdAt: now, notified: {}, sends: [] });
   }
+  // the answer "no personal data" was wrong: what only personal data asked for runs again, also when its rule was retired or changed meanwhile
+  if (!decision && x.personalData !== "no") for (const k of notices) if (k.byData && k.status === "Not needed" && !out.update.some((u) => u.id === k.id)) out.update.push({ ...again(k, x.awareAt), status: "Waiting for decision" });
   return out;
 }
 const OPEN = { status: "Due" as const, waivedWhy: null, waivedBy: null, waivedById: null, waivedAt: null };
+/** When a notice is due, for this time of awareness. A date set by hand stays. */
+const dueFrom = (n: Pick<IncidentNotice, "hours" | "dueAt">, awareAt: number): number | null => (n.hours === null ? n.dueAt : awareAt + n.hours * HOUR);
+/** An open notice, due. One that was not needed counts again from the time of awareness as it is now, and its reminders start again. */
+const again = (n: IncidentNotice, awareAt: number): IncidentNotice => ({ ...n, ...OPEN, ...(n.status === "Not needed" ? { dueAt: dueFrom(n, awareAt), notified: {} } : {}) });
+/** Whether a sent notice was about a breach of personal data: its rule is, or a breach decision asked for it. Another law's notice to the same authority is not. */
+const forBreach = (n: IncidentNotice): boolean => n.byData || !!n.data || !!n.byDecision || !!n.requiredBy;
 /** Whether a decision says to tell this kind of recipient. A rule about somebody else counts for every breach. */
 export const tells = (o: BreachOutcome, r: Recipient): boolean => o.breach && (r === "other" || o[r]);
 const waive = (n: IncidentNotice, why: string, by: { id: string; name: string } | null, at: number): IncidentNotice => ({ ...n, status: "Not needed", requiredBy: null, waivedWhy: why, waivedBy: by?.name ?? null, waivedById: by?.id ?? null, waivedAt: at });
 /** What a breach decision does to the notices. Waiting ones become due or not needed, by recipient; what an earlier decision settled is settled again.
  *  A notice the severity or a person asked for stays due. When the decision says to tell somebody, every open notice to them is needed until a new
- *  decision; when none is open, one a manager set aside is due again, or else one is added without a deadline. Sent notices never change. */
-export function applyDecision(x: Pick<Incident, "id">, notices: readonly IncidentNotice[], o: BreachOutcome, decisionId: string, by: { id: string; name: string }, at: number): NoticeChange {
+ *  decision; when none is open and none about personal data was sent, one a manager set aside is due again, or else one is added without a deadline.
+ *  Sent notices never change. */
+export function applyDecision(x: Pick<Incident, "id" | "awareAt">, notices: readonly IncidentNotice[], o: BreachOutcome, decisionId: string, by: { id: string; name: string }, at: number): NoticeChange {
   const out: NoticeChange = { add: [], update: [] };
   for (const n of notices) {
     if (n.status === "Sent") continue;
     const settled = n.byData || !!n.byDecision; // only the decision settles it
-    if (tells(o, n.recipient)) { if (settled || (n.status === "Due" && n.recipient !== "other")) out.update.push({ ...n, ...OPEN, requiredBy: decisionId }); }
+    if (tells(o, n.recipient)) { if (settled || (n.status === "Due" && n.recipient !== "other")) out.update.push({ ...again(n, x.awareAt), requiredBy: decisionId }); }
     else if (settled && n.status !== "Not needed") out.update.push(waive(n, o.breach ? `The breach decision ${decisionId} does not ask for it.` : `Decided: not a personal data breach (${decisionId}).`, by, at));
     else if (n.status === "Due" && n.requiredBy) out.update.push({ ...n, requiredBy: null });
   }
   let no = nextChildNo(notices);
   for (const r of ["authority", "people", "customers"] as const) {
-    const to = withChange(notices, out).filter((n) => n.recipient === r); if (!tells(o, r) || to.some((n) => n.status !== "Not needed")) continue;
-    if (to.length) { out.update.push(...to.map((n) => ({ ...n, ...OPEN, requiredBy: decisionId }))); continue; }
+    const to = withChange(notices, out).filter((n) => n.recipient === r); if (!tells(o, r) || to.some((n) => isOpenNotice(n) || (n.status === "Sent" && forBreach(n)))) continue;
+    const aside = to.filter((n) => n.status === "Not needed"); if (aside.length) { out.update.push(...aside.map((n) => ({ ...again(n, x.awareAt), requiredBy: decisionId }))); continue; }
     out.add.push({ id: incNoticeId(x.id, no++), incidentId: x.id, recipient: r, name: `Tell ${r === "authority" ? "the authority" : r === "people" ? "the affected people" : "customers"}`, hours: null, source: `Breach decision ${decisionId}`, dueAt: null,
       status: "Due", byData: false, byDecision: true, requiredBy: decisionId, createdAt: at, notified: {}, sends: [] });
   }
@@ -168,13 +173,25 @@ export const settleNoData = (notices: readonly IncidentNotice[], by: { id: strin
 /** The incident was merged or is not an incident: what was still open is not needed. */
 export const settleEnded = (notices: readonly IncidentNotice[], end: { mergedInto: string } | "Not an incident", by: { id: string; name: string }, at: number): NoticeChange =>
   ({ add: [], update: notices.filter(isOpenNotice).map((n) => waive(n, end === "Not an incident" ? "It was not an incident." : `Merged into ${end.mergedInto}.`, by, at)) });
-/** The company became aware at another time: the open deadlines counted from it move, and their reminders start again. */
+/** The company became aware at another time: the deadlines counted from it move. Reminders of the open ones start again, and whether a sent one was late
+ *  is worked out again, so a late notice never reads as sent in time. */
 export const moveDeadlines = (notices: readonly IncidentNotice[], awareAt: number): NoticeChange =>
-  ({ add: [], update: notices.filter((n) => isOpenNotice(n) && n.hours !== null && n.dueAt !== awareAt + n.hours * HOUR).map((n) => ({ ...n, dueAt: awareAt + n.hours! * HOUR, notified: {} })) });
+  ({ add: [], update: notices.filter((n) => (isOpenNotice(n) || (n.status === "Sent" && n.sends.length > 0)) && dueFrom(n, awareAt) !== n.dueAt).map((n) => { const dueAt = dueFrom(n, awareAt)!;
+    return n.status === "Sent" ? { ...n, dueAt, sends: n.sends.map((s, i) => (i ? s : { ...s, late: s.sentAt > dueAt })) } : { ...n, dueAt, notified: {} }; }) });
+/** The open notices of an incident that is merged into this one, as new notices here, unless one here covers them: the same rule's, sent or due no later.
+ *  `notices`: this incident's, after its rules were asked with what it takes over. */
+export function carryNotices(x: Pick<Incident, "id" | "awareAt">, notices: readonly IncidentNotice[], from: readonly IncidentNotice[]): NoticeChange {
+  const out: NoticeChange = { add: [], update: [] }; let no = nextChildNo(notices);
+  for (const n of from.filter(isOpenNotice)) {
+    const dueAt = dueFrom(n, x.awareAt); const covers = (k: IncidentNotice) => !!n.ruleId && k.ruleId === n.ruleId && (k.status === "Sent" || (isOpenNotice(k) && (dueAt === null || (k.dueAt !== null && k.dueAt <= dueAt))));
+    if (!notices.some(covers)) out.add.push({ ...n, id: incNoticeId(x.id, no++), incidentId: x.id, dueAt, requiredBy: null, notified: dueAt === n.dueAt ? n.notified : {} });
+  }
+  return out;
+}
 /** The 48-hour customer notice of an old open incident, until a stored notice takes its place (the first write stores it). */
 export function legacyNotice(d: Record<string, unknown>): IncidentNotice | null {
   const x = asIncident(d); if (!isOldRow(d) || isFinal(x.status) || x.legacyDeadline === undefined) return null;
-  return { id: incNoticeId(x.id, 1), incidentId: x.id, ruleId: START_RULE.id, recipient: "customers", name: START_RULE.name, hours: START_RULE.hours, source: START_RULE.source, dueAt: x.legacyDeadline, status: "Waiting for decision", byData: true, createdAt: x.reportedAt, notified: {}, sends: [] };
+  return { id: incNoticeId(x.id, 1), incidentId: x.id, ruleId: START_RULE.id, recipient: "customers", name: START_RULE.name, hours: START_RULE.hours, source: START_RULE.source, dueAt: x.legacyDeadline, status: "Waiting for decision", byData: true, data: true, createdAt: x.reportedAt, notified: {}, sends: [] };
 }
 /** An incident's notices as everybody reads them: the stored ones, or an old open row's own. `d`: the stored row. */
 export const noticesOf = (d: Record<string, unknown>, stored: readonly IncidentNotice[]): IncidentNotice[] => { const old = stored.length ? null : legacyNotice(d); return old ? [old] : [...stored].sort((a, b) => childNo(a.id) - childNo(b.id)); };
@@ -186,6 +203,7 @@ export function addNoticeBlock(p: Person, x: Incident, f: Partial<Record<keyof N
   const bad = ((RECIPIENTS as readonly unknown[]).includes(f.recipient) ? null : "Choose who is told.") ?? textBlock("A name", f.name, LIMITS.noticeName); if (bad) return bad;
   if (f.hours != null && !(Number.isInteger(f.hours) && (f.hours as number) >= 1 && (f.hours as number) <= RULE_HOURS_MAX)) return `Hours: a whole number from 1 to ${RULE_HOURS_MAX}.`;
   if (f.dueAt != null && (typeof f.dueAt !== "number" || !Number.isFinite(f.dueAt) || f.dueAt < x.awareAt)) return "The deadline: a date and time after you became aware of the incident.";
+  if (typeof f.dueAt === "number" && f.dueAt > x.awareAt + RULE_HOURS_MAX * HOUR) return `The deadline: at most ${RULE_HOURS_MAX / 24} days after you became aware of the incident.`;
   return f.hours != null && f.dueAt != null ? "Give a number of hours or a date, not both." : textBlock("The source", f.source, LIMITS.source);
 }
 export const newNotice = (x: Incident, notices: readonly IncidentNotice[], f: NoticeInput, now: number, commitmentId?: string): IncidentNotice => ({ id: incNoticeId(x.id, nextChildNo(notices)), incidentId: x.id, ...(commitmentId ? { commitmentId } : {}),
@@ -210,12 +228,14 @@ export function sendBlock(p: Person, x: Incident, n: IncidentNotice, f: Partial<
 export const recordSend = (n: IncidentNotice, f: SendInput, by: { id: string; name: string }, now: number): IncidentNotice => ({ ...n, status: "Sent", sends: [...n.sends, { at: now, sentAt: f.sentAt, channel: f.channel.trim(), reference: f.reference.trim(), note: f.note.trim(),
   ...(f.evidenceId ? { evidenceId: f.evidenceId } : {}), byId: by.id, by: by.name, late: !n.sends.length && n.dueAt !== null && f.sentAt > n.dueAt } satisfies NoticeSend] });
 export const sentLate = (n: Pick<IncidentNotice, "sends">): boolean => n.sends.some((s) => s.late);
-/** Recording a notice as not needed: a manager who does not lead the incident, with a reason; never one the breach decision settles or asks for. */
-export function waiveBlock(p: Person, x: Incident, n: IncidentNotice, why: string | undefined, c: Ctx = {}): string | null {
-  const no = !isManager(p, x) ? "Only a Company Admin or a Process Owner can record that a notice is not needed." : isLead(p, x) ? "You lead this incident, so another Company Admin or Process Owner decides that a notice is not needed." : frozenBlock(x, c); if (no) return no;
+/** Recording a notice as not needed: a manager who never led the incident, with a reason; never one the breach decision settles or asks for, unless
+ *  another notice to the same recipient does what the decision asks (two authorities' rules, and only one of them applies): one of a confirmed rule, or one that was sent, never one somebody just added. `others`: every notice of the incident. */
+export function waiveBlock(p: Person, x: Incident, n: IncidentNotice, why: string | undefined, c: Ctx & { others?: readonly IncidentNotice[] } = {}): string | null {
+  const no = !isManager(p, x) ? "Only a Company Admin or a Process Owner can record that a notice is not needed." : hasLed(p, x) ? `${ledText(p, x).replace(/^y/, "Y")}, so another Company Admin or Process Owner decides that a notice is not needed.` : frozenBlock(x, c); if (no) return no;
   if (n.status === "Waiting for decision") return "The breach decision settles this notice.";
   if (n.status !== "Due") return n.status === "Sent" ? "This notice was already sent." : "This notice is already recorded as not needed.";
-  return n.requiredBy ? "The breach decision asks for this notice. Only a new decision changes that." : why === undefined ? null : reasonText(why);
+  const other = (c.others ?? []).some((k) => k.id !== n.id && k.recipient === n.recipient && ((k.status === "Due" && !!k.requiredBy && !!k.ruleId) || (k.status === "Sent" && (forBreach(k) || !k.ruleId))));
+  return n.requiredBy && !other ? "The breach decision asks for this notice. Only a new decision changes that." : why === undefined ? null : reasonText(why);
 }
 export const waiveNotice = (n: IncidentNotice, why: string, by: { id: string; name: string }, at: number): IncidentNotice => waive(n, why.trim(), by, at);
 
@@ -235,9 +255,10 @@ export function stageDue(n: IncidentNotice, now: number): Stage | null {
 export const stampStage = (n: IncidentNotice, stage: Stage, now: number): IncidentNotice => ({ ...n, notified: { ...n.notified, [stage]: now } });
 /** When the next reminder of a notice comes (the sweep's own filter reads the deadline itself). */
 export const nearestDue = (notices: readonly IncidentNotice[]): number | null => notices.reduce<number | null>((m, n) => (isOpenNotice(n) && n.dueAt !== null && (m === null || n.dueAt < m) ? n.dueAt : m), null);
-/** A report that waits for triage: after a day, then every week. */
+/** A report that waits for triage: after a day, then every week; every day when it says that personal data was involved, because no deadline exists before
+ *  the triage while the time already runs. */
 export const TRIAGE_WAIT = DAY, TRIAGE_AGAIN = 7 * DAY;
-export const triageReminderDue = (x: Incident, now: number): boolean => x.status === "Reported" && now - x.reportedAt > TRIAGE_WAIT && (x.notified?.triage === undefined || now - x.notified.triage >= TRIAGE_AGAIN);
+export const triageReminderDue = (x: Incident, now: number): boolean => x.status === "Reported" && now - x.reportedAt > TRIAGE_WAIT && (x.notified?.triage === undefined || now - x.notified.triage >= (x.personalData === "yes" ? TRIAGE_WAIT : TRIAGE_AGAIN));
 /** Who a deadline reminder goes to, by id: the lead, every Company Admin, the Process Owners who see the incident, and while it waits for the breach
  *  decision the people who make it. `sees`: seesIncident. */
 export const remindedOf = (x: Incident, members: readonly { id: string; role: string }[], n: Pick<IncidentNotice, "status">, deciderIds: readonly string[], sees: (m: { id: string; role: string }) => boolean): string[] =>
