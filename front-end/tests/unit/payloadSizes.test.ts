@@ -93,7 +93,11 @@ const GEN: Record<string, Gen> = {
   "ai-shadow": (i) => ({ id: `SH-${i}`, name: `${say(i, 12)} ${i}`, users: 3 + (i % 40), source: "Okta", status: "Open", firstSeen: day(at(i)) }),
   "agent-run": (i) => ({ id: `RUN-${i}`, agentId: `AG-${(i % 5) + 1}`, agent: "Overdue evidence nudger", at: at(i), change: say(i, 60), draft: say(i, 400), recipients: [uid(i), uid(i + 1)], decision: ["Approved & applied", "Rejected", "Pending"][i % 3],
     requestedBy: "System", requestedById: "", decidedBy: name(i), decidedReason: say(i, 40), records: [`ER-${i}`, `ER-${i + 1}`] }),
-  incident: (i) => ({ id: `INC-${i}`, summary: say(i, 80), startedAt: at(i), started: iso(at(i)), startedBy: name(i), startedById: uid(i), deadline: at(i) + 3 * DAY, closedAt: at(i) + DAY, closedBy: name(i), outcome: say(i, 60) }),
+  incident: (i) => ({ id: `INC-${i}`, title: say(i, 80), reportTitle: say(i, 80), description: say(i, 600), status: i % 5 ? "Closed" : "Investigating", severity: ["Critical", "High", "Medium", "Low"][i % 4], type: "Other", reporterId: uid(i + 1), reporter: name(i + 1), reportedAt: at(i), noticedAt: at(i), awareAt: at(i),
+    leadId: uid(i), lead: name(i), ledIds: [uid(i)], restricted: i % 6 === 0, accessIds: [uid(i + 2)], personalData: "yes", assessment: { dataKinds: say(i, 200), people: say(i, 100) }, impact: say(i, 300), rootCause: say(i, 300), lessons: say(i, 300), links: [], nextDueAt: i % 5 ? null : T0 + 5 * DAY, needsDecision: false,
+    ...(i % 5 ? { closedAt: at(i) + DAY, closedBy: name(i + 1), closedById: uid(i + 1), outcome: say(i, 200), outcomeKind: "Resolved" } : {}) }),
+  "incident-decision": (i) => ({ id: `INC-${i}.d1`, incidentId: `INC-${i}`, at: at(i), deciderId: uid(i + 1), decider: name(i + 1), as: "admin", setting: "duty", outcome: { breach: true, authority: true, people: false, customers: true }, reasons: say(i, 600), severity: "High", type: "Other", awareAt: at(i) }),
+  "incident-notice": (i) => ({ id: `INC-${i}.n1`, incidentId: `INC-${i}`, recipient: "customers", name: say(i, 40), hours: 48, source: say(i, 60), dueAt: T0 + 5 * DAY, status: i % 5 ? "Sent" : "Due", byData: true, createdAt: T0, notified: {}, sends: [] }),
   commitment: (i) => ({ id: `CM-${i}`, name: `${say(i, 20)} agreement`, detail: say(i, 200), status: i % 4 ? "OK" : "Review", by: name(i), byId: uid(i), at: day(at(i)) }),
   "webhook-delivery": (i) => ({ id: `WD-${i}`, hookId: `WH-${(i % 5) + 1}`, event: "risk.updated", at: at(i), status: 200, ms: 120, error: "" }),
   "trust-request": (i) => ({ id: `TR-${i}`, who: `person${i}@customer${i % 300}.example`, whoId: "", company: `Customer${i % 300}`, resource: "Documents under NDA", resourceId: "", reason: say(i, 90), at: day(at(i)), atMs: at(i),
@@ -120,10 +124,10 @@ const SMALL: Record<string, { n: number; gen: Gen }> = {
  *  number above 1 a fixed count (kinds that do not grow with the company's activity). Small kinds (SMALL) at their own size. */
 const ROUTES: Record<string, { kinds: Record<string, number>; small?: string[] }> = {
   access: { kinds: { grant: 1, "access-request": 1, contractor: 0.2, "access-review": 8 } }, // two years of quarterly reviews
-  actionable: { kinds: { issue: 1, risk: 1, "access-request": 1, "evidence-request": 1, evidence: 1, policy: 60, "policy-ack": 1, "vendor-request": 0.2 } },
+  actionable: { kinds: { issue: 1, risk: 1, "access-request": 1, "evidence-request": 1, evidence: 1, policy: 60, "policy-ack": 1, "vendor-request": 0.2, incident: 0.5, "incident-decision": 0.5, "incident-notice": 0.5 } },
   ai: { kinds: { "ai-system": 1, "ai-shadow": 1 } }, api: { kinds: { "webhook-delivery": 1 }, small: ["api-event"] }, assistant: { kinds: { "agent-run": 1 }, small: ["agent"] },
-  auditlog: { kinds: {} }, audits: { kinds: { "risk-snapshot": 0.02 }, small: ["audit"] }, billingws: { kinds: {} }, commitments: { kinds: { commitment: 1, incident: 0.1 } },
-  controls: { kinds: { control: 1, test: 1 } }, evidence: { kinds: { evidence: 1 } }, "evidence-requests": { kinds: { "evidence-request": 1 }, small: ["audit"] }, frameworks: { kinds: {} },
+  auditlog: { kinds: {} }, audits: { kinds: { "risk-snapshot": 0.02 }, small: ["audit"] }, billingws: { kinds: {} }, commitments: { kinds: { commitment: 1 } },
+  controls: { kinds: { control: 1, test: 1 } }, evidence: { kinds: { evidence: 1 } }, "evidence-requests": { kinds: { "evidence-request": 1 }, small: ["audit"] }, frameworks: { kinds: {} }, incidents: { kinds: { incident: 1, "incident-decision": 1 } },
   integrations: { kinds: { test: 1 }, small: ["integration-run"] }, issues: { kinds: { issue: 1 } }, me: { kinds: { policy: 60, "policy-ack": 1 } },
   overview: { kinds: { risk: 1, control: 1, issue: 1, evidence: 1, vendor: 1, "evidence-request": 1 }, small: ["audit"] }, people: { kinds: { grant: 1, contractor: 0.2 } }, "people-approvals": { kinds: {} },
   policies: { kinds: { policy: 60, "policy-ack": 1 } }, // a company has tens of policies; acknowledgements grow with its people

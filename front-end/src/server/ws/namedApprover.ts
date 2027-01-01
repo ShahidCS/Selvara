@@ -12,6 +12,7 @@ import { approverGoneText, reviewerGoneText } from "@/lib/requestPath";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { once } from "../jobStamp";
 import { tellAbout } from "./common";
+import { requestReader } from "./incidentRequests";
 import type { Delegation } from "./delegation";
 import type { WsTx } from "./store";
 
@@ -43,10 +44,12 @@ async function namedVoted(t: WsTx, a: ApprovalRow, named: string): Promise<boole
   return a.votes.some((v) => v.by === named) || Object.values((await t.get<{ delegated: Record<string, string> }>("approval-meta", a.id))?.data.delegated ?? {}).includes(named);
 }
 /** Who is reminded of a request: with one approval, the named approver and their delegate; with two, or without a name, everybody who may still
- *  decide it. `gone`: it names somebody who cannot decide it any more, and nobody stands in for them. Nobody who already voted. */
+ *  decide it. `gone`: it names somebody who cannot decide it any more, and nobody stands in for them. Nobody who already voted, and about an
+ *  incident nobody who does not see it or may not decide it (incidentRequests.ts). */
 export async function remindersFor(t: WsTx, who: Deciders, a: ApprovalRow): Promise<{ ids: string[]; gone: boolean }> {
   const named = namedIn(a); const voted = new Set(a.votes.map((v) => v.by));
-  const all = () => [...who.people.keys()].filter((id) => !voted.has(id) && decides(who, id, a));
+  const why = await requestReader(t, [a], who.tier);
+  const all = () => [...who.people].filter(([id, m]) => !voted.has(id) && decides(who, id, a) && why({ id, ...m }, a) === null).map(([id]) => id);
   if (!named || (await namedVoted(t, a, named))) return { ids: all(), gone: false };
   const theirs = (await namedOrDelegates(t, who, a, named)).filter((id) => !voted.has(id));
   return { ids: a.needs < 2 ? theirs : [...new Set([...theirs, ...all()])], gone: !theirs.length };

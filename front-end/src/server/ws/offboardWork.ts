@@ -1,5 +1,5 @@
 /* Server-only. BP-019: the work of a person who leaves that GAP-037 did not cover: RoPA activities they own, evidence requests they were asked to
-   answer, audit request items naming them, evidence waiting for their review, and contractors they sponsor (BP-017). Called by
+   answer, audit request items naming them, evidence waiting for their review, contractors they sponsor (BP-017) and incidents they lead. Called by
    people.ts offboardRecords, inside its unit of work and within its budget (`take`). What a person is counted for before the offboarding is
    confirmed (`ownedBy`) is what a run moves. tests/unit/offboardCoverage.test.ts fails when a record gains an owner-like field that is
    neither moved here nor excluded there with a reason. */
@@ -10,6 +10,7 @@ import type { Audit } from "./audits";
 import { contributors, type Evidence } from "./evidence";
 import { ER_KIND, requestsOfEvidence, tellRequester, type EvidenceRequest } from "./evidenceRequests";
 import { pendingOf } from "./foureyes";
+import { leaveIncidents, ledBy } from "./incidentLeaver";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import type { Contractor } from "./people";
 import { isoUtc, type WsTx } from "./store";
@@ -34,7 +35,7 @@ export async function ownedBy(t: WsTx, id: string): Promise<OffboardLeft> {
     evidenceRequests: await t.count(ER_KIND, { assigneeId: id, status: WITH_ASSIGNEE }),
     auditItems: (await t.list<Audit>("audit")).reduce((n, x) => n + openPbc(x.data, id).length, 0),
     reviews: await t.count("evidence", { reviewerId: id, reviewStatus: "Pending review" }),
-    contractors: await t.count("contractor", { sponsorId: id }),
+    contractors: await t.count("contractor", { sponsorId: id }), incidents: await ledBy(t, id),
   };
 }
 
@@ -90,9 +91,10 @@ export async function moveWork(t: WsTx, p: Who, to: Who, take: () => boolean): P
   await t.scan<Contractor>("contractor", { sponsorId: p.id }, async (batch) => {
     for (const x of batch) { if (!take()) return false; x.data.sponsorId = to.id; x.data.sponsor = to.name; await t.update("contractor", x.id, x.data, x.version); sponsored++; await t.audit("contractor.updated", `${x.data.name}: sponsor ${p.name} → ${to.name} (${p.name} offboarded)`, "Access"); }
   });
-  const moved = ropa + asked + items + reviews + unnamed + sponsored;
+  const inc = await leaveIncidents(t, p, to); // all of them, whatever is left of the budget
+  const moved = ropa + asked + items + reviews + unnamed + sponsored + inc.moved;
   const text = [[ropa, "RoPA activity owner change(s) drafted for approval"], [asked, "evidence request(s) reassigned"], [kept, "evidence request(s) left to their requester"], [items, "audit request item(s) transferred"],
-    [reviews, "evidence review(s) transferred"], [unnamed, "evidence review(s) without a named reviewer now"], [sponsored, "contractor(s) with a new sponsor"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");
+    [reviews, "evidence review(s) transferred"], [unnamed, "evidence review(s) without a named reviewer now"], [sponsored, "contractor(s) with a new sponsor"], [inc.moved, "incident(s) with a new lead"], [inc.open, "incident(s) without a lead now"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(", ");
   if (moved && to.id && to.id !== t.actor.id) await tellAboutRecord(t, [to.id], "work", "/ws/work", `${p.name} was offboarded. Also moved to you or waiting for a decision: ${text}.`);
   else if (unnamed && t.actor.id) await t.notify(t.actor.id, `${p.name} was offboarded. ${unnamed} evidence review(s) need a new reviewer: ${to.name} may not review them.`, "/ws/evidence");
   return { text, moved, files };

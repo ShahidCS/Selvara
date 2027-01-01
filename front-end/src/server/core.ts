@@ -1475,7 +1475,7 @@ const dutiesGet = admin(async (d, _r, { p: me, company }) => {
     toxic: TOXIC.map(([a, b, why]) => ({ a, b, why })), members });
 });
 /** Adds or removes one extra duty. Removing, and adding a duty that decides nothing, apply at once; adding Compliance Lead, Risk Committee
- *  member or Internal Auditor waits for a second company admin (never the requester or the member). On the Regulated tier a toxic combination
+ *  member, Internal Auditor or Privacy Officer waits for a second company admin (never the requester or the member). On the Regulated tier a toxic combination
  *  is refused. Never platform-assisted. */
 const dutyChange = admin(async (d, r, c) => {
   const { p: me, company } = c; const id = s(r.path[2], 100); const duty = s(r.body.duty, 40); const on = r.body.on === true; const reason = s(r.body.reason).trim(); const now = d.now();

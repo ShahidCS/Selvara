@@ -191,6 +191,7 @@ const ASKS: Record<string, string[]> = {
   "risk.board-evidence": BOTH, "risk.acceptance.committee": BOTH, "risk.acceptance.second": BOTH, "risk.owner-acceptance": ["admin", "analyst"], "risk.import": ADMIN,
   "issue.close": ["admin", "owner", "analyst"], "report.distribution": ADMIN, "report.domain": ADMIN, "evidence.delete": ADMIN, "control.exception": BOTH, "control.restore": BOTH, "policy.emergency": BOTH, "policy.approve": BOTH,
   "mfa-reset-member": BOTH, "password-recovery-member": BOTH, offboard: BOTH, "access-request": BOTH,
+  "incident.close": BOTH, "incident.breach": ADMIN, "incident.rule": ADMIN,
 };
 const MOD: Record<string, string> = { "policy.approve": "policies", "risk.acceptance.committee": "risk" };
 const modOf = (k: string) => fourEyesMod(k) ?? FOUR_EYES_DECIDED_IN[k] ?? MOD[k];
@@ -206,6 +207,8 @@ describe("BP-003: every four-eyes kind has someone who can decide it", () => {
     expect(can).not.toEqual([]);
     expect(can.filter((x) => /^(auditor|vendor|viewer|billing)/.test(x))).toEqual([]);
     if (tier === "standard" && !["risk.board-evidence", "risk.acceptance.committee"].includes(kind)) expect(can.every((x) => ASKS[kind].includes(x.split("+")[0])), "the roles, as before").toBe(true);
+    // a breach decision is confirmed by a Company Admin on every plan, and by nobody else (owner decision O7 of 2027-01-01)
+    if (kind === "incident.breach") { expect(can).toContain("admin+"); expect(can.filter((x) => !x.startsWith("admin+"))).toEqual([]); }
     if (tier === "regulated" && isProgrammeKind(kind) && !["risk.board-evidence", "risk.acceptance.committee"].includes(kind)) {
       expect(can).toEqual(expect.arrayContaining(["owner+compliance_lead", "employee+compliance_lead"])); // whatever their base role
       expect(can.includes("analyst+compliance_lead"), "a Risk Analyst: every kind but the vendor ones (owner decision of 2026-12-26)").toBe(!kind.startsWith("vendor."));

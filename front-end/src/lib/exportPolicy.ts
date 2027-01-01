@@ -17,7 +17,7 @@ export interface ExportModule { id: string; label: string }
 /** The modules whose data can be exported from a table, in the order the settings show them. */
 export const EXPORT_MODULES: readonly ExportModule[] = [
   { id: "controls", label: "Controls" }, { id: "evidence", label: "Evidence" }, { id: "policies", label: "Policies" }, { id: "risk", label: "Risk register" },
-  { id: "issues", label: "Issues" }, { id: "vendors", label: "Vendors" }, { id: "access", label: "Access" }, { id: "people", label: "People & Devices" },
+  { id: "issues", label: "Issues" }, { id: "incidents", label: "Incidents" }, { id: "vendors", label: "Vendors" }, { id: "access", label: "Access" }, { id: "people", label: "People & Devices" },
   { id: "team", label: "Team members and invitations" }, { id: "auditlog", label: "Audit log and RoPA" },
   /* phase 3c-1, group A */
   { id: "frameworks", label: "Frameworks" }, { id: "ai", label: "AI governance" }, { id: "questionnaires", label: "Questionnaires" },
@@ -31,8 +31,9 @@ export const EXPORT_MODULE_IDS = EXPORT_MODULES.map((m) => m.id);
 /** Who may export by default (decision D8). */
 export const DEFAULT_EXPORT_ROLES: readonly string[] = ["admin", "owner", "auditor"];
 /** A module whose default is narrower than D8's. GAP-068 (owner decision 13): an Owner opens the AI Assistant for its decisions, so exporting
- *  its agents stays with a Company Admin until a company widens it (a second company admin approves, as for any widening). */
-export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: ["admin"] };
+ *  its agents stays with a Company Admin until a company widens it (a second company admin approves, as for any widening). Incidents: an External
+ *  Auditor never sees one. */
+export const MODULE_DEFAULT_EXPORT_ROLES: Readonly<Record<string, readonly string[]>> = { assistant: ["admin"], incidents: ["admin", "owner"] };
 /** The default export roles of one module. Phase 4b (review section 1.1 item 10): on the Regulated plan the External Auditor is not in any
  *  default (they read within their engagement and ask for files); the company can add them, with a second company admin's approval. */
 export const defaultExportRoles = (mod: string, tier?: "standard" | "regulated"): readonly string[] => {

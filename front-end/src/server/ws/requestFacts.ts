@@ -4,6 +4,11 @@
    only when this person may decide the request now (lib/duties.ts decidesByDuty, then the shared approvalBlock); the decision goes through
    the request's own route, which checks everything again. A kind with no facts here still shows its title, requester and expiry. */
 import type { OwnedRequest, RequestFact } from "@/lib/actionable";
+import { BREACH_KIND, CLOSE_KIND, RULE_KIND } from "@/lib/incidentKinds";
+import type { BreachPayload } from "@/lib/incidentApi";
+import { AS_LABEL, outcomeText } from "@/lib/incidentDecision";
+import { hoursText, momentText, RECIPIENT_LABEL, rulesOf, ruleWhen, type IncidentRule, type RuleContent } from "@/lib/incidentRules";
+import { asIncident, INCIDENT_KIND, INCIDENT_RULE_KIND, seesIncident } from "@/lib/incidents";
 import { ROPA_RETIRE_KIND, ROPA_VERSION_KIND, ropaFieldsOf, ropaRows } from "@/lib/ropaRegister";
 import { EVIDENCE_DELETE_REASONS, POLICY_WINDOW_KIND, evidenceDeleteReason, policyWindowText, riskBand } from "@/lib/rulesWs";
 import { CRITICAL_APPROVERS_KIND } from "@/lib/vendorPolicy";
@@ -80,6 +85,18 @@ async function factsOf(t: WsTx, a: ApprovalRow): Promise<{ facts: RequestFact[];
     case "trust.publish": {
       const x = await record<Resource>("trust-resource", p.resourceId); if (!x) return { facts: [] };
       return { facts: [...fact("Document", x.name), ...fact("Access", "Public", x.access), ...fact("File", x.file?.name ?? "None"), ...fact("Last changed by", x.editedBy)] };
+    }
+    case CLOSE_KIND: case BREACH_KIND: { // only to somebody who sees the incident: what was written about it is in the request
+      const d = await record<Record<string, unknown>>(INCIDENT_KIND, id); const x = d && asIncident(d); if (!x || !seesIncident(t.actor, x)) return { facts: [] };
+      const about = [...fact("Incident", `${x.id} ${x.title}`), ...fact("Severity", x.severity ?? ""), ...fact("Type", x.type ?? ""), ...fact("Lead", x.lead ?? "")];
+      if (a.kind === CLOSE_KIND) return { facts: [...about, ...fact("Outcome", s(p.outcomeKind)), ...fact("What was done", s(p.text)), ...fact("Impact", x.impact), ...fact("Root cause", x.rootCause), ...fact("What was learned", x.lessons), ...fact("Why no action is needed", x.noActionsWhy)] };
+      const b = a.payload as unknown as BreachPayload; return { facts: [...about, ...fact("Decision", outcomeText(b.outcome)), ...fact("Reasons", s(b.reasons)), ...fact("Decided by", `${s(b.decider)}, as ${AS_LABEL[b.as]}`), ...fact("Why not a Privacy Officer", s(b.fallbackWhy)), ...fact("Aware since", momentText(b.awareAt))] };
+    }
+    case RULE_KIND: {
+      const r = rulesOf((await t.getMany<IncidentRule>(INCIDENT_RULE_KIND, [id])).map((k) => k.data)).find((k) => k.id === id); if (!r) return { facts: [] };
+      const to = !p.retire && r.draft ? r.draft : r; const was = to === r ? null : r; const old = (f: (k: RuleContent) => string) => (was ? f(was) : undefined);
+      const row = (label: string, f: (k: RuleContent) => string) => fact(label, f(to), old(f));
+      return { facts: [...fact("Rule", `${r.id}, ${p.retire ? "to be retired" : `version ${s(p.version)}`}`), ...row("Name", (k) => k.name), ...row("Who is told", (k) => `${k.recipientName} (${RECIPIENT_LABEL[k.recipient]})`), ...row("Time", (k) => hoursText(k.hours)), ...row("Applies when", ruleWhen), ...row("Source", (k) => k.source)] };
     }
     case "trust.public-page": return { facts: fact("Public page", `/trust/${s(p.ref)}`) };
     case "trust.nda": { // BP-035: the change against the wording in force

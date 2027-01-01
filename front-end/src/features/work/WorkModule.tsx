@@ -15,7 +15,9 @@ import PublishedPolicies from "./PublishedPolicies";
 import { EvidenceRequestPage } from "./EvidenceRequestPage";
 import { ER_ID } from "@/lib/evidenceRequests";
 import { useRoute } from "@/lib/route";
-
+import { INC_ID, reportBlock } from "@/lib/incidents";
+import { sweepDemoIncidents } from "@/services/incidents";
+import { IncidentPage, ReportIncidentPage } from "@/features/incidents";
 
 /** The tabs of My Work: Tasks (first and the default) and Policies, which needs the `me` permission (the personal part of the page, formerly
  *  "My Workspace" at /ws/me, which now opens the Policies tab). WS1: Account security and Delegation moved to Settings › Your account; their
@@ -31,6 +33,7 @@ const queryTab = (asPath: string): string | null => {
   return q ? new URLSearchParams(q).get("tab") : null;
 };
 
+const REPORT_INCIDENT = "report-incident", TO_WORK = { href: "/ws/work", label: "My Work" };
 /** My Work: the counts, then Tasks and Policies. Deny by default: a tab the role may not see is not offered. */
 export default function WorkModule() {
   const { param } = useRoute(); const router = useRouter();
@@ -40,6 +43,8 @@ export default function WorkModule() {
   useEffect(() => { if (moved) void router.replace(moved); }, [moved, router]);
   if (moved) return null;
   if (param && ER_ID.test(param)) return <EvidenceRequestPage key={param} id={param} />; // WS4: a request's page, /ws/work/ER-n
+  if (param === REPORT_INCIDENT) return <ReportIncidentPage back={TO_WORK} from="work" />;
+  if (param && INC_ID.test(param)) return <IncidentPage key={param} id={param} back={TO_WORK} />; // for people without the module: the record they are named on, or their own report
   return <WorkHome />;
 }
 function WorkHome() {
@@ -48,6 +53,7 @@ function WorkHome() {
   const router = useRouter();
   const L = useLayer(); const go = useGo();
   const personal = modAllowed(role, "ws", "me");
+  useEffect(() => { sweepDemoIncidents(); }, []); // incidents: the demonstration gives its reminders when somebody opens My Work, as the server does
   const tabs = TABS.filter(([k]) => k === "tasks" || personal);
   const [stored, setStored] = useModState<string>(WORK_TAB_KEY, "tasks");
   const q = queryTab(router.asPath);
@@ -79,6 +85,7 @@ function WorkHome() {
   return (
     <Page mod="work" sub={ABOUT} acts={
       <>
+        {reportBlock(role) ? null : <button className="btn btn-secondary" onClick={() => go(`/ws/work/${REPORT_INCIDENT}`)}><Icon name="alert" />Report an incident</button>}
         <IconAction icon="access" label="Request access" tour="work-requests" onClick={() => L.openModal("Request access", (close) => <AccessRequestForm close={close} />)} />
         <IconAction icon="vendors" label="Request a new vendor" onClick={() => L.openModal("Request a new vendor", (close) => <VendorRequestForm close={close} />)} />
         {/* a role without the Overview (a Billing admin) is not offered a page it cannot open */}

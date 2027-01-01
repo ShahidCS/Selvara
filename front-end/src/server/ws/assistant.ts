@@ -28,6 +28,7 @@ import { CONTRACTOR_LEFT, currentMembers, OFFBOARD_RUN } from "./people";
 import { NDA_RECORD } from "./trust";
 import type { Actor, Rec, WsTx } from "./store";
 import type { Where } from "./fields";
+import { INC_ID } from "@/lib/incidents";
 import { AGENTS_PAGE, CERT, certEndedText } from "@/lib/agentCerts";
 import { NO_AGENT_DECIDER, NO_OTHER_ADMIN, NO_OTHER_ADMIN_OR_OWNER } from "@/lib/requestPath";
 
@@ -79,11 +80,11 @@ const MODS: Record<string, { kind: string; label: string }> = {
   evidence: { kind: "evidence", label: "Evidence" }, vendors: { kind: "vendor", label: "Vendor" }, questionnaires: { kind: "questionnaire", label: "Questionnaire" }, ai: { kind: "ai-system", label: "AI system" }, audits: { kind: "audit", label: "Audit" },
 };
 const PEOPLE_KEY = /(owner|lead|auditor|signer|assigned|recordedBy|By$|^by$|Id$|^id$|assignee|contact|email|person|people|requester|approver|reviewer|author|creator|user|member|who|history|votes|^ip$|changeLog|reassessments|acceptance|tasks|access|attachments|answers|registered|signals)/i;
-/** The fields of a record that may leave: plain values and short lists, never people, histories or files. */
+/** The fields of a record that may leave: plain values and short lists, never people, histories, files or the incident an issue follows up. */
 export function project(data: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (k === "id" || PEOPLE_KEY.test(k) || riskUnrecorded(data, k)) continue;
+    if (k === "id" || PEOPLE_KEY.test(k) || riskUnrecorded(data, k) || (k === "source" && INC_ID.test(String(v)))) continue;
     const max = k === "body" || k === "desc" || k === "summary" ? 4000 : 600;
     if (typeof v === "string") { if (v) out[k] = v.slice(0, max); }
     else if (typeof v === "number" || typeof v === "boolean") out[k] = v;

@@ -1,6 +1,7 @@
 /* In-memory demo dataset (synthetic). Mutated in place by the modules, which then call bumpData().
  * The prototype did the same with a global `DATA`; React components subscribe with useData(). */
 import seed from "@/data/seed.json";
+import { seedTimes } from "./incidentSeed";
 import reqs from "@/data/frameworkReqs.json";
 import annex from "@/data/annexA.json";
 import fwShort from "@/data/fwShort.json";
@@ -13,6 +14,9 @@ export interface DataShape {
   commitments: any[]; reports: any[]; tests: any[];
   /** BP-015: archived controls, and the tests that cover nothing else: kept apart, so no list, count or roll-up holds them */ archivedControls: any[]; archivedTests: any[];
   /** WS4: evidence requests (none in the demonstration's seed; production: the server's, for this person) */ evidenceRequests: any[];
+  /** Incidents. The demonstration: the records, as ws_records holds them in production (services/incidentsDemo.ts reads and writes them; the screens go through
+   *  services/incidents.ts). Production: only the ids and versions of the records on screen, and the rules. */
+  incidents: any[]; incidentEvents: any[]; incidentDecisions: any[]; incidentNotices: any[]; incidentRules: any[];
 }
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 /** In production (API mode) nothing from the synthetic seed is shown: every collection starts empty and is filled from the server
@@ -20,6 +24,8 @@ const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
 const PRODUCTION = (process.env.NEXT_PUBLIC_API_MODE || "mock") === "http";
 export const DATA: DataShape = (PRODUCTION ? Object.fromEntries(Object.keys(seed).map((k) => [k, []])) : clone(seed)) as unknown as DataShape;
 DATA.evidenceRequests ??= []; DATA.archivedControls ??= []; DATA.archivedTests ??= [];
+DATA.incidents ??= []; DATA.incidentEvents ??= []; DATA.incidentDecisions ??= []; DATA.incidentNotices ??= []; DATA.incidentRules ??= [];
+const opened = Date.now(); for (const k of ["incidents", "incidentEvents", "incidentDecisions", "incidentNotices"] as const) DATA[k] = seedTimes(DATA[k], opened); // the demonstration's seed: hours from now become moments
 /* Risks are normalised when they load, not when the Risk module renders, so every count reads the same scores (UI review v0.4 B1, C2-36). */
 riskNormRows(DATA.risks);
 /** Requirement catalogue per framework: { g: [groupId, title][], r: [id, title, groupId, guidance][] } */

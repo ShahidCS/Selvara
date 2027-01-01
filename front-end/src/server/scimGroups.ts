@@ -12,7 +12,7 @@
      the person to Member once; a role an admin set for someone in no such group is not touched (owner decision, 2026-12-19). Recomputed for the people a group change or an approved
      mapping touches. Admins and Billing admins are never changed by groups (taking admin away stays in Team & Rules, with a second admin).
    - Duties (owner decision, 2026-12-19): a mapping may also give up to 5 extra duties. One that decides nothing is added at once;
-     Compliance Lead, Risk Committee member and Internal Auditor are held per person for a company admin, who files the usual duty request a
+     Compliance Lead, Risk Committee member, Internal Auditor and Privacy Officer are held per person for a company admin, who files the usual duty request a
      second admin approves; on the Regulated tier a toxic combination is never given (audited). Leaving every group that gives a duty takes
      it away; a duty an admin gave is never taken away by groups (`groupDuties` on the link records what groups gave).
    - More than `scim.bulkHold` changes in ten minutes (deactivations and role changes from the identity provider together) are held for a

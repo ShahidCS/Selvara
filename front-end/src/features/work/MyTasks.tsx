@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Chip, Empty, Icon } from "@/components/ui";
+import { Chip, Empty, Icon, When } from "@/components/ui";
+import { incPathFor, incWorkPath } from "@/lib/incidents";
+import { REPORT_STATE } from "@/lib/incidentSteps";
 import { useLayer } from "@/hooks/useLayer";
 import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
@@ -21,8 +23,8 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn", "vendor-request": "info" };
-const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review", "test-signoff": "Open test" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn", "vendor-request": "info", incident: "warn", "incident-triage": "warn", "incident-decision": "info", "incident-notice": "warn" };
+const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review", "test-signoff": "Open test", incident: "Open incident", "incident-triage": "Open report", "incident-decision": "Open decision", "incident-notice": "Open incident" };
 
 /** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
  *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in
@@ -32,8 +34,9 @@ export default function MyTasks({ role }: { role: string }) {
   const L = useLayer(); const go = useGo();
   const a = useActionable(role); const today = a.today;
   const mine = [
-    ...(a.accessRequests ?? []).map((q) => ({ id: q.id, title: `Access to ${q.system} (${q.level})${q.person ? ` for ${q.person}` : ""}`, detail: q.at ? `Asked on ${dayText(q.at)}` : "", reason: q.reason, state: ACCESS_REQUEST_STATE[q.status] })),
-    ...(a.vendorRequests ?? []).map((q) => ({ id: q.id, title: `New vendor: ${q.name}`, detail: `${q.tier} tier, asked on ${dayText(q.at)}`, reason: q.reason, state: VENDOR_REQUEST_STATE[q.status] })),
+    ...(a.incidentReports ?? []).map((q) => ({ id: q.id, title: `Incident report ${q.id}: ${q.title}`, detail: <>Reported on <When at={q.reportedAt} dateOnly /></>, reason: "", state: REPORT_STATE[q.state], path: q.opens ? incPathFor(role, q.id) : incWorkPath(q.id) })),
+    ...(a.accessRequests ?? []).map((q) => ({ id: q.id, title: `Access to ${q.system} (${q.level})${q.person ? ` for ${q.person}` : ""}`, detail: q.at ? `Asked on ${dayText(q.at)}` : "", reason: q.reason, state: ACCESS_REQUEST_STATE[q.status], path: "" })),
+    ...(a.vendorRequests ?? []).map((q) => ({ id: q.id, title: `New vendor: ${q.name}`, detail: `${q.tier} tier, asked on ${dayText(q.at)}`, reason: q.reason, state: VENDOR_REQUEST_STATE[q.status], path: "" })),
   ];
   const ack = async (t: AckItem) => {
     const p = publishedPolicies().find((x: { id: string }) => x.id === t.policyId) as { id: string; name: string; ver: string; owner: string } | undefined;
@@ -93,7 +96,7 @@ export default function MyTasks({ role }: { role: string }) {
             <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="My requests">
               {mine.map((q) => (
                 <li key={q.id} className="task-row">
-                  <div style={{ minWidth: 0, overflowWrap: "anywhere" }}><span style={{ fontWeight: 600 }}>{q.title}</span>{q.reason ? <div className="muted">Reason: {q.reason}</div> : null}</div>
+                  <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>{q.path ? <Link href={q.path} style={{ fontWeight: 600 }}>{q.title}</Link> : <span style={{ fontWeight: 600 }}>{q.title}</span>}{q.reason ? <div className="muted">Reason: {q.reason}</div> : null}</div>
                   <span className="task-due">{q.detail}</span>
                   <div className="task-act"><Chip cls={q.state.cls} icon={q.state.icon}>{q.state.label}</Chip></div>
                 </li>

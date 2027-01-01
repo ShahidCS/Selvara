@@ -5,10 +5,11 @@ import { approve as engineApprove, reject as engineReject, type Approval } from 
 import { wsLog } from "./audit";
 import { approvalRecordedText } from "./requestReason";
 import { tellDecided } from "./demoTell";
+import { INCIDENT_APPROVALS } from "./incidentKinds";
 
 function logged(a: Approval, reason: string): Approval {
   const action = `approval.${a.kind}.reason`; const text = approvalRecordedText(a, String(reason || "").trim().slice(0, 300));
-  if (a.domain === "admin") adminLog(action, text, { categories: ["Approval"], basis: "Legitimate interest" }); else wsLog(action, text, "Approval");
+  if (INCIDENT_APPROVALS.includes(a.kind)) { /* the reason is on the incident's own timeline, never in the log everybody reads (lib/incidentTexts.ts) */ } else if (a.domain === "admin") adminLog(action, text, { categories: ["Approval"], basis: "Legitimate interest" }); else wsLog(action, text, "Approval");
   tellDecided(a, String(reason || "").trim().slice(0, 300));
   return a;
 }

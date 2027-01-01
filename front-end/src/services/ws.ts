@@ -11,11 +11,12 @@ import { approvals, type Approval } from "@/lib/approvals";
 import { delegations } from "@/lib/delegation";
 import { setAcks, setFeedback } from "@/lib/me";
 import type { Actionable } from "@/lib/actionable";
+import type { IncidentsData } from "@/lib/incidentApi";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
 import { riskNormRows, setAcceptRules, setAppetite } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
-import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
+import { ANSWER_LIB, COMPANY_DOMAINS, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed, setDutyMods } from "@/lib/rbac";
 import { roleOpens } from "@/lib/exportPolicy";
 import { SERVER_KINDS } from "@/lib/rulesWs";
@@ -35,8 +36,8 @@ import { resetVendorRules, setVendorRulesFromServer } from "./vendorSettings";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export interface WsMember { id: string; name: string; role: string; /** the signed-in person (GET ws/members) */ self?: boolean }
 /** The company's active members (owner and assignee pickers), and what the server says about optional services. */
-/** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, the Trust
- *  Center's public page and the incident history. */
+/** Group 4 data the screens read beside DATA: the vendor's contacts and questionnaires, what was sent to a Vendor-role member, and the Trust
+ *  Center's public page. */
 export interface WsVendorQ { id: string; vendorId: string; vendor: string; contact: string; contactId: string; customer: string; questions: { q: string; required: boolean }[]; answers: string[]; status: string; sentBy: string; at: string; submittedAt?: string; note?: string; /** how many of the company's own questions (custom vendor questions add-on) it was sent with */ custom?: number; /** sent to a member: each answer's revision, by position */ marks?: { rev?: number }[];
   /** GAP-047: cancelled by an admin or owner, with a reason. */ cancelledBy?: string; cancelledAt?: string; cancelReason?: string;
   /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
@@ -58,9 +59,9 @@ export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; ve
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
   /** Phase 3c: the company's NDA in force and its versions, for admins and owners. */ trustNda?: { version: number; text: string; sha256: string; at: string; by: string; approvedBy?: string; /** BP-035: an approved version that starts later */ next?: { version: number; starts: string; again: boolean; approvedBy: string; sha256: string } | null; /** BP-035: the request waiting for a decision */ pending?: string | null; versions: { version: number; at: string; by: string; sha256: string }[] } | null;
   /** BP-022: the company's privacy notice link, for admins and owners. */ trustPrivacyUrl?: string;
-  /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; incidents: any[]; subscribers: number;
+  /** The pending request to show the live control status (F1-02), for admins and owners. */ trustSectionsPending?: string | null; assigned: WsVendorQ[]; trustPublic: WsTrustPublic | null; /** the Incidents module's rules, deciders, tiles and register (GET ws/data/incidents); null: not loaded, or the role does not open it */ incidents: IncidentsData | null; subscribers: number;
   auditors: { id: string; name: string }[]; auditlog: WsAuditLog;
-  /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: [], subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
+  /** GAP-021: the register's snapshots management may share with an engagement (not sent to an auditor). */ riskSnapshots?: { id: string; at: string; count: number; scope: string; hash: string }[] }>({ contacts: [], vendorQs: [], assigned: [], trustPublic: null, incidents: null, subscribers: 0, auditors: [], auditlog: { firstBad: null, verifiedAt: null, packages: [] }, riskSnapshots: [] });
 export const wsMeta = createStore<{ members: WsMember[]; library: any[]; filesConfigured: boolean; loaded: Record<string, boolean>; error: string; /** WS9: what is waiting for the person (GET ws/data/actionable), the one list behind every count */ actionable: Actionable | null; /** C2: true while the records are being fetched. */ loading?: boolean; /** The records of this company and role are on screen: a load then only refreshes them, and the page stays (components/shell/AppShell.tsx). */ ready?: boolean; /** WS5: the company's upload limit in bytes, as the server last sent it (0: not yet known, 4 MB is shown) */ uploadMax?: number; /** paging phase 1a: offboardings one run did not finish (People, admins and owners) */ offboarding?: OffboardingRun[] }>({ members: [], library: [], filesConfigured: false, loaded: {}, error: "", actionable: null });
 const fill = (arr: any[], items: any[]) => { arr.length = 0; arr.push(...items); };
 const setDelegations = (list: any[]) => delegations.set({ list: list.map((x) => ({ ...x, fromRoleId: "", toRoleId: "" })) });
@@ -130,9 +131,10 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   },
   commitments(b) {
     DATA.commitments = b.commitments; fill(STANDARD_TERMS, b.terms);
-    for (const k of Object.keys(INCIDENT)) delete (INCIDENT as any)[k];
-    Object.assign(INCIDENT, b.incident); g4Meta.set({ incidents: b.incidents });
   },
+  /** The notification rules (with their versions: a change sends the one on screen), who decides a breach, the tiles and the register. The list is read a
+   *  page at a time, and a record when it is opened (services/incidents.ts). */
+  incidents(b) { g4Meta.set({ incidents: b }); DATA.incidentRules = b.rules; },
   audits(b) { DATA.audits = b.audits; DATA.auditStages = b.stages; g4Meta.set({ auditors: b.auditors, riskSnapshots: b.riskSnapshots ?? [] }); },
   /** The company's real audit log (newest 500), its verification and the evidence packages. */
   auditlog(b) {
@@ -172,7 +174,7 @@ const PATHS: Record<string, string> = { work: "actionable" };
 /** The requests each module's answer lists, by their kind. */
 const APPROVAL_KINDS: Record<string, readonly string[]> = {
   controls: ["control.exception", "control.restore"], policies: ["policy.emergency", "policy.approve"], people: ["mfa-reset-member", "password-recovery-member", "offboard"], access: ["access-request"], evidence: ["evidence.delete"],
-  risk: ["risk.board-evidence", "risk.import"], issues: ["issue.close"], reports: ["report.distribution", "report.domain"],
+  risk: ["risk.board-evidence", "risk.import"], issues: ["issue.close"], incidents: ["incident.close", "incident.breach", "incident.rule"], reports: ["report.distribution", "report.domain"],
   vendors: ["vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset"], questionnaires: ["q.send", "q.publish"],
   trust: ["trust.publish", "trust.public-page", "trust.section-controls", "trust.nda"], auditlog: ROPA_KINDS, ai: ["ai.guardrail", "ai.archive"],
   assistant: ["ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant"], api: ["api.key", "api.webhook"], integrations: ["integration.connect"],
@@ -205,7 +207,8 @@ const EMPTY: Record<string, () => void> = {
     TRUST.accounts = []; TRUST.requests = []; TRUST.decisions = []; TRUST.blocked = []; TRUST.chats = []; TRUST.activity = []; TRUST.modeHist = [];
     g4Meta.set({ trustPublic: null, subscribers: 0, trustPage: null, trustNda: null, trustPrivacyUrl: "", trustSectionsPending: null });
   },
-  commitments() { DATA.commitments = []; fill(STANDARD_TERMS, []); for (const k of Object.keys(INCIDENT)) delete (INCIDENT as any)[k]; g4Meta.set({ incidents: [] }); },
+  commitments() { DATA.commitments = []; fill(STANDARD_TERMS, []); },
+  incidents() { g4Meta.set({ incidents: null }); DATA.incidents = []; DATA.incidentRules = []; },
   audits() { DATA.audits = []; g4Meta.set({ auditors: [], riskSnapshots: [] }); },
   auditlog() { fill(WS_AUDIT, []); g4Meta.set({ auditlog: { firstBad: null, verifiedAt: null, packages: [] } }); },
   ai() { DATA.ai = []; fill(G6.shadow, []); },

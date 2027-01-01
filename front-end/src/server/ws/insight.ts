@@ -11,8 +11,17 @@ import { aiWork, answerToVerify, answersWork, commitmentWork, questionnaireWork,
 import type { Where } from "./fields";
 import type { Commitment } from "./commitments";
 import type { Answer, Questionnaire } from "./questionnaires";
-import { decidesByDuty, isDuty } from "@/lib/duties";
-import type { SettingValue } from "@/lib/governance";
+import { decidesByDuty, dutiesOf, isDuty } from "@/lib/duties";
+import { settingOf, type SettingValue } from "@/lib/governance";
+import { BREACH_SETTING, breachSettingOf, currentDecision, type DutyMember } from "@/lib/incidentDecision";
+import { BREACH_KIND, CLOSE_KIND, INCIDENT_APPROVALS, RULE_KIND } from "@/lib/incidentKinds";
+import { noticesOf } from "@/lib/incidentRules";
+import { ownReports } from "@/lib/incidentSteps";
+import { INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_FINAL, INCIDENT_KIND, INCIDENT_NOTICE_KIND, asIncident, incPathFor, incidentScope, type IncidentDecision, type IncidentEvent, type IncidentNotice } from "@/lib/incidents";
+import { askedAgain, incidentWork } from "@/lib/incidentWork";
+import { hiddenRequests } from "./incidentRequests";
+import { sweepIncidents } from "./incidents";
+import { logFailure } from "../errors";
 import { approvalBlock } from "@/lib/rules";
 import { VENDOR_TIER_LIST, tierWeight } from "@/lib/vendorPolicy";
 import { FOUR_EYES_DECIDED_IN, accessDecideBlock, evidenceReviewBlock, RISK_APPETITE_SCORE, auditItemTask, manageAuditBlock, isoDayOf, issueDueText, localDayOf, riskDecideBlock, riskStatusNow, roleBlock, testSignoffBlock } from "@/lib/rulesWs";
@@ -59,8 +68,9 @@ const notesOf = (ns: ProgressNote[] | undefined): OwnedNote[] => (ns ?? []).map(
  *  Team & Rules approvals, read before the unit of work (connGuard.ts): [] for anyone but a company admin. `active`: the
  *  ids of the active members, read then too, for a company admin (empty for anyone else). `gov`: the company's governance settings, read then
  *  too, which a risk acceptance is decided by. `managers`: the active members who manage audits, who record an audit's item as received.
- *  `policyIds`: who approves policies (policies.ts policyDeciders). `joins`: the people who asked to join, read then too, for a company admin. */
-export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>, managers: ReadonlySet<string>, policyIds: readonly string[], joins: readonly { id: string; name: string; requestedAt: number }[] = []): Promise<Actionable> {
+ *  `policyIds`: who approves policies (policies.ts policyDeciders). `joins`: the people who asked to join, read then too, for a company admin.
+ *  `duty`: the active members with their duties in force, who decide whether an incident is a breach (lib/incidentDecision.ts breachDeciders). */
+export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], active: ReadonlySet<string>, gov: Record<string, SettingValue>, managers: ReadonlySet<string>, policyIds: readonly string[], joins: readonly { id: string; name: string; requestedAt: number }[] = [], duty: readonly DutyMember[] = []): Promise<Actionable> {
   const today = localDayOf(t.now, me.tz); const role = me.role; const tasks: ActionItem[] = [];
   const can = (mod: string) => modAllowed(role, mod);
   // GAP-028/GAP-045: what the person owns in a module their role cannot open, for the owner path from My Work (only what it needs)
@@ -115,7 +125,9 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   const kinds = [...new Set([...Object.keys(DECIDED_IN), ...fourEyesKinds()])];
   const waiting = await pendingOf(t, kinds); // every open request (paging phase 1c), not only those among the newest 200
   const asked = new Map((await t.getMany<Risk>("risk", waiting.filter((a) => isAcceptanceKind(a.kind)).map((a) => String(a.payload.riskId ?? "")))).map((x) => [x.id, x.data])); // the risks they name, by id: the list above stops at its limit
+  const hidden = await hiddenRequests(t, { id: me.id, role, duties: me.duties ?? [] }, me.tier ?? "standard", waiting); // about incidents: only to people who see the incident and may decide it
   for (const a of waiting) {
+    if (hidden.has(a.id)) continue;
     const mod = fourEyesMod(a.kind) ?? DECIDED_IN[a.kind]; if (!mod || !opensRequest(me, mod, a)) continue;
     if (approvalBlock({ key: me.id, base: baseOf(me, a) }, { status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) }, t.now)) continue;
     if (a.kind === "access-request" && a.payload.firstApproverId === me.id) continue;
@@ -132,9 +144,10 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
     // BP-003: a Compliance Lead (or a Risk Committee member, for the committee's acceptances) decides it here, on the request and the facts of its record, when their role does not open the module or the
     // module's own screen offers the decision to other roles only
     const byDuty = decidesByDuty(role, me.duties ?? [], me.tier ?? "standard", a.kind, a.approverRoles) && !(can(mod) && a.approverRoles.includes(role));
-    const own = byDuty ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a, approveBlock));
+    const page = INCIDENT_APPROVALS.includes(a.kind) && a.kind !== RULE_KIND ? incPathFor(role, a.subject ?? "") : null; // an incident is read in full before it is decided: a Compliance Lead who is named on it reads it under My Work
+    const own = byDuty && !page ? `request:${a.id}` : undefined; if (own) (owned.requests ??= []).push(await requestView(t, a, approveBlock));
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedByName}${as.onBehalfOf ? `; on behalf of ${as.onBehalfOf} (delegation)` : ""}`,
-      path: own ? null : requestPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
+      path: own ? null : page ?? requestPath(a.kind, mod, a.subject, a.payload), due: dayOfMs(a.expiresAt - 1, me.tz), decision: true, sev: "Medium", ...(own ? { own } : {}) });
   }
   // requests for a new vendor, for the people who may decide them (never the person who asked). A Critical one whose approval was started is
   // listed above as that request
@@ -199,7 +212,7 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
       tasks.push({ id: `assign-reviewer:${e.id}`, kind: "evidence-review", title: `Assign a reviewer: evidence ${e.id} ${e.name}`, detail: `v${e.ver}, for an external auditor's evidence request; collected by ${e.by}`, path: `/ws/evidence/${e.id}`, due: null, decision: false, sev: "Medium" });
     }
   }
-  tasks.push(...await moreWork(t, me, can));
+  tasks.push(...await moreWork(t, me, can), ...await incidentTasks(t, me, gov, duty, waiting));
   // GAP-045: the AI systems the person owns when their role cannot open AI governance; open signals are a task to triage
   if (!can("ai")) for (const { data: a } of await all<AiSystem>(t, "ai-system", { ownerId: me.id, status: { not: "Archived" } })) {
     const open = a.signals.filter((x) => x.status === "Open");
@@ -209,7 +222,27 @@ export async function actionableFor(t: WsTx, me: Actor, team: ApprovalRow[], act
   }
   const vendorRequests = ownVendorRequests((await all<VendorRequest>(t, "vendor-request", { requesterId: me.id })).map((x) => x.data));
   const accessRequests = ownAccessRequests((await all<AccessRequest>(t, "access-request", { requesterId: me.id })).map((x) => ({ ...x.data, own: x.data.userId === me.id })));
-  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests };
+  const incidentReports = ownReports((await all<Record<string, unknown>>(t, INCIDENT_KIND, { reporterId: me.id })).map((x) => asIncident(x.data)), me); // their own title and where it stands, nothing else
+  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests, incidentReports };
+}
+/** What the incidents this person sees ask of them (lib/incidentWork.ts): read in the scope of who sees one, so nothing of another is in any task. */
+async function incidentTasks(t: WsTx, me: Actor, gov: Record<string, SettingValue>, members: readonly DutyMember[], waiting: readonly ApprovalRow[]): Promise<ActionItem[]> {
+  const scope = incidentScope(me); if (!scope) return [];
+  const open = await all<Record<string, unknown>>(t, INCIDENT_KIND, { $and: [scope as Where, { status: { notIn: [...INCIDENT_FINAL] } }] }); if (!open.length) return [];
+  const notices = new Map<string, IncidentNotice[]>(), decisions = new Map<string, IncidentDecision[]>(), events = new Map<string, IncidentEvent[]>();
+  const into = <T extends { incidentId: string }>(m: Map<string, T[]>, xs: readonly Rec<T>[]) => { for (const { data: x } of xs) m.set(x.incidentId, [...(m.get(x.incidentId) ?? []), x]); };
+  for (let i = 0; i < open.length; i += 500) {
+    const incidentId = { in: open.slice(i, i + 500).map((x) => x.id) };
+    into(notices, await all<IncidentNotice>(t, INCIDENT_NOTICE_KIND, { incidentId })); into(decisions, await all<IncidentDecision>(t, INCIDENT_DECISION_KIND, { incidentId }));
+    const last = new Map(open.slice(i, i + 500).map((x) => [x.id, currentDecision(decisions.get(x.id) ?? [])?.at] as const).filter((x): x is [string, number] => x[1] !== undefined)); // whether a new decision was asked for: the entries since the decision in force
+    if (last.size) into(events, await all<IncidentEvent>(t, INCIDENT_EVENT_KIND, { incidentId: { in: [...last.keys()] }, at: { gte: Math.min(...last.values()) } }));
+  }
+  const asks = (kind: string) => new Set(waiting.filter((a) => a.kind === kind && a.expiresAt > t.now).map((a) => a.subject)); const closing = asks(CLOSE_KIND), proposed = asks(BREACH_KIND);
+  const c = { now: t.now, tier: me.tier ?? "standard", setting: breachSettingOf(settingOf(gov, BREACH_SETTING)), members, day: (ms: number) => dayOfMs(ms, me.tz) }; const out: ActionItem[] = [];
+  for (const { id, data } of open) {
+    const ds = decisions.get(id) ?? []; out.push(...incidentWork(me, asIncident(data), { notices: noticesOf(data, notices.get(id) ?? []), decisions: ds, closing: closing.has(id), pendingDecision: proposed.has(id), asked: askedAgain(events.get(id) ?? [], ds) }, c));
+  }
+  return out;
 }
 
 /** The records that match, read in batches: a page every person opens does not stop at the limit of one read. */
@@ -255,9 +288,11 @@ export function insightRoutes(h: WsHelpers) {
   const actionableData = wsRoute(h, "work", async (d, _r, c) => {
     const team = c.actor.role === "admin" && modAllowed(c.actor.role, "team") ? await d.dir.approvals(c.actor.tenantId, c.actor.id) : []; // before the unit of work
     const rows = await d.dir.members(c.actor.tenantId, c.actor.id, "Active"); const members = rows.map(asMember); const active = new Set(c.actor.role === "admin" ? members.map((m) => m.id) : []); const managers = new Set(members.filter((m) => !manageAuditBlock(m.role)).map((m) => m.id));
+    const tier = c.actor.tier ?? "standard"; const duty: DutyMember[] = rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, duties: dutiesOf(m.role, m.duties ?? [], tier).effective, active: true }));
+    await sweepIncidents(d, c.actor).catch((e) => logFailure("incident reminders (My Work)", e)); // the deadline reminders that are due (docs/security/EXCEPTIONS.md EX-11): they never keep this page from opening
     const gov = await governanceIn(d, c.actor); // risk acceptances are decided by it, and it sets how often a risk is reviewed
     const joins = c.actor.role === "admin" ? (await d.dir.members(c.actor.tenantId, c.actor.id, "Pending")).slice(0, MEMBER_LIST_MAX).map((m) => ({ id: m.userId, name: m.person, requestedAt: m.since })) : [];
-    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, policyDeciders(rows, c.actor), joins)));
+    return ok(await tx(d, c, (t) => actionableFor(t, c.actor, team, active, gov, managers, policyDeciders(rows, c.actor), joins, duty)));
   });
   // an external auditor sees their engagements (Audits), never company-wide figures
   const overviewData = wsRoute(h, "overview", async (d, _r, c) => ok(c.actor.role === "auditor" ? {} : await tx(d, c, (t) => overview(t, c.actor))));

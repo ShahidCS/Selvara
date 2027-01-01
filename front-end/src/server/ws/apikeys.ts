@@ -27,6 +27,7 @@ import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhoo
 import { companyClosing, NOT_AVAILABLE } from "../closing";
 import { logFailure } from "../errors";
 import { CREATOR_LEFT } from "@/lib/apiKeys";
+import { INC_ID } from "@/lib/incidents";
 import { NO_OTHER_ADMIN } from "@/lib/requestPath";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
@@ -334,9 +335,9 @@ async function used(t: WsTx, k: ApiKey) {
 /** Parallel calls that still collide answer 409 (try again), never a server error. */
 const retryable = async (f: () => Promise<Res>): Promise<Res> => { try { return await f(); } catch (e) { if (e instanceof WsConflict) return err(409, "Busy: try the call again."); throw e; } };
 /** A record as the API gives it: its files, and those kept from earlier versions, are numbers, never where they are stored or who removed them;
- *  a risk's team and region, which nobody records, are left out. */
+ *  a risk's team and region, which nobody records, are left out, and so is the incident an issue follows up: nothing about incidents leaves here. */
 const FILE_LISTS = ["attachments", "retained"];
-const strip = (x: Record<string, unknown>) => { const o = { ...riskRecorded(x) }; for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].length : 0; return o; };
+const strip = (x: Record<string, unknown>) => { const o = { ...riskRecorded(x) }; if (INC_ID.test(String(o.source ?? ""))) delete o.source; for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].length : 0; return o; };
 export function v1Routes() {
   const read = async (d: Deps, r: Req): Promise<Res> => {
     const kind = V1_COLLECTIONS[str(r.path[1], 30)]; if (!kind) return err(404, "Not found.");

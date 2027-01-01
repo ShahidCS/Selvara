@@ -27,6 +27,8 @@ import { canUseAi } from "@/lib/aiUse";
 /** The Help centre's pages by name: Ask a question, My questions, or the article's title. */
 const helpCrumb = (p: string) => (p === "ask" ? "Ask a question" : p === "questions" ? "My questions" : articleById(p)?.title ?? p);
 const SUB_LABEL: Record<string, string> = { edit: "Edit", exception: "Request exception", new: "New", reassess: "Reassess", waiver: "Waiver", import: "Import", answer: "Add answer" };
+/** The pages of Incidents (and the report form in My Work) that are no record. */
+const INCIDENT_PAGES: Record<string, string> = { rules: "Notification rules", decisions: "Breach decisions", "report-incident": "Report an incident" };
 const THEME_NAME: Record<string, string> = { auto: "Auto (follows your device)", light: "Light", dark: "Dark" };
 /** The approvals pill has its own icon (UI review v0.4 B2), not the AI mark, in the 28px slot the pill's padding is drawn around. */
 const APPR_ICON = { width: 28, height: 28, display: "inline-grid", placeItems: "center", flex: "0 0 auto" } as const;
@@ -132,7 +134,7 @@ export function Topbar() {
               <span className="sep"><Icon name="chevron" /></span><Link href={route.mod === "auth" ? ACCOUNT_HOME : route.space === "auth" ? `/${route.mod}` : `/${route.space}/${route.mod}`}>{title}</Link>
               <span className="sep"><Icon name="chevron" /></span>
               {route.sub && route.mod !== "help" ? <><Link href={route.param === "test" ? `/${route.space}/${route.mod}` : `/${route.space}/${route.mod}/${encodeURIComponent(route.param)}`}>{route.param === "test" ? "Tests" : route.param}</Link><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{SUB_LABEL[route.sub] ?? route.sub}</span></>
-                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : route.mod === "auth" ? accountLabel(route.param) ?? route.param : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : recordName ?? "Details"}</span>}
+                : <span className="cur" aria-current="page">{route.mod === "help" ? helpCrumb(route.param) : INCIDENT_PAGES[route.param] && ["incidents", "work"].includes(route.mod) ? INCIDENT_PAGES[route.param] : route.mod === "auth" ? accountLabel(route.param) ?? route.param : route.param === "new" || route.param === "import" || route.param === "answer" ? SUB_LABEL[route.param] : recordName ?? "Details"}</span>}
             </>
           ) : <><span className="sep"><Icon name="chevron" /></span><span className="cur" aria-current="page">{title}</span></>
         )}

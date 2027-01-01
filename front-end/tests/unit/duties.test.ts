@@ -96,12 +96,22 @@ describe("Team › Duties", () => {
   });
   it("adds a duty that decides nothing at once, removes it at once, and tells the member", async () => {
     const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("owen@acme.example.test", "owner", "Owen Hart");
-    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie))).toEqual({ pending: false });
-    expect((await of(jordan.cookie, owen.id)).effective).toContain("privacy_officer");
+    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "control_tester", on: true }, jordan.cookie))).toEqual({ pending: false });
+    expect((await of(jordan.cookie, owen.id)).effective).toContain("control_tester");
     expect(log("member.duty.granted")).toHaveLength(1);
-    expect(store.notices.some((n) => n.userId === owen.id && /Privacy Officer/.test(n.text))).toBe(true);
-    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: false }, jordan.cookie))).toEqual({ pending: false });
+    expect(store.notices.some((n) => n.userId === owen.id && /Control Tester/.test(n.text))).toBe(true);
+    expect(body(await call("POST", `team/members/${owen.id}/duties`, { duty: "control_tester", on: false }, jordan.cookie))).toEqual({ pending: false });
     expect((await of(jordan.cookie, owen.id)).extra).toEqual([]); expect(log("member.duty.removed")).toHaveLength(1);
+  });
+  it("Privacy Officer waits for a second admin, because they decide personal data breaches; taking it away does not (owner decision O6 of 2027-01-01)", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan"); const sam = await member("sam@acme.example.test", "employee", "Sam Lee");
+    expect(error(await call("POST", `team/members/${sam.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie))).toMatch(/at least 10 characters/);
+    const asked = await call("POST", `team/members/${sam.id}/duties`, { duty: "privacy_officer", on: true, reason: "Our new Privacy Officer" }, jordan.cookie); expect(asked.status).toBe(202); const { id } = body<{ id: string }>(asked);
+    expect((await of(jordan.cookie, sam.id)).effective).not.toContain("privacy_officer");
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Named in the board minutes" }, jordan.cookie)).status).toBe(403);
+    expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Named in the board minutes" }, casey.cookie)).status).toBe(200);
+    expect((await of(jordan.cookie, sam.id)).effective).toContain("privacy_officer");
+    expect(body(await call("POST", `team/members/${sam.id}/duties`, { duty: "privacy_officer", on: false }, jordan.cookie))).toEqual({ pending: false });
   });
   it("never your own duties", async () => {
     const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery");
@@ -144,7 +154,7 @@ describe("Team › Duties", () => {
   });
   it("a member whose role can hold no duties loses their extras", async () => {
     const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("sam@acme.example.test", "analyst", "Sam Lee");
-    await call("POST", `team/members/${owen.id}/duties`, { duty: "privacy_officer", on: true }, jordan.cookie);
+    await call("POST", `team/members/${owen.id}/duties`, { duty: "access_approver", on: true }, jordan.cookie); expect((await of(jordan.cookie, owen.id)).extra).toEqual(["access_approver"]);
     const r = await call("POST", `team/members/${owen.id}/role`, { role: "auditor" }, jordan.cookie); expect(error(r)).toBe(""); expect(r.status).toBe(200);
     expect((await of(jordan.cookie, owen.id)).extra).toEqual([]);
   });

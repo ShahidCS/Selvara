@@ -109,6 +109,12 @@ export const GOVERNANCE: SettingDef[] = [
     help: "Accepted evidence of the kind SOC or ISO report counts for this long from its acceptance (a report covers a period; plan for the next one).", std: 12, reg: 12, limitReg: 12 },
   { key: "evidence.validityMonths.accessReview", area: "Evidence", kind: "int", label: "Evidence validity, access reviews", unit: "months", min: 1, max: 12, stricter: "lower",
     help: "Accepted evidence of the kind Access review counts for this long from its acceptance.", std: 3, reg: 3, limitReg: 3 },
+  /* Incidents (owner decision O2 of 2027-01-01; lib/incidentDecision.ts breachDeciders): strictest first. "Any other Company Admin" may be chosen on the
+     Regulated plan too (O7), so there is no limit. */
+  { key: "incident.breachDecider", area: "Incidents", kind: "enum", label: "Who decides whether an incident is a personal data breach",
+    help: "Never somebody who leads the incident or led it. By duty: a Privacy Officer, else the Compliance Lead, else another Company Admin (the decision then says why). Two people: the same person decides and a second Company Admin confirms. Every decision is kept with its reasons. Draft for compliance review.",
+    options: [{ value: "two", label: "Two people: by duty, and a second Company Admin confirms" }, { value: "duty", label: "A Privacy Officer, else the Compliance Lead, else another Company Admin" }, { value: "admin", label: "Any other Company Admin" }],
+    std: "duty", reg: "duty" },
   { key: "member.dormantDays", area: "Access", kind: "int", label: "Dormant member", unit: "days", min: 30, max: 180, stricter: "lower",
     help: "A member who has not signed in for this long is flagged to the company admins, who decide whether they leave (People, Offboard).", std: 60, reg: 45 },
   /* SSO phase S4 (SSO_SCIM_PLAN section 4.6 and 4.7): provisioning by the company's identity provider. Turning it on is a loosening (a

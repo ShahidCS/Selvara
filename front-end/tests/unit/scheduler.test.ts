@@ -47,8 +47,8 @@ describe("the tick", () => {
     d.cronSecret = CRON; expect((await tick("Bearer wrong")).status).toBe(403); expect((await tick()).status).toBe(403);
     expect((await tick(`Bearer ${CRON}`)).status).toBe(200);
   });
-  it("lists jobs 1 to 34; the ones without their data run nothing", () => {
-    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 34 }, (_, i) => i + 1)); // 22: SSO phase S1; 23: S2 (SAML certificates); 24: BP-028; 25: BP-017; 26 and 27: the audit chains (BP-032); 28: the billing contact; 29: the single sign-on requirement and the plan; 30 to 33: who waits for a decision or a date; 34: AI agent certification
+  it("lists jobs 1 to 35; the ones without their data run nothing", () => {
+    expect(JOBS.map((j) => j.n)).toEqual(Array.from({ length: 35 }, (_, i) => i + 1)); // 22: SSO phase S1; 23: S2 (SAML certificates); 24: BP-028; 25: BP-017; 26 and 27: the audit chains (BP-032); 28: the billing contact; 29: the single sign-on requirement and the plan; 30 to 33: who waits for a decision or a date; 34: AI agent certification; 35: the incidents' deadlines
     for (const j of JOBS.filter((x) => !x.ready)) { expect(j.note).toBeTruthy(); expect(dueAt(j, T0)).toBe(false); }
   });
   it("runs the daily jobs only in the daily hour, the hourly ones every hour", () => {
@@ -118,7 +118,7 @@ describe("the scheduler's health (BP-011)", () => {
     const keep = d.dir.governanceOf; breakJob(); await tick(`Bearer ${CRON}`); d.dir.governanceOf = keep;
     clock += HOUR; await tick(`Bearer ${CRON}`); // 05:07: the hourly jobs only, all fine
     expect(await health()).toEqual([503, { status: "failed" }]);
-    const view = await jobsView(d); expect(view).toMatchObject({ status: "failed", finishedAt: T0 + HOUR, dailyAt: T0, ran: 3 });
+    const view = await jobsView(d); expect(view).toMatchObject({ status: "failed", finishedAt: T0 + HOUR, dailyAt: T0, ran: 4 });
     expect(view.failed).toContainEqual({ name: "Issue SLA", failed: 1 });
     clock = T0 + DAY; await tick(`Bearer ${CRON}`); expect(await health()).toEqual([200, { status: "ok" }]);
     for (let h = 1; h <= 26; h++) { clock = T0 + DAY + h * HOUR; if (new Date(clock).getUTCHours() !== DAILY_HOUR_UTC) await tick(`Bearer ${CRON}`); }
@@ -196,8 +196,8 @@ describe("one time limit for the whole run", () => {
   });
   it("only companies left, no failed job: still told", async () => {
     const { seen } = slow(RUN_MS * 0.45); clock += HOUR; const out = await run(); // the hourly jobs only
-    expect(seen).toHaveLength(3); expect(Object.values(out.jobs).every((j) => !j.failed)).toBe(true); // the third company had one job: it finished
-    expect(texts()).toEqual(["The scheduled run of 2027-01-15 05:07 UTC ran out of time before 1 company (the next run starts there)."]); expect(sent[0].subject).toBe("Selvara: the scheduled run did not finish");
+    expect(seen).toHaveLength(3); expect(Object.values(out.jobs).every((j) => !j.failed)).toBe(true); // the third company has two hourly jobs: it is cut after the first
+    expect(texts()).toEqual(["The scheduled run of 2027-01-15 05:07 UTC ran out of time before 2 companies (the next run starts there)."]); expect(sent[0].subject).toBe("Selvara: the scheduled run did not finish");
   });
   it("the next hourly run starts with the ones left over and runs their daily jobs, and only theirs", async () => {
     const first = slow(RUN_MS * 0.44); await run(); first.back();

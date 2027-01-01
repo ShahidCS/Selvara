@@ -20,7 +20,7 @@ import { totpAt } from "@/lib/totp";
    #5,001), then checks the rule through `handle`, as /api runs it: the PII blocker's contractor names (privacy), the AI register's hold on the
    AI Assistant (its built-in record: registered once, signals, archived or blocked), what an agent's trigger reads and the weekly posture
    figures, what an integration's discovery already knows and its runs kept, an export's "allow once" and its expiry, a Trust Center viewer's
-   account, and the active incident. Synthetic people, companies, addresses and values only. */
+   account, and an open incident. Synthetic people, companies, addresses and values only. */
 const ORIGIN = "https://app.example.test"; const PW = "Lantern-orbit-Quince-71"; const DAY = 86_400_000; const HOUR = 3600_000;
 let clock = 1_800_000_000_000; let d: Deps; let auth: MemoryAuth; let store: MemoryStore; let dir: MemoryDirectory; let ws: MemoryWsStore; let ACME = "";
 const used = new Map<string, number>(); const asked: AiAsk[] = []; const sent: MailMessage[] = [];
@@ -276,19 +276,19 @@ describe("paging: a Trust Center viewer's account past the first 5,000 accounts"
   }, 60_000);
 });
 
-/* ---------------- commitments ---------------- */
-describe("paging: the active incident past the first 5,000 incidents", () => {
-  it("is shown, refuses a second one and is the one closed", async () => {
+/* ---------------- incidents ---------------- */
+describe("paging: an open incident past the first 5,000 incidents", () => {
+  it("is counted, reminded, opened and changed, and the next report gets its own number", async () => {
     const t = await team();
     fill("incident", WS_LIST_LIMIT, (i) => ({ summary: `Past incident ${i}`, startedAt: clock - 300 * DAY, started: "2026-01-01 00:00 UTC", startedBy: "Jordan Avery", startedById: t.jordan.id,
       deadline: clock - 297 * DAY, closedAt: clock - 299 * DAY, closedBy: "Jordan Avery", outcome: "Contained and reviewed" }), "INC-OLD");
-    newest("incident", "INC-NEW", { summary: "Suspicious sign-ins on the VPN", startedAt: clock, started: "2027-01-15 09:00 UTC", startedBy: "Jordan Avery", startedById: t.jordan.id, deadline: clock + 72 * HOUR });
-    expect(await listed("incident")).not.toContain("INC-NEW");
-    expect(body<{ incident: { active: boolean; summary?: string } }>(await call("GET", "ws/data/commitments", {}, t.jordan.cookie)).incident).toMatchObject({ active: true, summary: "Suspicious sign-ins on the VPN" });
-    const second = await call("POST", "ws/incidents", { summary: "Another one" }, t.jordan.cookie);
-    expect(second.status).toBe(400); expect(body<{ error: string }>(second).error).toBe("An incident is already active.");
-    expect((await call("POST", "ws/incidents/close", { outcome: "Passwords reset and sessions ended" }, t.jordan.cookie)).status).toBe(200);
-    expect(dataOf<{ closedAt?: number }>("incident", "INC-NEW").closedAt).toBe(clock);
-    expect(rowsOf("incident")).toHaveLength(WS_LIST_LIMIT + 1); // nothing else started or closed
+    newest("incident", "INC-9001", { summary: "Suspicious sign-ins on the VPN", startedAt: clock, started: "2027-01-15 09:00 UTC", startedBy: "Jordan Avery", startedById: t.jordan.id, deadline: clock + 72 * HOUR });
+    expect(await listed("incident")).not.toContain("INC-9001");
+    const data = body<{ counts: Record<string, number> }>(await call("GET", "ws/data/incidents", {}, t.jordan.cookie)); expect(data.counts).toMatchObject({ open: 1, decision: 1 });
+    expect(body<{ title: string; status: string }>(await call("GET", "ws/incidents/INC-9001", {}, t.jordan.cookie))).toMatchObject({ title: "Suspicious sign-ins on the VPN", status: "Investigating" });
+    expect((await call("POST", "ws/incidents/INC-9001/note", { text: "Passwords reset and sessions ended" }, t.jordan.cookie)).status).toBe(200);
+    expect(dataOf<{ status: string }>("incident", "INC-9001").status).toBe("Investigating");
+    expect((await call("POST", "ws/incident-reports", { title: "Another one", description: "Something else went wrong." }, t.jordan.cookie)).status).toBe(200);
+    expect(rowsOf("incident")).toHaveLength(WS_LIST_LIMIT + 2); // nothing else was written
   }, 60_000);
 });

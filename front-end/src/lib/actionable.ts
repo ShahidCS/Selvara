@@ -19,6 +19,9 @@
      For a company admin, each request to join the company is one ("join-request"), until one of them decided it.
      A Pass that waits for sign-off is a decision for everyone who may sign it off ("test-signoff"; production only: the demonstration has no
      sign-off). An open item of an audit's request list is a task for the person it is asked from, until it is received ("audit-item").
+     Incidents (lib/incidents.ts seesIncident decides who sees one): a report that waits for triage ("incident-triage"), the next step of one the
+     person leads ("incident"), a breach decision they may make ("incident-decision", a decision), and a notice that is due ("incident-notice").
+     Whoever reported one sees its state below the list (`incidentReports`, not counted).
    - Policies to acknowledge: a separate count.
    - Badge: open tasks + policies to acknowledge.
    My tasks lists every open task, sorted by due date, overdue first (then those with no date). */
@@ -26,9 +29,11 @@
 import type { ClosureRejection } from "./rulesWs";
 import type { OwnAccessRequest } from "./accessRequests";
 import type { OwnVendorRequest } from "./vendorRequests";
+import type { OwnIncidentReport } from "./incidentSteps";
 
 export type ActionKind = "issue" | "action" | "risk-review" | "risk-followup" | "risk-due" | "approval" | "access-request" | "policy-approve" | "policy-publish" | "policy-unapproved" | "policy-submit" | "policy-review" | "evidence-request" | "evidence-review" | "ai-signal" | "vendor-review"
-  | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "evidence-update" | "join-request" | "test-signoff" | "audit-item";
+  | "vendor-request" | "ai-review" | "questionnaire" | "commitment" | "answer" | "evidence-update" | "join-request" | "test-signoff" | "audit-item"
+  | "incident" | "incident-triage" | "incident-decision" | "incident-notice";
 export interface ActionItem {
   id: string; kind: ActionKind; title: string; detail: string;
   /** the page that opens it (null: the person's role does not open that module) */ path: string | null;
@@ -65,12 +70,13 @@ export interface OwnedReview { id: string; title: string; band: string; reviewed
 export interface Owned { issues: OwnedIssue[]; actions: OwnedAction[]; ai: OwnedAi[]; reviews?: OwnedReview[]; requests?: OwnedRequest[] }
 export interface AckItem { id: string; policyId: string; title: string; ver: string }
 export interface ActionCounts { open: number; policies: number; badge: number; overdue: number; dueWeek: number; decisions: number }
-export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned; /** the person's own requests for a new vendor */ vendorRequests?: OwnVendorRequest[]; /** and for access */ accessRequests?: OwnAccessRequest[] }
+export interface Actionable { tasks: ActionItem[]; acks: AckItem[]; counts: ActionCounts; /** the person's day the counts were made for */ today: string; /** GAP-028/GAP-045 */ owned?: Owned; /** the person's own requests for a new vendor */ vendorRequests?: OwnVendorRequest[]; /** and for access */ accessRequests?: OwnAccessRequest[]; /** and the incidents they reported */ incidentReports?: OwnIncidentReport[] }
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   issue: "Issue", action: "Treatment action", "risk-review": "Risk review", "risk-followup": "Risk", "risk-due": "Risk review", approval: "Approval", "access-request": "Access request", "join-request": "Request to join",
   "policy-approve": "Policy approval", "policy-publish": "Policy to publish", "policy-unapproved": "Policy decision", "policy-submit": "Policy to submit", "policy-review": "Policy review", "evidence-request": "Evidence request", "evidence-review": "Evidence review", "ai-signal": "AI signals", "vendor-review": "Vendor review",
   "vendor-request": "Vendor request", "ai-review": "AI governance", questionnaire: "Questionnaire", commitment: "Commitment", answer: "Library answers", "evidence-update": "Evidence", "test-signoff": "Test sign-off", "audit-item": "Audit request",
+  incident: "Incident", "incident-triage": "Incident to triage", "incident-decision": "Breach decision", "incident-notice": "Incident notice",
 };
 const addDays = (day: string, n: number) => new Date(Date.parse(day + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
 export const isOverdue = (t: { due: string | null }, today: string) => !!t.due && t.due < today;

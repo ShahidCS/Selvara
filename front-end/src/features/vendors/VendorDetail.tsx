@@ -1,3 +1,4 @@
+import { LinkedIncidents } from "@/components/kit/LinkedIncidents";
 import type { ReactNode } from "react";
 import { Chip, Empty, Icon, IconAction, KpiStrip, KpiTile, Page, StatusChip, Table, SeverityBars, VendorTile, When } from "@/components/ui";
 import { useRef, useState } from "react";
@@ -21,6 +22,7 @@ import { WhyNot, attempt } from "@/components/kit/sodKit";
 import { openAddCert, openAddFinding, openChangeData, openChangeTier } from "./VendorModals";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
+import { DATA } from "@/lib/data";
 import { SodError } from "@/lib/sod";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { g4Meta } from "@/services/ws";
@@ -49,11 +51,12 @@ const pendingOf = (ref: unknown) => (ref ? getApproval(String(ref))?.status === 
 
 /** A third party as a page (`/ws/vendors/:id`): score and gate, certificates, findings, monitoring, applications and reassessment history.
  *  Same service calls as the old drawer. Add certificate, flag finding and change tier stay dialogs; reassess and waiver are form pages. */
-export function VendorDetail({ id }: { id: string }) {
+export function VendorDetail({ id: given }: { id: string }) {
   useData(); const role = useApp((s) => s.role); const g4 = useSyncExternalStore(g4Meta.subscribe, g4Meta.get, g4Meta.get);
   const L = useLayer(); const go = useGo();
   const back = { href: "/ws/vendors", label: "Third parties" };
-  vInitAll(); const v = vFind(id);
+  // an incident of the demonstration may name a vendor by its name: vendors get their id only when this module opens
+  vInitAll(); const v = vFind(given) ?? (API_ON ? undefined : DATA.vendors.find((x) => x.name === given)); const id: string = v?.id ?? given;
   if (!v) return <Page title="Vendor not found" back={back}><Empty icon="vendors" title="No such vendor">There is no vendor with the ID &ldquo;{id}&rdquo;. It may have been removed, or the link may be wrong.</Empty></Page>;
   vInit(v);
   const can = vendorCanManage(role); const canAssess = vendorCanAssess(role);
@@ -207,6 +210,7 @@ export function VendorDetail({ id }: { id: string }) {
                 </Table>
               </div></div>
             ) : null}
+            <LinkedIncidents kind="vendor" id={String(v.id ?? id)} name={String(v.name)} />
             <VendorLogo id={id} name={String(v.name)} logo={v.logo} can={can} />
       </div>
       </RecordTabs>

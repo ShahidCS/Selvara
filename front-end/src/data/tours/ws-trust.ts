@@ -65,17 +65,15 @@ export const TOURS: Tours = {
     ],
   },
   commitments: {
-    version: 2,
-    title: "Contract commitments and incidents",
+    version: 3,
+    title: "Contract commitments",
     steps: [
-      { target: "main#content h1", title: "What you promised customers", body: "Track the commitments in customer contracts, compare them with your standard terms and run the breach-notification clock during an incident." },
-      { target: "main#content .kpi-strip", title: "Summary", body: "How many commitments and standard terms you have, and whether incident mode is on." },
+      { target: "main#content h1", title: "What you promised customers", body: "Track the commitments in customer contracts and compare them with your standard terms." },
+      { target: "main#content .kpi-strip", title: "Summary", body: "How many commitments and standard terms you have." },
       { target: '[data-tour="commitments-import"]', title: "Import a contract", body: "Admins and owners import each customer contract's key commitment. In production, an admin or owner other than the importer marks it reviewed with a note." },
       { target: '[data-tour="commitments-table"]', title: "Commitments", body: "Search or filter by status to find a commitment and see its detail and review status." },
       { target: '[data-tour="commitments-analysis"]', title: "Contract analysis", body: "Compares commitments with your standard terms and flags any that are stricter. The analysis is a draft for legal review." },
       { target: '[data-tour="commitments-terms"]', title: "Standard terms", body: "The terms you offer every customer. Contract analysis compares each commitment with them." },
-      { target: '[data-tour="commitments-incident"]', title: "Start the incident clock", body: "Start it when a breach is suspected. It shows the 48-hour deadline for notifying customers. Admins and owners start and close it." },
-      { target: '[data-tour="commitments-incident-banner"]', title: "Incident mode is on", body: "The banner shows when the clock started and the deadline for notifying affected customers. Close the incident once it is resolved; in production you record the outcome." },
     ],
   },
   appsec: {

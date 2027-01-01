@@ -101,7 +101,7 @@ describe("routes take one connection", () => {
   it("every module's data read, for an admin, an employee and a viewer", async () => {
     const { jordan, priya } = await team();
     const vic = await member("vic@acme.example", "viewer", "Vic Stone");
-    const reads = ["access", "actionable", "ai", "api", "assistant", "auditlog", "audits", "commitments", "controls", "evidence", "evidence-requests", "frameworks", "integrations",
+    const reads = ["access", "actionable", "ai", "api", "assistant", "auditlog", "audits", "commitments", "controls", "evidence", "evidence-requests", "frameworks", "incidents", "integrations",
       "issues", "me", "overview", "people", "people-approvals", "policies", "questionnaires", "reports", "risk", "trust", "vendors"].map((x) => `ws/data/${x}`).concat("ws/export-settings");
     const failed: string[] = [];
     for (const [who, cookie] of [["admin", jordan.cookie], ["employee", priya.cookie], ["viewer", vic.cookie]] as const)

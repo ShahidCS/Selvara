@@ -11,6 +11,8 @@ import { bumpData } from "./store";
 export interface ApprovalHandler {
   /** Apply the approved change. Re-validate the target here (it may have changed or disappeared since the request). */
   apply: (a: Approval) => void;
+  /** Optional: refuses (throws) somebody the module's own rule does not let decide, before the decision is recorded. */
+  check?: (a: Approval, approve: boolean) => void;
   /** Clean up pending markers when the request is rejected or withdrawn. */
   closed?: (a: Approval, how: "rejected" | "withdrawn") => void;
 }
@@ -30,6 +32,7 @@ export function decideApproval(id: string, decision: "approve" | "reject" | "wit
     const a = withdraw(id); handlers.get(a.kind)?.closed?.(a, "withdrawn"); touch(); return a;
   }
   if (r.length < 10) throw new SodError("Give a reason of at least 10 characters.");
+  const asked = approvals.get().list.find((x) => x.id === id && x.status === "Pending"); if (asked) handlers.get(asked.kind)?.check?.(asked, decision === "approve");
   if (decision === "reject") {
     const a = reject(id, r); handlers.get(a.kind)?.closed?.(a, "rejected"); touch(); return a;
   }

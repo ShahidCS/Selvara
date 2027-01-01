@@ -1839,3 +1839,43 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .auth-foot p svg{width:16px;height:16px;flex:0 0 auto}
 .auth-foot nav{display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);margin-inline-start:auto}
 @media (max-width:640px){.auth-page{padding:var(--space-4)}.auth-form{margin-inline-start:0;max-width:none}.auth-aside{margin-inline:0;max-width:none}}
+/* ---------- incidents (features/incidents) ---------- */
+.inc-next{display:flex;flex-direction:row;flex-wrap:wrap;gap:12px 20px;align-items:flex-start;justify-content:space-between;padding:14px 16px;background:var(--surface-2);flex:0 0 auto}
+.inc-next-t{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:5px}
+.inc-next-t h2{margin:0}
+.inc-next-w{margin:0;font-size:var(--type-title-sm-size);line-height:var(--type-title-sm-lh);font-weight:600;color:var(--ink)}
+.inc-next .field.help svg,.inc-why svg,.inc-also svg,.inc-gaps svg,.inc-sub svg,.inc-late svg{width:14px;height:14px;flex:0 0 auto;vertical-align:-2px}
+.inc-missing{display:flex;flex-wrap:wrap;gap:2px 10px}
+.inc-missing ul{margin:0;padding-inline-start:18px;font-size:var(--type-body-sm-size);color:var(--ink);columns:2 240px;column-gap:28px;flex:1 1 300px}
+.inc-also,.inc-why,.inc-gaps,.inc-people,.inc-rows,.inc-stack{list-style:none;margin:0;padding:0}
+.inc-also,.inc-why,.inc-gaps{display:flex;flex-direction:column;gap:5px;font-size:var(--type-body-sm-size);line-height:var(--type-body-sm-lh)}
+.inc-also li,.inc-why li,.inc-gaps li{display:flex;gap:7px;align-items:flex-start;min-width:0}
+.inc-also svg,.inc-why svg,.inc-gaps svg{margin-top:3px}
+.inc-also li{color:var(--warn-ink)}
+.inc-why li{color:var(--muted)} .inc-why strong{font-weight:500;color:var(--ink-2)}
+.inc-people{display:flex;flex-direction:column;gap:4px}
+.inc-people li{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}
+.inc-rows li{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line);min-width:0}
+.inc-rows li:first-child{border-top:0}
+.inc-rows.flat li{padding-inline:0}
+.inc-rows-t{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.inc-rows-t a,.inc-send a{color:var(--accent-ink);text-decoration:underline;text-underline-offset:3px}
+.inc-stack{display:flex;flex-direction:column;gap:16px}
+.inc-stack>li{display:flex;flex-direction:column;gap:10px;min-width:0}
+.inc-stack>li+li{border-top:1px solid var(--line);padding-top:16px}
+.inc-notice-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.inc-notice-h h3{margin:0;font-size:var(--type-title-sm-size);font-weight:600;overflow-wrap:anywhere}
+.inc-send{display:flex;gap:8px;align-items:flex-start;font-size:var(--type-body-sm-size)}
+.inc-send>svg{flex:0 0 auto;width:16px;height:16px;margin-top:2px;color:var(--ok-ink)}
+.inc-late{color:var(--bad-ink)}
+.inc-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--type-body-sm-size);line-height:var(--type-body-sm-lh);color:var(--ink)}
+.inc-qa{margin:0;display:flex;flex-direction:column;gap:14px}
+.inc-qa dt{font-size:var(--type-label-md-size);font-weight:500;color:var(--muted);margin-bottom:3px} .inc-qa dd{margin:0}
+.inc-sub{display:inline-flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.inc-details{display:flex;flex-direction:column;gap:14px}
+@media (max-width:1100px){.inc-details>.inc-steps{order:1}} /* on a narrow page the steps are a long list, so what happened comes first */
+.inc-marks{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px 10px;flex:0 0 auto;max-width:100%;font-size:var(--type-body-sm-size)}
+.rec-head:has(>.inc-marks){flex-wrap:wrap} .page-head .rec-head:has(>.inc-marks)>h1.rec-title{flex:0 1 auto;max-width:calc(100% - 84px);-webkit-line-clamp:unset;line-clamp:unset} /* a long title has its own lines; the chips go below it */
+.inc-h2{margin:0 0 4px;font-size:var(--type-title-lg-size);line-height:var(--type-title-lg-lh);font-weight:600}
+.field.help.inc-lock{display:flex;gap:7px;align-items:flex-start;margin:0} .inc-lock>svg{width:14px;height:14px;flex:0 0 auto;margin-top:3px} .c-body>.inc-lock:not(:last-child){margin-bottom:14px}
+.inc-request{border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}

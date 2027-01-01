@@ -14,6 +14,8 @@ import { ropaExportRows } from "./ropaRegister";
 import FW_REQS_JSON from "@/data/frameworkReqs.json";
 import { rband, riskAcceptState, riskNormRows, sCur, sInh, sRes } from "./riskData";
 import { norm } from "./dataTable";
+import { INCIDENT_SEARCH, inTab, type IncidentRow } from "./incidentSteps";
+import { PERSONAL_DATA_LABEL, type PersonalData } from "./incidents";
 import { ROLE_LABEL } from "./rules";
 import { policyStatusOf } from "./policyStatus";
 import { WITHOUT_FILE, acceptedWithoutFile } from "./evidenceVersions";
@@ -341,6 +343,16 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
       { header: "Verified by", value: (a) => a.verifiedBy ?? "" }, { header: "Visible to", value: (a) => SHOWN_LABEL[(a.shown ?? "internal") as AnswerShown] }, { header: "Uses", value: (a) => a.uses }],
     search: (a) => `${a.q} ${a.a}`,
     tab: (a, k) => (k === "Verified" ? !!a.verified : k === "Unverified" ? !a.verified : k === "Confirm" ? a.shown === "confirm" && !a.pendingPublish : false),
+  },
+  /* The incidents the person sees (lib/incidents.ts seesIncident): no free text but the title, and nothing of the breach assessment. */
+  incidents: {
+    id: "incidents", label: "Incidents", module: "incidents", stepUpDefault: true, list: "ws/data/incidents", rows: (b) => b?.incidents ?? [],
+    columns: [{ header: "ID", value: (x: IncidentRow) => x.id }, { header: "Title", value: (x) => x.title }, { header: "Status", value: (x) => x.status }, { header: "Severity", value: (x) => x.severity ?? "Not set" }, { header: "Type", value: (x) => x.type ?? "Not set" },
+      { header: "Lead", value: (x) => x.lead ?? "" }, { header: "Restricted", value: (x) => (x.restricted ? "Yes" : "No") }, { header: "Personal data", value: (x) => PERSONAL_DATA_LABEL[x.personalData as PersonalData] ?? "" },
+      { header: "Reported (UTC)", value: (x) => utc(x.reportedAt) }, { header: "Aware (UTC)", value: (x) => utc(x.awareAt) }, { header: "Next deadline (UTC)", value: (x) => utc(x.nextDueAt ?? "") }, { header: "Closed (UTC)", value: (x) => utc(x.closedAt ?? "") }, { header: "Outcome", value: (x) => x.outcomeKind ?? "" }],
+    search: INCIDENT_SEARCH,
+    tab: (x, k) => inTab(x, k, Date.now()),
+    filters: { severity: eq((x) => x.severity), status: eq((x) => x.status), type: eq((x) => x.type), lead: eq((x) => x.lead) },
   },
   commitments: {
     id: "commitments", label: "Commitments", module: "commitments", stepUpDefault: false, list: "ws/data/commitments", rows: (b) => b?.commitments ?? [],

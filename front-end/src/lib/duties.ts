@@ -4,8 +4,9 @@
    - Standard tier: one person may hold several duties; the presets bundle them ("Admin" = Workspace Admin + Compliance Lead).
    - Regulated tier: the admin preset is Workspace Admin only, Compliance Lead is granted to someone else, and a toxic combination of duties on
      one person is refused when it is granted. One held before the company moved to Regulated is shown and is not in force (deny by default).
-   Pure functions, no imports but the tier type: the server enforces, the screens explain. Contract: docs/security/SOD_MATRIX.md section 25. */
+   Pure functions, no imports but the tier type and a request kind: the server enforces, the screens explain. Contract: docs/security/SOD_MATRIX.md section 25. */
 import type { Tier } from "./governance";
+import { BREACH_KIND } from "./incidentKinds";
 
 export const DUTIES = ["workspace_admin", "compliance_lead", "control_owner", "control_tester", "policy_owner", "risk_owner", "risk_manager", "risk_committee",
   "access_approver", "internal_auditor", "privacy_officer"] as const;
@@ -29,7 +30,7 @@ export const DUTY_HELP: Record<Duty, string> = {
   risk_committee: "Accepts risks above the owner's authority and verifies Board acceptances.",
   access_approver: "Responsible for the access to the systems they own and for its review.",
   internal_auditor: "Third line: reads the whole workspace, the audit log and change history, and changes nothing. Decides no Risk Committee acceptance, whatever else they hold.",
-  privacy_officer: "Responsible for the register of processing, data subject requests and impact assessments.",
+  privacy_officer: "Responsible for the register of processing, data subject requests and impact assessments. Decides whether an incident is a personal data breach, unless the company chose another way or they lead that incident.",
 };
 
 /** The duties a stored role gives on each tier. Roles not listed give none. */
@@ -46,8 +47,9 @@ export const DUTY_ROLES = ["admin", "owner", "analyst", "employee"] as const;
 export const canHoldDuties = (role: string) => (DUTY_ROLES as readonly string[]).includes(role);
 /** Duties that can be added to a member. Workspace Admin is the Company Admin role itself, never an extra. */
 export const EXTRA_DUTIES: Duty[] = DUTIES.filter((x) => x !== "workspace_admin");
-/** Adding these needs a second company admin's approval: they decide risk, policy or programme matters, or read everything. */
-export const PRIVILEGED_DUTIES: Duty[] = ["compliance_lead", "risk_committee", "internal_auditor"];
+/** Adding these needs a second company admin's approval: they decide risk, policy or programme matters or personal data breaches, or read everything.
+ *  Somebody who held one before it was on this list keeps it (the Privacy Officer: owner decision O6 of 2027-01-01). */
+export const PRIVILEGED_DUTIES: Duty[] = ["compliance_lead", "risk_committee", "internal_auditor", "privacy_officer"];
 export const dutyNeedsSecondAdmin = (x: Duty) => PRIVILEGED_DUTIES.includes(x);
 
 /** Combinations one person may not hold on the Regulated tier (section 9.2). */
@@ -102,7 +104,9 @@ export function dutyChangeBlock(c: DutyChange): string | null {
 /** Requests that configure the workspace rather than decide the compliance programme: a Workspace Admin decides them on every tier. Any
  *  other kind is a programme (GRC) decision: on the Regulated tier only a Compliance Lead decides it (deny by default for kinds not listed). */
 const WORKSPACE_KIND = /^(access-request|mfa-reset-member|password-recovery-member|offboard|vendor\.portal\.mfa-reset|report\.domain|(ai|api|assistant|export|integration|scim)\.)/;
-export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind);
+/** The confirmation of a breach decision: a second Company Admin gives it on every plan, whatever duties they hold, and nobody gives it by duty alone
+ *  (owner decision O7 of 2027-01-01). Who makes the first decision is another rule: lib/incidentDecision.ts breachDeciders. */
+export const isProgrammeKind = (kind: string) => !WORKSPACE_KIND.test(kind) && kind !== BREACH_KIND;
 /** Board acceptances, and (phase 4d) the second approval of a High acceptance: decided by a Risk Committee member (any tier, whatever their
  *  role), and only by one on the Regulated tier. */
 export const COMMITTEE_KINDS = ["risk.board-evidence", "risk.acceptance.committee"];

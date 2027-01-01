@@ -1,3 +1,4 @@
+import { LinkedIncidents } from "@/components/kit/LinkedIncidents";
 import { useRecordField } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainIssue } from "@/lib/insights";
@@ -159,6 +160,7 @@ export function IssueDetail({ id }: { id: string }) {
                 <IconAction icon="risk" label="Link risk" sm {...dis(contentWhy)} onClick={() => openLink(L, id, "risk")} />
               </div>
             </div></div>
+            <LinkedIncidents kind="issue" id={i.id} />
           </aside>
         </div>
       </div>

@@ -53,6 +53,11 @@
       "issues",
       "Issues",
       "issues"
+     ],
+     [
+      "incidents",
+      "Incidents",
+      "alert"
      ]
     ]
    },
@@ -236,6 +241,10 @@
   "issues": [
    "Issues",
    "Remediation actions and findings"
+  ],
+  "incidents": [
+   "Incidents",
+   "Incidents, breach decisions and the notices you have to send"
   ],
   "people": [
    "People & Devices",

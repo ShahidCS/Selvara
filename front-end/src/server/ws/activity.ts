@@ -18,6 +18,7 @@ import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
 import { auditorScope, liveFor, withoutUnsharedEvidence, workFor, type Audit } from "./audits";
 import { err, modAllowed, ok, str, wsRoute, type WsHelpers } from "./common";
 import { isoDayOf } from "@/lib/rulesWs";
+import { asIncident, seesIncident } from "@/lib/incidents";
 import { questionnaireVisible, type Questionnaire } from "./questionnaires";
 import { withoutSuspensionReason } from "@/lib/suspension";
 import { sees as erSees, type EvidenceRequest } from "./evidenceRequests";
@@ -59,6 +60,7 @@ async function visible(t: WsTx, a: Actor, kind: string, id: string): Promise<boo
   if (kind === "access-request") return MANAGER(a.role) || x.userId === a.id || x.requesterId === a.id;
   if (kind === "delegation") return a.role === "admin" || x.fromId === a.id || x.toId === a.id;
   if (kind === "evidence-request") return erSees(a, x as unknown as EvidenceRequest, null); // WS4: the Evidence library, the assignee, the requester, a co-requester
+  if (kind === "incident") return seesIncident(a, asIncident(x)); // by role, lead and named people (lib/incidents.ts)
   return true;
 }
 

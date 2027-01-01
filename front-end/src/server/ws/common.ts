@@ -222,6 +222,8 @@ export async function tellAboutRecord(t: WsTx, ids: Iterable<string | null | und
 }
 /** Whether the person who asked is told here that nobody decided their request in time. */
 export const tellsExpiry = (a: Pick<ApprovalRow, "kind" | "expiresAt">, now: number): boolean => !OWN_EXPIRY.test(a.kind) && now - a.expiresAt <= EXPIRED_TOLD_MS;
+/** What a kind does itself when its request ran out (foureyes.ts FourEyesKind.expired), whoever's sweep finds it, in the same unit of work. */
+export const expiredHooks = new Map<string, (t: WsTx, a: ApprovalRow) => Promise<void>>();
 /** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, tells the person who asked (kinds with a
  *  sweep of their own tell it there), and returns them. Every pending request is
  *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). `clock` (milliseconds,
@@ -234,6 +236,7 @@ export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => numb
       if (clock() > until) return out; // the rest wait for the next request
       seen.add(a.id); await t.setApproval(a.id, "Expired"); out.push(a);
       await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, a.kind.startsWith("team-") ? "Access" : "Approval", true, { record: approvalRecord(a) });
+      await expiredHooks.get(a.kind)?.(t, a);
       if (tellsExpiry(a, t.now)) await tellAbout(t, a.requestedBy, a, requestExpiredText(a.title), true);
     }
     if (batch.length < SWEEP_BATCH) break;

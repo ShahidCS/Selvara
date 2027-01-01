@@ -1,0 +1,171 @@
+/* Server-only. Incidents (docs/security/SOD_MATRIX.md section 41; draft for compliance review): how one is read and written. Everything goes through here,
+   so the same things are always true:
+   - an incident the person does not see answers "Incident not found." (404), exactly as one that does not exist (lib/incidents.ts seesIncident);
+   - a change is refused (409) when the person held an older copy, and the database row is locked while it is made, so two changes never mix;
+   - each change writes one timeline entry and one audit entry (lib/incidentTexts.ts: ids and codes only), and its notices, decisions and entries are
+     stored in the same unit of work as the incident, with the facts that lists and sweeps read (lib/incidentSteps.ts listFacts);
+   - a row of release 0.9.0 and earlier is stored in the new form by the first change, with the customer notice of its clock;
+   - emails go out after the change has committed, and hold what lib/incidentTexts.ts allows.
+   The rules themselves are in lib/incident*.ts; the operations are in incidents.ts, the notification rules in incidentRules.ts. */
+import { dutiesOf } from "@/lib/duties";
+import { settingOf, type Tier } from "@/lib/governance";
+import { BREACH_SETTING, breachDeciders, breachSettingOf, currentDecision, decidersToName, decisionMissing, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
+import { BREACH_KIND, CLOSE_KIND } from "@/lib/incidentKinds";
+import { deadlineMail, mailOf, SAY, TELL, auditAction, type IncidentMail, type Told } from "@/lib/incidentTexts";
+import { noticesFor, noticesOf, remindedOf, rulesOf, stageDue, stampStage, triageReminderDue, TRIAGE_WAIT, withChange, legacyNotice, type IncidentRule, type NoticeChange } from "@/lib/incidentRules";
+import { listFacts } from "@/lib/incidentSteps";
+import { INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_NOTICE_KIND, INCIDENT_RULE_KIND, NOT_FOUND, asIncident, assessmentOpen, incEventId, incPathFor, isFinal, isInternal, isOldRow, opensIncidents, roleBase, seesIncident,
+  type Incident, type IncidentDecision, type IncidentEvent, type IncidentNotice } from "@/lib/incidents";
+import type { ApprovalRow } from "../directory";
+import { sendMail } from "../mail";
+import type { Deps } from "../types";
+import { governanceIn, missing } from "./common";
+import { pendingOf } from "./foureyes";
+import { STALE_COPY, WsConflict, type Actor, type Rec, type WsTx } from "./store";
+
+type Raw = Record<string, unknown>;
+type By = { id: string; name: string };
+export const SYSTEM: By = { id: "", name: "System" };
+/** The audit category of everything about incidents. */
+export const CAT = "Incident";
+
+/* ---------- read before the unit of work (connGuard.ts) ---------- */
+/** The company's people with their duties in force, their addresses, and who decides a breach there. */
+export interface Setup { members: DutyMember[]; emails: ReadonlyMap<string, string>; setting: BreachSetting; tier: Tier }
+export async function setupOf(d: Deps, a: Actor): Promise<Setup> {
+  const rows = await d.dir.members(a.tenantId, a.id); const gov = await governanceIn(d, a);
+  const tier: Tier = a.tier ?? ((await d.dir.governanceOf(a.tenantId, a.id)).platform.tier === "regulated" ? "regulated" : "standard");
+  return { tier, setting: breachSettingOf(settingOf(gov, BREACH_SETTING)), emails: new Map(rows.filter((m) => m.status === "Active").map((m) => [m.userId, m.email])),
+    members: rows.map((m) => ({ id: m.userId, name: m.person, role: m.role, active: m.status === "Active", duties: dutiesOf(roleBase(m.role), m.duties ?? [], tier).effective })) };
+}
+
+/* ---------- an incident while it is being changed ---------- */
+interface Say { ids: readonly (string | null | undefined)[]; text: string; mail?: IncidentMail; /** a page of their own, for somebody who may not see the incident (its reporter) */ path?: string }
+export interface Outgoing { to: string; mail: IncidentMail; path: string }
+export interface Work {
+  t: WsTx; rec: Rec<Raw>; old: boolean; x: Incident; notices: IncidentNotice[]; decisions: IncidentDecision[]; /** the open request to close it, and to confirm its breach decision */ closing: ApprovalRow | null; pending: ApprovalRow | null;
+  stored: ReadonlyMap<string, Rec<IncidentNotice>>; told: { t: Told; occurredAt?: number }[]; say: Say[]; mails: Outgoing[];
+}
+/** The open requests about one incident. */
+async function requestsOf(t: WsTx, id: string) { const all = (await pendingOf(t, [CLOSE_KIND, BREACH_KIND])).filter((a) => a.subject === id); return { closing: all.find((a) => a.kind === CLOSE_KIND) ?? null, pending: all.find((a) => a.kind === BREACH_KIND) ?? null }; }
+async function workOf(t: WsTx, rec: Rec<Raw>): Promise<Work> {
+  const notices = await t.find<IncidentNotice>(INCIDENT_NOTICE_KIND, { incidentId: rec.id });
+  return { t, rec, old: isOldRow(rec.data), x: asIncident(rec.data), stored: new Map(notices.map((n) => [n.id, n])), notices: noticesOf(rec.data, notices.map((n) => n.data)), ...(await requestsOf(t, rec.id)),
+    decisions: (await t.find<IncidentDecision>(INCIDENT_DECISION_KIND, { incidentId: rec.id })).map((k) => k.data), told: [], say: [], mails: [] };
+}
+/** An incident for the server's own work (a request that ended, a reminder): whoever acts. Null when it is gone. */
+export async function ownWork(t: WsTx, id: string): Promise<Work | null> { const rec = INC_ID.test(id) ? await t.get<Raw>(INCIDENT_KIND, id) : null; return rec && workOf(t, rec); }
+const visible = <T extends Rec<Raw>>(t: WsTx, rec: T | null | undefined): T => (rec && seesIncident(t.actor, asIncident(rec.data)) ? rec : missing(NOT_FOUND));
+/** The incident this person changes, locked until the change is stored. 404 when it does not exist or they do not see it; 409 when they hold an older copy. */
+export async function openWork(t: WsTx, id: string): Promise<Work> {
+  const rec = visible(t, INC_ID.test(id) ? await t.get<Raw>(INCIDENT_KIND, id) : null); const ex = t.actor.expect;
+  if (ex && ex.id === id && ex.version !== rec.version) throw new WsConflict(STALE_COPY);
+  return workOf(t, rec);
+}
+/** The incident as it is, for reading: no lock. `seen` false: the person may still be its reporter. */
+export async function readWork(t: WsTx, id: string): Promise<{ w: Work; seen: boolean } | null> {
+  const rec = INC_ID.test(id) ? (await t.getMany<Raw>(INCIDENT_KIND, [id]))[0] : undefined; if (!rec) return null;
+  const w = await workOf(t, rec); return { w, seen: seesIncident(t.actor, w.x) };
+}
+/** What the rules ask about the requests and records of an incident. */
+export const stateOf = (w: Work) => ({ closing: !!w.closing, decided: !!currentDecision(w.decisions), sent: w.notices.some((n) => n.status === "Sent"), pending: !!w.pending });
+export const add = (w: Work, t: Told, occurredAt?: number): void => { w.told.push({ t, ...(occurredAt ? { occurredAt } : {}) }); };
+/** Notices that are new or changed, with their entries. `quiet`: the operation writes its own. */
+export function applyNotices(w: Work, c: NoticeChange, quiet = false): void {
+  w.notices = withChange(w.notices, c); if (quiet) return;
+  for (const n of c.add) add(w, TELL.noticeAdded(w.x.id, n)); for (const n of c.update) add(w, TELL.noticeChanged(w.x.id, n));
+}
+/** The notices the company's rules in force ask for now. */
+export async function askRules(w: Work): Promise<void> {
+  applyNotices(w, noticesFor(w.x, rulesOf((await w.t.list<IncidentRule>(INCIDENT_RULE_KIND)).map((r) => r.data)), w.notices, w.t.now, currentDecision(w.decisions)));
+}
+export const decidersOf = (s: Setup, x: Incident): BreachDeciders => breachDeciders(s.setting, s.members, x);
+export const namesOf = (s: Setup, ids: readonly string[]): string[] => ids.map((id) => s.members.find((m) => m.id === id)?.name ?? "Former member");
+/** Names on the incident the people who decide by their duty and would not see it. Answers who was named. */
+export function nameByDuty(w: Work, s: Setup): string[] {
+  const ids = decidersToName(decidersOf(s, w.x), s.members, w.x); if (!ids.length) return ids;
+  w.x = { ...w.x, accessIds: [...w.x.accessIds, ...ids] }; add(w, TELL.named(w.x.id, namesOf(s, ids), true)); return ids;
+}
+/** While the breach decision is missing, whoever makes it by their duty is named on the incident; when the assessment opens they are all told. An
+ *  old row counts as opened by its first change, because nobody was told of it before. */
+export function openAssessment(w: Work, s: Setup, wasOpen: boolean): void {
+  if (!assessmentOpen(w.x) || !decisionMissing(w.x, w.decisions)) return;
+  const opened = !wasOpen || w.old; if (opened) add(w, TELL.assessmentOpened(w.x.id));
+  const before = decidersOf(s, asIncident(w.rec.data)).deciders.map((m) => m.id); const named = nameByDuty(w, s); const now = decidersOf(s, w.x).deciders.map((m) => m.id);
+  const to = opened ? now : now.filter((id) => named.includes(id) || !before.includes(id)); if (to.length) w.say.push({ ids: to, text: SAY.decide(w.x), mail: mailOf("decide", w.x) });
+}
+
+/** Stores the change and answers the record's version after it. `by`: who did it (SYSTEM: nobody, a time ran out). `light`: the incident's own row is
+ *  stored only when it changed (a reminder), so somebody who is writing meanwhile is not refused. */
+export async function save(w: Work, by?: By, light = false): Promise<number> {
+  const { t, x } = w; const id = w.rec.id; const system = by === SYSTEM; const who = by ?? { id: t.actor.id, name: t.actor.name }; let version = w.rec.version;
+  const facts = listFacts(x, w); const was = asIncident(w.rec.data);
+  if (!light || w.old || JSON.stringify({ ...x, ...facts }) !== JSON.stringify(was)) { await t.update(INCIDENT_KIND, id, { ...x, ...facts }, version); version++; }
+  for (const n of w.notices) {
+    const has = w.stored.get(n.id); if (!has) await t.insert(INCIDENT_NOTICE_KIND, n.id, n); else if (has.data !== n) await t.update(INCIDENT_NOTICE_KIND, n.id, n, has.version);
+  }
+  await tellTimeline(t, id, w.told, who, system);
+  for (const s of w.say) {
+    const ids = [...new Set(s.ids.filter((v): v is string => !!v && (system || v !== t.actor.id)))]; if (!ids.length) continue;
+    for (const [to, role] of await t.activeRoles(ids)) {
+      if (!isInternal(role) || (!s.path && !seesIncident({ id: to, role }, x))) continue;
+      const path = s.path ?? incPathFor(role, id); await t.notify(to, s.text, path); if (s.mail) w.mails.push({ to, mail: s.mail, path });
+    }
+  }
+  return version;
+}
+/** The timeline entries of one change, numbered without a gap (the incident's row is locked), each with its audit entry: ids and codes only. */
+export async function tellTimeline(t: WsTx, id: string, told: Work["told"], who: By = t.actor, system = false): Promise<void> {
+  if (!told.length) return; let n = await t.count(INCIDENT_EVENT_KIND, { incidentId: id });
+  for (const { t: k, occurredAt } of told) {
+    const eid = incEventId(id, ++n); await t.insert(INCIDENT_EVENT_KIND, eid, { id: eid, incidentId: id, at: t.now, ...(occurredAt ? { occurredAt } : {}), byId: who.id, by: who.name, code: k.code, text: k.text } satisfies IncidentEvent);
+    await t.audit(auditAction(k.code), k.audit, CAT, system, { record: { kind: INCIDENT_KIND, id } });
+  }
+}
+/** Sends the emails of a change, once it has committed. One that fails never undoes the change: the notice in the app is there. */
+export async function sendMails(d: Deps, a: Pick<Actor, "tenantId" | "name" | "ip">, s: Setup, mails: readonly Outgoing[]): Promise<void> {
+  for (const m of mails) { const to = s.emails.get(m.to); if (to) await sendMail(d, to, { t: "incident", mail: m.mail, link: `${d.site.origin}${m.path}` }, { tenantId: a.tenantId, actor: a.name, ip: a.ip }).catch(() => undefined); }
+}
+
+/* ---------- deadlines and reports nobody looked at ---------- */
+const DUE_SCAN_MAX = 100_000;
+/** The incidents a reminder is due for now, oldest first, at most `max`. Reads only what can be due: open notices with a deadline, old rows that still run
+ *  on their clock, and reports older than a day. */
+async function dueNow(t: WsTx, max: number): Promise<string[]> {
+  const ids = new Set<string>(); const scan = async <T,>(kind: string, where: Parameters<WsTx["scan"]>[1], due: (r: Rec<T>) => string | null) => {
+    if (ids.size < max) await t.scan<T>(kind, where, (b) => { for (const r of b) { const id = due(r); if (id && ids.size < max) ids.add(id); } return ids.size < max; }, { max: DUE_SCAN_MAX });
+  };
+  await scan<IncidentNotice>(INCIDENT_NOTICE_KIND, { status: { in: ["Waiting for decision", "Due"] }, dueAt: { gte: 0 } }, (r) => (stageDue(r.data, t.now) ? r.data.incidentId : null));
+  await scan<Raw>(INCIDENT_KIND, { status: "Investigating", leadId: null, nextDueAt: { gte: 0 } }, (r) => { const n = legacyNotice(r.data); return n && stageDue(n, t.now) ? r.id : null; });
+  await scan<Raw>(INCIDENT_KIND, { status: "Reported", reportedAt: { lt: t.now - TRIAGE_WAIT } }, (r) => (triageReminderDue(asIncident(r.data), t.now) ? r.id : null));
+  return [...ids];
+}
+/** Gives the reminders one incident is due, each once: it is stamped in the same unit of work. */
+async function remind(t: WsTx, s: Setup, id: string): Promise<Outgoing[]> {
+  const w = await ownWork(t, id); if (!w || isFinal(w.x.status)) return []; let due = false; const active = s.members.filter((m) => m.active);
+  for (const n of w.notices) {
+    const stage = stageDue(n, t.now); if (!stage) continue; due = true;
+    w.notices = w.notices.map((k) => (k.id === n.id ? stampStage(k, stage, t.now) : k)); add(w, TELL.reminded(id, n, stage));
+    w.say.push({ ids: remindedOf(w.x, active, n, decidersOf(s, w.x).deciders.map((m) => m.id), (m) => seesIncident(m, w.x)), text: SAY.deadline(w.x, n, stage), mail: deadlineMail(w.x, n, stage) });
+  }
+  if (triageReminderDue(w.x, t.now)) {
+    due = true; w.x = { ...w.x, notified: { ...w.x.notified, triage: t.now } }; add(w, TELL.triageWaiting(id));
+    w.say.push({ ids: active.filter((m) => opensIncidents(m.role)).map((m) => m.id), text: SAY.triageWaiting(w.x), mail: mailOf("triage", w.x) });
+  }
+  if (!due) return []; if (w.old) openAssessment(w, s, false);
+  await save(w, SYSTEM, true); return w.mails;
+}
+/** The reminders that are due in this company (docs/security/EXCEPTIONS.md EX-11): run when somebody opens an incident, the module or My Work, and by the
+ *  scheduler's job 35. One unit of work for each incident, so a conflict with somebody's change leaves only that one for the next run. A page's read does a
+ *  little and quickly; the job does more. Call it outside a unit of work (connGuard.ts). */
+export async function sweepIncidents(d: Deps, a: Actor, lim: { max?: number; budgetMs?: number } = {}): Promise<{ changed: number; more: boolean }> {
+  const job = a.role === "system"; const max = lim.max ?? (job ? 500 : 25); const until = performance.now() + (lim.budgetMs ?? (job ? 20_000 : 1_000));
+  const me: Actor = { id: "", name: SYSTEM.name, role: "system", tenantId: a.tenantId, ip: "system" };
+  const ids = await d.ws.tx(me, d.now(), (t) => dueNow(t, max)); if (!ids.length) return { changed: 0, more: false };
+  const s = await setupOf(d, me); const mails: Outgoing[] = []; let changed = 0;
+  for (const id of ids) {
+    if (changed && performance.now() > until) break;
+    try { mails.push(...await d.ws.tx(me, d.now(), (t) => remind(t, s, id))); changed++; } catch (e) { if (!(e instanceof WsConflict)) throw e; }
+  }
+  await sendMails(d, me, s, mails); return { changed, more: changed < ids.length || ids.length >= max };
+}
