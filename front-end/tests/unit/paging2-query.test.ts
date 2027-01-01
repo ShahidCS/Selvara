@@ -142,9 +142,9 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
       evidence: [{}, { sort: "oldest" }, { tab: "Pending review" }, { tab: "Accepted" }, { tab: "Rejected" }, ...EVIDENCE_TYPES.map((type) => ({ type })), { by: "Jordan Avery" }, { by: "Former Member" },
         { q: "access" }, { q: "ev-1" }, { q: "pdf jordan" }, { tab: "Accepted", type: "PDF", q: "review" }],
       risks: [{}, { sort: "newest" }, ...["Extreme", "High", "Medium", "Low"].map((rating) => ({ rating })), ...["Open", "In review", "Accepted", "Closed"].map((status) => ({ status })),
-        { cat: "Cyber" }, { team: "Legal" }, { jur: "EU" }, { mine: "yes" }, { mine: "yes", rating: "High" },
+        { cat: "Cyber" }, { mine: "yes" }, { mine: "yes", rating: "High" },
         ...["inh:3:4", "inh:1:1", "res:2:2", "res:5:5", "cur:3:3", "cur:2:4", "cur:4:2", "cur:5:5", "cur:1:1"].map((cell) => ({ cell })), { cell: "cur:3:3", cat: "Compliance" },
-        { q: "firewall" }, { q: "rk-1" }, { q: "MFA log" }, { q: "security vendor", status: "Open" }],
+        { q: "firewall" }, { q: "rk-1" }, { q: "MFA log" }, { q: "firewall vendor", status: "Open" }],
       access: [{}, { sort: "newest" }, { system: "VPN" }, { status: "Revoked" }, { system: "Payroll", status: "Active" }, { q: "admin" }, { q: "eli" }, { q: "build bot" }, { q: "hr system read" }],
     };
     let empty = 0, views_ = 0;

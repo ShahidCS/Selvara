@@ -84,6 +84,15 @@ describe("on the server", () => {
     expect((await call("POST", `team/invitations/${inv.id}/revoke`, {}, c)).status).toBe(204);
     expect((await call("POST", `team/join-requests/${asker}/approve`, { reason: "Joins the compliance team" }, c)).status).toBe(200);
   });
+  it("Billing & Invoices shows the figure the limit uses, to an admin and to a Billing admin", async () => {
+    await person("casey@acme.example", "Casey Morgan", "admin"); await person("robin@acme.example", "Robin Vale", "billing"); await person("nia@audit.example", "Nia Reed", "auditor");
+    const seats = async (email: string) => (await call("GET", "ws/data/billingws", {}, await signIn(email))).body as { seats: unknown };
+    expect((await seats("casey@acme.example")).seats).toBeNull(); // no billing account: nothing to hold it to
+    await plan("Starter"); clock += 60_000; const casey = await signIn("casey@acme.example");
+    for (const n of [1, 2, 3]) expect((await call("POST", "team/invitations", { email: `new${n}@acme.example`, role: "employee" }, casey)).status).toBeLessThan(300);
+    expect((await seats("robin@acme.example")).seats).toEqual({ used: 5, limit: 5 });
+    expect(error(await call("POST", "team/invitations", { email: "new4@acme.example", role: "employee" }, casey))).toMatch(/includes 5 seats, and 5 are taken/);
+  });
   it("provisioning (SCIM, single sign-on) reads as the company and is refused when full", async () => {
     await plan("Starter");
     await person("ada@company.example", "Ada Quill", "admin");

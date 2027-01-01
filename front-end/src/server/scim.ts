@@ -16,8 +16,9 @@
    - Erasure stays with platform staff: SCIM removes the membership and the link, never the account. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { settingOf, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
-import { isPrivilegedRole, ROLE_LABEL, ROLE_REQUEST_TTL_H } from "@/lib/rules";
+import { isPrivilegedRole, NEED_SECOND_ADMIN, ROLE_LABEL, roleName, ROLE_REQUEST_TTL_H } from "@/lib/rules";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
+import { TEAM_SCIM, NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { DUTY_LABEL, dutyChangeBlock, isDuty } from "@/lib/duties";
 import {
   applyPatch, ipAllowed, listResponse, parseFilter, scimError, SCIM_IPS_MAX, SCIM_PAGE_MAX, SCIM_PER_HOUR, SCIM_REVEAL_MIN, SCIM_RT, SCIM_SCHEMA, SCIM_SPC,
@@ -25,21 +26,22 @@ import {
 } from "@/lib/scim";
 import { ACCESS_CHANGE_STEP_UP_MSG, HELD_REMOVAL_STEP_UP_MSG } from "@/lib/privilegedRequests";
 import { confirmGate } from "./ws/decisionGate";
-import { endLostDelegations } from "./ws/delegation";
 import type { Req, Res } from "./core";
 import type { AuditRow, Deps } from "./types";
 import { companyClosing, NOT_AVAILABLE } from "./closing";
+import { ownerNow } from "./adminsLeft";
 import { afterLeaving } from "./billingContact";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { sendMail } from "./mail";
-import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
+import { approvalsView, approversFor, assertApprovers, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
-import { breakGlassWarning } from "./sso/breakGlass";
+import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
-import { seatRefusalAsCompany } from "./seats";
+import { seatRefusalAsCompany, seatRefused } from "./seats";
+import { tellRoleChanged } from "./memberNotices";
+import { teamAsked } from "./teamOutcome";
 import { outsideRefusal } from "./sso/enforce";
-import { settleRequirement } from "./sso/planPause";
 
 export const SCIM_KIND = "scim.token";
 const TTL = 24 * 3600_000;
@@ -77,7 +79,7 @@ registerFourEyes(SCIM_KIND, { mod: "team", apply: async (_d, t, ap, by) => {
   if ((await activeCount(t)) >= SCIM_TOKENS_ACTIVE_MAX) invalid(`A company has at most ${SCIM_TOKENS_ACTIVE_MAX} SCIM tokens. Revoke one first.`);
   k.status = "Approved"; k.approvedAt = t.now; await t.update("scim-token", rec!.id, k, rec!.version);
   await t.audit("scim.token.approved", `${k.label} (${k.id}; approved by ${by}; requested by ${ap.requestedByName}); the requester has ${SCIM_REVEAL_MIN} minutes to open it`, "Access");
-  await t.notify(k.createdById, `Your SCIM token "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${SCIM_REVEAL_MIN} minutes in Team & Rules, Provisioning.`);
+  await t.notify(k.createdById, `Your SCIM token "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${SCIM_REVEAL_MIN} minutes in Team & Rules, Provisioning.`, TEAM_SCIM);
 } });
 
 /* ---------------- Team & Rules › Provisioning (company admins) ---------------- */
@@ -113,7 +115,7 @@ export function scimAdminRoutes(h: WsHelpers) {
         entitled, canEdit, enabled: settingOf<string>(gov, "scim.enabled") === "on", bulkHold: settingOf<number>(gov, "scim.bulkHold"), baseUrl: scimBase(d),
         tokens: (await t.find<ScimToken>("scim-token", {}, { limit: 200 })).map((x) => tokenView(x.data, p(x.id), t.now, c.actor.id)).reverse(),
         held: (await t.find<ScimHeld>("scim-held", {}, { limit: 500 })).map((x) => heldView(x.data)).reverse(),
-        me: c.actor.id, linked: await t.count("scim-user", { gone: false }), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
+        me: c.actor.id, linked: await t.count("scim-user", { gone: false }), approvals: await approvalsView(t, [SCIM_KIND, SCIM_MAPPING_KIND], names, true), revealMinutes: SCIM_REVEAL_MIN, days: SCIM_TOKEN_DAYS,
       };
     }));
   });
@@ -123,6 +125,7 @@ export function scimAdminRoutes(h: WsHelpers) {
     const label = txt(r.body.label, 100); const days = Number(r.body.days);
     const ips = (Array.isArray(r.body.ips) ? r.body.ips : []).slice(0, SCIM_IPS_MAX + 1).map((x) => str(x, 50).trim()).filter(Boolean);
     const bad = tokenRequestBlock(label, days, ips); if (bad) invalid(bad);
+    assertApprovers(c.actor, await approversFor(d, c.actor, "team", { kind: SCIM_KIND, approverRoles: ["admin"] }), { kind: SCIM_KIND, forbid: [], needs: 1, none: NO_OTHER_ADMIN });
     return tx(d, c.actor, async (t) => {
       await sweepTokens(t);
       const open = (await pendingOf(t, [SCIM_KIND])).length;
@@ -167,25 +170,27 @@ export function scimAdminRoutes(h: WsHelpers) {
       await t.remove("scim-held", rec!.id, rec!.version); await t.audit(action, text, "Access");
     });
     if (how === "discard") { await close("scim.held.discarded", `${what} (${h.id}) discarded by ${me.name}; the identity provider may send it again`); return ok({ id: h.id, status: "Discarded" }); }
-    const x0 = await d.dir.membership(me.tenantId, h.userId); // looked up directly: a list of members is cut at 500
+    const x0 = await d.dir.membership(me.tenantId, h.userId); // this person only
     const m = x0?.status === "Active" || (x0?.status === "Suspended" && (h.action === "deactivate" || h.action === "delete")) ? x0 : undefined; // BP-028
     // BP-029: applying any held change asks who is at the keyboard, as a role or duty change on Team & Rules and an offboarding on People do
     const confirm = await confirmGate(d, r, c, `scim-held:h-${h.id.toLowerCase()}`, h.action === "deactivate" || h.action === "delete" ? HELD_REMOVAL_STEP_UP_MSG : ACCESS_CHANGE_STEP_UP_MSG); if (confirm) return confirm;
     if (h.action === "role") { // a role change held for a burst: applied as it was asked, if the person still has the role it started from
       if (!m || m.role !== h.from) invalid("The person's role changed since. Discard this change; the identity provider sends the groups again.");
+      const had = await leadsHeld(d, me.tenantId, h.userId);
       const done = await d.dir.setRole(me.tenantId, me.id, h.userId, h.from!, h.to!, d.now(), audited(me, "member.role.changed", `${h.person}: ${h.from} → ${h.to} (SCIM group, held change ${h.id})`, d.now()));
       if (!done) invalid("The person's role changed meanwhile. Reload and try again.");
-      await endLostDelegations(d, me, h.userId); // SOD_MATRIX section 9
-      await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied" });
+      await tellRoleChanged(d, me.tenantId, { userId: h.userId, from: h.from!, to: h.to! });
+      await close("scim.held.applied", `${what} (${h.id}) applied by ${me.name}`); return ok({ id: h.id, status: "Applied", ...(await afterLoss(d, me, { id: h.userId, name: h.person, admin: h.from === "admin" }, "has another role now", had)) });
     }
     if (h.action === "grant") { // a reviewed role: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
       if (!m) invalid("This person is no longer an active member. Discard this change.");
       if (m!.role === h.to) { await close("scim.held.applied", `${what} (${h.id}): already ${ROLE_LABEL[h.to!] ?? h.to}`); return ok({ id: h.id, status: "Applied" }); }
       if (await d.dir.pendingApproval(me.tenantId, me.id, "team-role", h.userId, d.now())) invalid("A role request for this person is already waiting in Requests.");
-      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
-      const title = `Grant ${h.to} to ${h.person}`;
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid(NEED_SECOND_ADMIN);
+      const title = `Grant ${roleName(h.to!)} to ${h.person}`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-role", title, subject: h.userId, payload: { userId: h.userId, name: h.person, from: m!.role, to: h.to }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-role.requested", `${title}; asked by a SCIM group mapping (held change ${h.id})`, d.now()));
+      await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [h.userId] });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
     if (h.action === "duty") { // a deciding duty: becomes a team request by this admin, which another admin approves (Team & Rules, Requests)
@@ -195,16 +200,18 @@ export function scimAdminRoutes(h: WsHelpers) {
       const tier = (await d.dir.governanceOf(me.tenantId, "")).platform.tier;
       const block = dutyChangeBlock({ self: false, role: m!.role, duty, on: true, stored, tier, pending: await d.dir.pendingApproval(me.tenantId, me.id, "team-duty", h.userId, d.now()) });
       if (block) invalid(`${block} Discard this change.`);
-      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid("No other company admin can approve this. Add a second admin first.");
+      if (!(await d.dir.admins(me.tenantId, me.id)).some((y) => y !== me.id && y !== h.userId)) invalid(NEED_SECOND_ADMIN);
       const title = `Give ${name} to ${h.person}`; const reason = `Asked by a SCIM group mapping (held change ${h.id})`;
       await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-duty", title, subject: h.userId, payload: { userId: h.userId, name: h.person, duty, reason }, needs: 1, approverRoles: ["admin"], forbid: [h.userId], ttlMs: ROLE_REQUEST_TTL_H * 3600_000 },
         d.now(), audited(me, "approval.team-duty.requested", `${title}; reason: ${reason}`, d.now()));
+      await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [h.userId] });
       // groups manage the duty from now on: it is taken away when the person leaves every group that gives it
       await tx(d, me, async (t) => { const rec = await linkOf(t, h.userId); if (rec && !(rec.data.groupDuties ?? []).includes(duty)) await t.update("scim-user", h.userId, { ...rec.data, groupDuties: [...(rec.data.groupDuties ?? []), duty] }, rec.version); });
       await close("scim.held.applied", `${what} (${h.id}): ${me.name} asked a second admin to approve it`); return { status: 202, body: { id: h.id, status: "Requested" } };
     }
-    let ended: string | null = null; let files: string[] = [];
+    let ended: string | null = null; let files: string[] = []; const had = await leadsHeld(d, me.tenantId, h.userId);
     const to = (await pickTarget(d, me.tenantId, h.userId)) ?? { id: me.id, name: me.name };
+    const owner = await ownerNow(d, me.tenantId);
     const out = await tx(d, me, async (t) => {
       const rec = (await t.get<ScimHeld>("scim-held", heldId)) ?? missing("Held change");
       await t.remove("scim-held", rec!.id, rec!.version);
@@ -213,7 +220,7 @@ export function scimAdminRoutes(h: WsHelpers) {
       return ok({ id: h.id, status: "Applied" });
     });
     if (ended) {
-      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await breakGlassWarning(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider"));
+      await endSessions(d, ended, me.tenantId, "Deprovisioned by the identity provider"); Object.assign(out.body as object, await afterLoss(d, me, { id: h.userId, name: h.person }, "was removed by the identity provider", had, owner));
       await afterLeaving(d, me);
     }
     if (h.action === "delete") await dropRequests(d, me, h.userId, "the identity provider deleted the person");
@@ -346,6 +353,7 @@ export function scimRoutes() {
     return u ? ok(userResource(u, scimBase(d))) : scimRes(404, "User not found.");
   });
 
+  const noSeat = async (d: Deps, a: Actor, email: string, full: string) => { await seatRefused(d, { tenantId: a.tenantId, email, actor: a.name, how: "SCIM provisioning", ip: a.ip }); return scimRes(409, full); };
   /** Creates (or links) the identity and the membership, then the link. Each step converges when the identity provider retries. */
   const create = scimRoute(async (d, r, c) => {
     const inp = userInput(r.body); if (typeof inp === "string") return scimRes(400, inp, "invalidValue");
@@ -355,7 +363,7 @@ export function scimRoutes() {
     // the identity: an existing account is linked; one that was never approved anywhere gets a password nobody knows first (its chooser is not proven)
     let prof = await d.store.profileByEmail(inp.userName); let createdIdentity = false;
     if (prof && (await d.dir.platformRole(prof.id))) return scimRes(409, "This address belongs to a Selvara staff account and cannot be provisioned.", "uniqueness");
-    if (inp.active && !(prof && (await d.dir.membership(a.tenantId, prof.id))?.status === "Active")) { const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); } // gap G4
+    if (inp.active && !(prof && (await d.dir.membership(a.tenantId, prof.id))?.status === "Active")) { const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return noSeat(d, a, inp.userName, full); } // gap G4
     if (!prof) {
       try { const id = await d.auth.createUser(inp.userName, unknowable(), inp.displayName); await d.store.insertProfile({ id, email: inp.userName, person: inp.displayName, status: "Active", requestedAt: d.now(), decidedBy: a.name, reason: "Provisioned by the identity provider" }); createdIdentity = true; }
       catch { prof = await d.store.profileByEmail(inp.userName); if (!prof) return scimRes(409, "The account is being created by another call. Try again.", "uniqueness"); }
@@ -411,7 +419,7 @@ export function scimRoutes() {
     }
     if (!cur.active && next.active) {
       const stands = await suspensionStands(d, a, id); if (stands) return scimRes(409, stands);
-      const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return scimRes(409, full); // gap G4: the plan's seats
+      const full = await seatRefusalAsCompany(d, a.tenantId, "member"); if (full) return noSeat(d, a, cur.userName, full); // gap G4: the plan's seats
       const out = await outsideRefusal(d, a.tenantId, cur.userName); if (out) return scimRes(409, out);
       const joined = await d.dir.provisionMember(a.tenantId, id, d.now(), audited(a, "member.provisioned", `${cur.displayName} <${cur.userName}> restored as Member (SCIM)`, d.now()));
       await d.ws.tx(a, d.now(), async (t) => {
@@ -459,7 +467,7 @@ async function rename(d: Deps, a: Actor, cur: ScimUser, next: UserInput): Promis
 /** Deactivates or removes a user, unless the change is refused (409: the company would keep too few admins) or held for a company admin
  *  (409, with the reason). Null: done. */
 async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactivate" | "delete"): Promise<Res | null> {
-  const a = c.actor; const x0 = await d.dir.membership(a.tenantId, cur.id); // looked up directly: a list of members is cut at 500
+  const a = c.actor; const x0 = await d.dir.membership(a.tenantId, cur.id); // this person only
   const m = x0?.status === "Active" || x0?.status === "Suspended" ? x0 : undefined; // BP-028: a suspended person who left leaves too
   const admins = await d.dir.admins(a.tenantId, "");
   if (m && m.role === "admin" && m.status === "Active" && admins.length <= 2) {
@@ -469,7 +477,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
   const privileged = !!m && isPrivilegedRole(m.role); // the Company Owner and the deputy are admins
   const to = m ? await pickTarget(d, a.tenantId, cur.id) : null;
   if (m && !to) return scimRes(409, "Refused: no other admin can receive this person's items.");
-  let ended = false; let files: string[] = [];
+  let ended = false; let files: string[] = []; const had = m ? await leadsHeld(d, a.tenantId, cur.id) : []; const owner = await ownerNow(d, a.tenantId);
   const res = await d.ws.tx(a, d.now(), async (t): Promise<Res | null> => {
     const n = await t.next(`scim-chg-${Math.floor(t.now / SCIM_WINDOW_MS)}`, 0);
     const why: ScimHeld["why"] | null = privileged ? "privileged" : n > c.bulkHold ? "bulk" : null;
@@ -479,14 +487,14 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: cur.id, userName: cur.userName, person: cur.displayName, action, why, at: t.now, tokenId: c.token.id, tokenLabel: c.token.label } satisfies ScimHeld);
         await t.audit("scim.user.held", `${action === "delete" ? "Removal" : "Deactivation"} of ${cur.displayName} <${cur.userName}> (${id}) held: ${why === "privileged" ? "a privileged person" : `more than ${c.bulkHold} changes in 10 minutes`}`, "Access");
-        for (const x of admins) if (x !== cur.id) await t.notify(x, `The identity provider asked to ${action === "delete" ? "remove" : "deactivate"} ${cur.displayName}. Apply or discard it in Team & Rules, Provisioning.`);
+        for (const x of admins) if (x !== cur.id) await t.notify(x, `The identity provider asked to ${action === "delete" ? "remove" : "deactivate"} ${cur.displayName}. Apply or discard it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       return scimRes(409, why === "privileged" ? "Held: this person is privileged in Selvara. A company admin applies or discards the change in Team & Rules, Provisioning." : `Held: more than ${c.bulkHold} deactivations in 10 minutes. A company admin reviews them in Team & Rules, Provisioning.`);
     }
     files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
     ended = !!m; return null;
   });
-  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLeaving(d, a); await settleRequirement(d, a.tenantId, a.ip); }
+  if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLoss(d, a, { id: cur.id, name: cur.displayName }, "was removed by the identity provider", had, owner); await afterLeaving(d, a); }
   if (!res && action === "delete") await dropRequests(d, a, cur.id, "the identity provider deleted the person");
   await dropFiles(d, files);
   return res;

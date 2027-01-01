@@ -10,13 +10,14 @@ import { apiFetch, viaApi } from "@/services/http";
 import { newSecret, otpauthUri, totpAt, verifyTotp } from "@/lib/totp";
 import { MFA } from "@/lib/accountSecurity";
 import { generateRecoveryCodes } from "@/lib/me";
+import { sessionSeen } from "@/features/vendorportal/lib/idle";
 
 export type EmailStatus = "ok" | "invalid" | "personal" | "temporary" | "unverified" | "dead";
 export interface VerifyEmailResult { status: EmailStatus; masked?: string }
 export type CodeStatus = "ok" | "wrong" | "dead";
 /** GAP-055: what the second step is after the emailed code: add an authenticator app (none yet), or enter its code. */
 export type SecondStep = "enroll" | "challenge";
-export type MfaResult = { ok: true; recoveryCodes?: string[]; recoveryLeft?: number } | { ok: false; error: string; ended?: boolean };
+export type MfaResult = { ok: true; recoveryCodes?: string[]; recoveryLeft?: number } | { ok: false; error: string; ended?: boolean; /** the set-up on screen is over: it can start again */ expired?: boolean };
 export interface DraftItems { answers: Answers; comments: Record<string, string>; fileNames: Record<string, string> }
 export interface SubmitResult { ok: boolean; ref?: string; ver?: number }
 
@@ -35,7 +36,7 @@ const TOO_MANY = "Too many wrong codes. Open the link from your email again late
 const demoWrong = (): MfaResult => { demo.mfaFails += 1; if (demo.mfaFails >= MFA.TRIES) { resetVendorDemo(); return { ok: false, error: TOO_MANY, ended: true }; } return { ok: false, error: "That code is not correct." }; };
 /** viaApi for a demonstration step that awaits (the authenticator check uses WebCrypto). */
 const viaApiAsync = viaApi as unknown as <U>(mock: () => Promise<U>, real: () => Promise<U>) => Promise<U>;
-const needSignedIn = () => { if (!demo.signedIn) throw new Error("Enter the code from your authenticator app first."); };
+const needSignedIn = () => { sessionSeen(); if (!demo.signedIn) throw new Error("Enter the code from your authenticator app first."); };
 
 export function verifyEmail(email: string): Promise<VerifyEmailResult> {
   return viaApi<VerifyEmailResult>(() => {
@@ -73,7 +74,7 @@ export function mfaEnroll(): Promise<{ secret: string; uri: string }> {
 /** Confirms the new app with a code from it; returns the recovery codes, once. */
 export function mfaConfirm(code: string): Promise<MfaResult> {
   return viaApiAsync<MfaResult>(async () => {
-    if (!demo.codeOk || !demo.setup) return { ok: false, error: "The set-up has expired. Start again." };
+    if (!demo.codeOk || !demo.setup) return { ok: false, error: "The set-up has expired. Start again.", expired: true };
     const step = await verifyTotp(demo.setup, code); if (step === null) return demoWrong();
     const codes = generateRecoveryCodes(MFA.RECOVERY_CODES);
     demo.mfa = { secret: demo.setup, lastStep: step, codes: codes.map((c) => ({ code: c.replace(/[^A-Z0-9]/gi, "").toUpperCase(), used: false })) }; demo.setup = null; demo.signedIn = true; demo.mfaFails = 0;

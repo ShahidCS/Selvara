@@ -117,7 +117,7 @@ stateDiagram-v2
 
 1. **Company Admin** asks to turn AI on → **another Company Admin** approves → AI is on and the AI Assistant is registered in the AI register.
 2. **Company Admin** asks a question and chooses records → the server reads its own copy of each record without people fields → the PII blocker checks the question, history and every field → blocked and explained (audited without the value) or sent (masked if the company chose so) → Claude drafts an answer → the audit log records who asked, which records, the model and token counts.
-3. **Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent as in-app notices to the records' owners (needs the notices MCP grant).
+3. **Company Admin** creates an agent → it waits Paused for **another Company Admin or an Owner** to enable it → an admin runs it (needs the workspace-read MCP grant) → at Suggests only, **a Company Admin or Owner other than the runner** approves or rejects the drafted note → approved notes are sent whole (up to 1,200 characters), word for word as the approver read them, as in-app notices to the records' owners (needs the notices MCP grant).
 4. **Company Admin** asks to raise an agent to Acts (logged) after its track record → one other Company Admin or Owner (two for a service account), not the requester or the creator, reads the reason given and approves → it acts on its own for 90 days unless lowered, rejected or not recertified.
 
 ## 5. Permissions
@@ -161,6 +161,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Turning AI off, back to blocking, pausing, lowering and revoking MCP grants are immediate (safe direction).
 - GAP-068 (owner decision 13): a Company Admin asks for every change (creating, enabling, running, raising, recertifying or deleting an agent, an MCP grant, the AI settings, asking the AI); an Owner opens the module for decisions only (approving or rejecting the assistant's requests, deciding a run, rejecting an applied change, lowering, pausing one agent, pausing all).
 - Marking an AI draft as reviewed has no separation: the admin who asked can mark their own draft reviewed.
+- Turning AI on, masking personal data, a new agent, enabling, raising or recertifying one and an MCP grant are refused when they are asked for while nobody active could approve them (two people for a service account), saying who is missing (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 
@@ -175,6 +176,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A proposed change is approved, or an acting agent applies one | the owners of the trigger's records (the admins for the weekly summary) | in-app (only with the notices MCP grant) |
 | An applied change is rejected afterwards | the same recipients (told to disregard it) | in-app |
 | A four-eyes request is approved or rejected | the requester | in-app |
+| The certification of an agent that acts on its own ends in 14 days (daily job 34) | every active Company Admin, once for each certification (one notice for the agents found together), with a link to the Assistant | in-app |
+| An agent's certification ended and it was lowered to Suggests only | every active Company Admin, once (one notice for the agents lowered together) | in-app |
 
 ## 9. Audit log events
 
@@ -189,6 +192,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | assistant.run.approved / assistant.run.rejected / assistant.run.rejected_after_applying | a run is decided | actor, run id, recipients count, reason |
 | assistant.agent.autonomy_requested / autonomy_raised / autonomy_lowered / recertify_requested / recertified | autonomy ladder | actor, agent, from → to, reason, requester and approvers |
 | assistant.mcp.grant_requested / assistant.mcp.granted / assistant.mcp.revoked; approval.ai.* and approval.assistant.* | MCP grants and four-eyes steps | actor, server, request id, reason |
+| assistant.agent.recertification_due | 14 days before an acting agent's certification ends (daily job 34) | actor System, agent, the date it is certified until |
 
 ## 10. Edge cases
 

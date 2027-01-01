@@ -8,7 +8,8 @@ import { bumpData, useData } from "@/lib/store";
 import { getActor } from "@/lib/sod";
 import { clampText } from "@/lib/security";
 import { samePerson, uiMessage } from "@/lib/grcSod";
-import { excludedFrom } from "@/lib/policyApprovals";
+import { excludedFrom, nextReason, nextSole } from "@/lib/policyApprovals";
+import { nextApprovalNote } from "@/lib/policyEmergency";
 import * as svc from "@/features/policies/services/policies";
 
 export const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
@@ -47,11 +48,17 @@ function ReasonForm({ L, label, min, confirm, intro, extra, run, danger }: {
 export const reasonModal = (L: LayerApi, title: string, props: Omit<Parameters<typeof ReasonForm>[0], "L">) =>
   L.openModal(title, <ReasonForm L={L} {...props} />);
 
+/** While an emergency change of the policy is undecided: the admins and owners who are not offered, or that the chosen one may only because nobody else could. */
+function NextApproverNote({ p, name, left }: { p: { id: string } | undefined; name: string; left: string[] }) {
+  const sole = p && nextSole(p, name); const why = p && left.map((n) => nextReason(p, n)).find(Boolean);
+  return <Why t={sole ? nextApprovalNote(sole.name, sole.change) : why ? `Not offered: ${left.join(", ")}. ${why}` : null} />;
+}
 /* ---- submit for review: pick the NAMED approver ---- */
 export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
   useData();
   const p = svc.findPolicy(id); const w = p ? svc.workVersion(p) : undefined;
-  const opts = svc.eligibleApprovers().filter((x) => w && !excludedFrom(w).some((e) => samePerson(e, x.name)));
+  const could = svc.eligibleApprovers().filter((x) => w && !excludedFrom(w).some((e) => samePerson(e, x.name)));
+  const opts = could.filter((x) => !nextReason(p, x.name)); const left = could.filter((x) => !opts.includes(x)).map((x) => x.name);
   const [name, setName] = useState(opts[0]?.name || "");
   const submit = async () => {
     try { await svc.submitForReview(id, name); L.closeLayer(); L.toast("Submitted for review"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); }
@@ -63,6 +70,7 @@ export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
         {opts.length ? (
           <div className="field"><label htmlFor="pol-appr">Named approver <Req /></label><SelectList className="select" id="pol-appr" data-focus value={name} onChange={(e) => setName(e.target.value)}>{opts.map((o) => <option key={o.name} value={o.name}>{o.name} ({o.roleName})</option>)}</SelectList></div>
         ) : <p className="errmsg" role="alert"><Icon name="alert" /><span>No eligible approver: every admin or owner is the author or a last editor{w?.emergencyPublisher ? ", or published this text as an emergency change" : ""}.</span></p>}
+        <NextApproverNote p={p} name={name} left={left} />
       </div>
       <LayerFoot><button className="btn btn-secondary" onClick={L.closeLayer}>Cancel</button><button className="btn btn-primary" disabled={!opts.length} onClick={submit}>Submit for review</button></LayerFoot>
     </>
@@ -73,7 +81,8 @@ export function SubmitForm({ id, L }: { id: string; L: LayerApi }) {
 export function ChangeApproverForm({ id, L }: { id: string; L: LayerApi }) {
   useData();
   const p = svc.findPolicy(id); const w = p ? svc.workVersion(p) : undefined;
-  const opts = svc.eligibleApprovers().filter((x) => p && w && ![...excludedFrom(w), p.owner, w.approver, getActor().name].some((e) => e && samePerson(e, x.name)));
+  const could = svc.eligibleApprovers().filter((x) => p && w && ![...excludedFrom(w), p.owner, w.approver, getActor().name].some((e) => e && samePerson(e, x.name)));
+  const opts = could.filter((x) => !nextReason(p, x.name)); const left = could.filter((x) => !opts.includes(x)).map((x) => x.name);
   const [name, setName] = useState(opts[0]?.name || ""); const [reason, setReason] = useState(""); const [err, setErr] = useState("");
   const submit = async () => {
     if (clampText(reason, 500).length < 10) { setErr("Give a reason of at least 10 characters."); document.getElementById("pol-ca-r")?.focus(); return; }
@@ -87,6 +96,7 @@ export function ChangeApproverForm({ id, L }: { id: string; L: LayerApi }) {
           <div className="field"><label htmlFor="pol-ca">New approver <Req /></label><SelectList className="select" id="pol-ca" data-focus value={name} onChange={(e) => setName(e.target.value)}>{opts.map((o) => <option key={o.name} value={o.name}>{o.name} ({o.roleName})</option>)}</SelectList>
             <p className="field help" style={{ margin: "4px 0 0" }}>An admin or owner who is not you, the policy owner, the author or a last editor.</p></div>
         ) : <p className="errmsg" role="alert"><Icon name="alert" /><span>No eligible approver: every other admin or owner is you, the policy owner, the author or a last editor.</span></p>}
+        <NextApproverNote p={p} name={name} left={left} />
         <div className="field"><label htmlFor="pol-ca-r">Reason <Req /></label><textarea className="input" id="pol-ca-r" rows={3} maxLength={500} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); if (err) setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "pol-ca-r-err" : undefined} />
           <FieldErr id="pol-ca-r-err" t={err} /></div>
       </div>

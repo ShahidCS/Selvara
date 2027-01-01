@@ -9,7 +9,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
 import type { Mailer, MailMessage } from "@/server/mail";
-import { VCOOKIE } from "@/server/visitor";
+import { CODE_REFUSED, VCOOKIE } from "@/server/visitor";
 import type { AuditRow, Deps } from "@/server/types";
 import { SWEEP_MAX } from "@/server/expiry";
 import { INVITE_TTL_H } from "@/lib/rules";
@@ -258,7 +258,7 @@ describe("GAP-065: a company's Team requests and invitations that ran out are re
     const list = body<{ id: string; status: string }[]>(await call("GET", "team/approvals", {}, c));
     expect(list.find((x) => x.id === reqId)?.status).toBe("Expired");
     expect(dir.requests.find((x) => x.id === reqId)?.status).toBe("Expired"); // stored, not only shown
-    expect(log("approval.team-invite.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, space: "ws", cat: "Access", target: `Invite alex@acme.example as admin (${reqId})` }]);
+    expect(log("approval.team-invite.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, space: "ws", cat: "Access", target: `Invite alex@acme.example as Company Admin (${reqId})` }]);
     expect(dir.invites.find((x) => x.id === inv.id)?.status).toBe("Expired"); // the same sweep: both lists
     expect(log("member.invitation.expired")).toMatchObject([{ ...SYSTEM, tenantId: ACME, target: `pat@acme.example (employee); ${inv.id}` }]);
 
@@ -356,9 +356,9 @@ describe("GAP-056: vendor draft saves and questionnaire views are recorded (ques
     const wrong = String((Number(good) + 1) % 1_000_000).padStart(6, "0");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      for (let i = 1; i <= 4; i++) expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe("That code did not work.");
-      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe("Too many wrong codes. Ask for a new one.");
-      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: good })).error).toBe("That code has expired. Ask for a new one."); // the fifth ended it: nothing to try
+      for (let i = 1; i <= 4; i++) expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe(CODE_REFUSED);
+      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: wrong })).error).toBe(CODE_REFUSED);
+      expect(body<{ error: string }>(await call("POST", "vendor-portal/verify-code", { token, email: EMAIL, code: good })).error).toBe(CODE_REFUSED); // the fifth ended it: nothing to try
       const lines = warn.mock.calls.map((c) => String(c[0])).filter((x) => x.includes("vendor-portal.code.failed"));
       expect(lines).toHaveLength(5);
       expect(lines.every((x) => !x.includes(EMAIL) && !x.includes(wrong) && JSON.parse(x).subject.length === 16)).toBe(true); // a keyed hash, never the address

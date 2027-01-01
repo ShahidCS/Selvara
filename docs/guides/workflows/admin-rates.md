@@ -106,7 +106,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Release or override requested | none (listed under Requests) | none |
+| Release or override requested | every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 
 ## 9. Audit log events
 
@@ -117,7 +117,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | rates.refreshed | a refresh | applied and held counts, feed errors, actor, time |
 | rate.held.released / rate.override.applied | an approved request is applied | country, currency, old and new rate, tax, reason, ticket, requester and approver |
 | rate.held.rejected | a held rate is rejected | country, currency, kept and discarded values, reason, ticket |
-| approval.rates.release.* / approval.rates.override.* | four-eyes steps | actor, title, reason |
+| approval.rates.release.* / approval.rates.override.* | four-eyes steps | actor, title, the ticket and the reason it was asked with, and the reason of each decision |
 
 ## 10. Edge cases
 

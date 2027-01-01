@@ -21,7 +21,7 @@ describe("a risk submitted for approval", () => {
   it("is a decision for a Company Admin who did not edit or submit it", () => {
     risk({});
     const t = task("admin", "risk-review:RK-T9");
-    expect(t).toMatchObject({ kind: "risk-review", decision: true, path: "/ws/risk", title: "Approve risk RK-T9 Test risk", detail: "Risk review, submitted by A. Rivera" });
+    expect(t).toMatchObject({ kind: "risk-review", decision: true, path: "/ws/risk/RK-T9", title: "Approve risk RK-T9 Test risk", detail: "Risk review, submitted by A. Rivera" });
   });
   it("never for its submitter or last editor, nor for a role that does not approve risks, nor once closed", () => {
     risk({ submittedBy: "Jordan Avery" }); expect(task("admin", "risk-review:RK-T9")).toBeUndefined();
@@ -46,7 +46,7 @@ describe("the owner's risk follow-ups", () => {
 describe("an access request waiting for its first decision", () => {
   it("is a decision for an admin or owner who neither raised it nor benefits from it", () => {
     ACCESS_REQUESTS.push({ id: "AR-T1", user: "B. Okafor", requester: "A. Rivera", system: "Data warehouse", level: "Read", status: "Pending", stage: "" });
-    expect(task("admin", "access:AR-T1")).toMatchObject({ kind: "access-request", decision: true, path: "/ws/access", title: "Decide access: B. Okafor → Data warehouse", detail: "Access request AR-T1, requested by A. Rivera" });
+    expect(task("admin", "access:AR-T1")).toMatchObject({ kind: "access-request", decision: true, path: "/ws/access/requests", title: "Decide access: B. Okafor → Data warehouse", detail: "Access request AR-T1, requested by A. Rivera" });
     as("owner"); expect(task("owner", "access:AR-T1")).toBeTruthy();
   });
   it("not for its requester or beneficiary, not for other roles, and not at the second stage or once decided", () => {

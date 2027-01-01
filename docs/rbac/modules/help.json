@@ -96,7 +96,8 @@
     "**Platform Super Admin or Support** answers in the Admin Console → the asker is notified in the app and by email → the asker reads the answer under My questions and may follow up or close it."
   ],
   "sod": [
-    "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change."
+    "No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change.",
+    "Platform staff answer, close or reopen a question only when they have read the asker's last message: otherwise the server refuses and asks them to read it first."
   ],
   "deletion": [
     "Nothing is deleted: questions and messages are kept (foreign keys refuse deletion) and are not in the company retention schedule."
@@ -108,8 +109,13 @@
       "channel": "email (reference, company, subject and a link)"
     },
     {
-      "trigger": "Support answers a question",
-      "recipients": "the asker",
+      "trigger": "The asker follows up",
+      "recipients": "the support inbox address, when configured, and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most",
+      "channel": "email (reference, company, subject and a link; never the reply) and in-app"
+    },
+    {
+      "trigger": "Support answers, closes or reopens a question",
+      "recipients": "the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended)",
       "channel": "in-app and email (the answer stays in Selvara)"
     }
   ],

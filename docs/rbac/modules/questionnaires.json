@@ -191,6 +191,16 @@
       "trigger": "A library answer is verified or edited",
       "recipients": "nobody",
       "channel": "none"
+    },
+    {
+      "trigger": "A questionnaire is given to a member",
+      "recipients": "each newly added assignee (also a My Work task until it is answered)",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A send review runs out before it is decided",
+      "recipients": "its requester, once (a send review that nobody could decide is refused when it is made)",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -532,25 +542,26 @@
     {
       "action": "Assign / reassign",
       "cells": {
-        "super": "NI",
-        "support": "NI",
-        "admin": "NI",
-        "owner": "NI",
-        "analyst": "NI",
-        "employee": "NI",
-        "auditor": "NI",
-        "vendor": "NI",
-        "viewer": "NI",
-        "billing": "NI"
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
       },
       "notes": {
-        "admin": "No assignee field; anyone with questionnaire work can advance any questionnaire."
+        "admin": "Gives the questionnaire to members who work on questionnaires, while it is not sent. A Member works only on the questionnaires they wrote, edited or were assigned.",
+        "owner": "As Company Admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
-          "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "find": "\"POST ws/questionnaires/:id/assign\": assign",
+          "what": "assign route"
         }
       ]
     },
@@ -688,7 +699,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -840,7 +851,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -863,7 +874,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -886,7 +897,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         },
         {
           "file": "supabase/migrations/0008_workspace_records.sql",
@@ -914,7 +925,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         },
         {
           "file": "supabase/migrations/0008_workspace_records.sql",
@@ -942,7 +953,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -965,7 +976,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },
@@ -988,7 +999,7 @@
         {
           "file": "front-end/src/server/ws/questionnaires.ts",
           "find": "\"GET ws/data/questionnaires\": data, \"POST ws/questionnaires\": create,",
-          "what": "the module's full route table: no delete, archive, assign, comment or bulk routes"
+          "what": "the module's full route table: no delete, archive, comment or bulk routes"
         }
       ]
     },

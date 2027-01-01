@@ -11,6 +11,7 @@ import { sha256Hex } from "@/server/crypto";
 import type { Deps } from "@/server/types";
 import type { MailMessage } from "@/server/mail";
 import { totpAt } from "@/lib/totp";
+import { secondAdminBlock } from "@/lib/rules";
 import { toB64u } from "@/lib/webauthn";
 import { testAuthenticator, type TestKey } from "./passkeyHelper";
 import { logSignInRefused, safeMessage, upstream } from "@/server/errors";
@@ -182,11 +183,11 @@ describe("requests to join and reset", () => {
 });
 
 describe("SEC-17: reset links expire and die when the password changes", () => {
-  it("a link works only within 60 minutes of the request", async () => {
+  it("a link works only within 15 minutes of the request", async () => {
     await account("alex.kim@company.example");
     await call("POST", "auth/password/reset-request", { email: "alex.kim@company.example" });
     const token = auth.outbox.at(-1)!.token;
-    clock += 59 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: true });
+    clock += 14 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: true });
     clock += 2 * 60_000; expect((await call("GET", `auth/password/reset/${token}`)).body).toEqual({ valid: false });
   });
   it("an unused link stops working once the password is changed another way", async () => {
@@ -446,13 +447,13 @@ describe("role changes, invitations and four-eyes requests (slice 2c)", () => {
     const casey = await account("casey@company.example", "admin", "Casey Morgan");
     const olive = await account("olive@company.example", "owner", "Olive Grant");
     // only two admins: the one asked about cannot approve their own demotion, so nobody can
-    expect((await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, { cookie: jordan.cookie })).body).toEqual({ error: "No eligible second admin (not you, not the member) to approve this." });
+    expect((await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, { cookie: jordan.cookie })).body).toEqual({ error: secondAdminBlock(0, true) });
     expect(roleOf(casey.id)).toBe("admin");
     await account("riley@company.example", "admin", "Riley Quinn"); const rc = cookieOf(await signIn("riley@company.example"));
     const req = await call("POST", `team/members/${casey.id}/role`, { role: "employee" }, { cookie: jordan.cookie });
     expect(req.status).toBe(202); const id = (req.body as { id: string }).id;
     expect(roleOf(casey.id)).toBe("admin"); // still an admin (and privileged) until a second admin approves
-    expect((await list(jordan.cookie)).find((x) => x.id === id)!.title).toBe("Change Casey Morgan from admin to employee");
+    expect((await list(jordan.cookie)).find((x) => x.id === id)!.title).toBe("Change Casey Morgan from Company Admin to Member");
     expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Moving to the audit team" }, { cookie: jordan.cookie })).status).toBe(403);
     expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the team lead" }, { cookie: casey.cookie })).status).toBe(403); // the subject
     expect((await call("POST", `team/approvals/${id}/approve`, { reason: "Agreed with the team lead" }, { cookie: rc })).body).toEqual({ status: "Approved" });
@@ -633,7 +634,7 @@ describe("Admin Console (slice 3a): elevation, companies through four-eyes, plat
     expect((await call("POST", `admin/approvals/${id}/approve`, { reason: "Confirmed with finance today" }, { cookie: riley.cookie })).body).toEqual({ status: "Approved" });
     expect(dir.companies.get(ACME)!.status).toBe("Suspended");
     expect((await call("GET", "auth/session", {}, { cookie: member.cookie })).status).toBe(401);
-    expect((await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW })).body).toEqual({ error: NO_COMPANY });
+    expect((await call("POST", "auth/sign-in", { email: "alex.kim@company.example", password: PW })).body).toEqual({ error: "Access to this company's workspace is paused. Contact Selvara support." });
     expect(store.auditLog.find((x) => x.action === "tenant.suspended")).toEqual(expect.objectContaining({ tenantId: ACME, target: "acme-eu; reason: Unpaid invoices for three months" }));
     const back = ((await call("POST", "admin/companies/acme-eu/reactivate", { reason: "Invoices paid in full now" }, { cookie: riley.cookie })).body as { id: string }).id;
     expect((await call("POST", `admin/approvals/${back}/reject`, { reason: "Wait for the bank transfer" }, { cookie: riley.cookie })).status).toBe(403); // own request

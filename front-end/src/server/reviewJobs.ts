@@ -1,4 +1,4 @@
-/* Server-only. Review cadences the scheduler keeps (phase 3d; ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15). Run daily, one company
+/* Server-only. Review cadences the scheduler keeps (phase 3d; ROLE_JOURNEYS_REVIEW.md section 13.4, jobs 12 to 15, and 34). Run daily, one company
    at a time, as "System", each job in its own unit of work (server/scheduler.ts).
    - Job 12, vendor reassessment: a vendor's next review date (set from its tier's cadence, Vendors settings) is announced 30 days ahead and
      on the day, to the company admins and the person who asked for the vendor. Sending the questionnaire stays a person's step (it needs a
@@ -12,15 +12,20 @@
    - Job 15, access recertification: an access review is opened by the system for privileged accounts every quarter, and for all accounts
      every `access.recertMonths` (governance setting); not when the admins already started one for that scope in the period. The admins
      are told. Completing it follows the usual rules (a review with privileged accounts is completed by someone other than its creator).
+   - Job 34, AI agent certification: the company admins are told 14 days before the certification of an agent that acts on its own ends, and
+     when it ended and the agent was lowered.
    Every announcement goes once per date and stage (a `job-stamp`), and is in the company's audit log. Recommendations, for compliance
    review. */
 import { settingOf } from "@/lib/governance";
 import { addMonthsIso, isoDayOf, isPrivilegedLevel, isPrivilegedSystem } from "@/lib/rulesWs";
 import { mailBack, mailTurn, once, stamp, UNIT_MAX, unstamped } from "./jobStamp";
 import { mail, MAILS_MAX, type ExpiryCtx } from "./expiryJobs";
+import { modAllowed } from "./ws/common";
 import type { WsTx } from "./ws/store";
 import type { Vendor } from "./ws/vendors";
 import type { AiSystem } from "./ws/ai";
+import { LADDER, sweepCerts, type Agent } from "./ws/assistant";
+import { AGENTS_PAGE, certDueSoon, certDueText } from "@/lib/agentCerts";
 import type { Grant } from "./ws/people";
 import { adminSystems, REVIEW_MAX, type AccessReview } from "./ws/access";
 import type { PortalQuestionnaire } from "./vendorportal";
@@ -39,6 +44,8 @@ export function stageOf(iso: string, now: number, stages: readonly number[]): nu
 }
 export const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 const member = (c: ExpiryCtx, id: string | undefined) => (id ? c.members.find((m) => m.id === id) : undefined);
+/** Who asked for the vendor, when they may be told about its reviews: their role opens Vendors, where the work is done. */
+const asker = (c: ExpiryCtx, v: Vendor) => { const m = member(c, v.requestedById); return m && modAllowed(m.role, "vendors") ? m.id : undefined; };
 export async function tell(t: WsTx, c: ExpiryCtx, ids: (string | undefined)[], text: string, link?: string) {
   for (const id of new Set(ids.filter((x): x is string => !!x && !!member(c, x)))) await t.notify(id, text, link);
 }
@@ -76,8 +83,8 @@ export async function vendorReassessment(t: WsTx, c: ExpiryCtx): Promise<number>
   const boss = new Set(admins(c).map((m) => m.id));
   for (const kind of VENDOR_NOTICES) {
     const xs = now.filter(kind.is); if (!xs.length) continue;
-    for (const id of new Set([...boss, ...xs.map((x) => x.v.requestedById)])) {
-      const mine = boss.has(id ?? "") ? xs : xs.filter((x) => x.v.requestedById === id);
+    for (const id of new Set([...boss, ...xs.map((x) => asker(c, x.v))])) {
+      const mine = boss.has(id ?? "") ? xs : xs.filter((x) => asker(c, x.v) === id);
       if (mine.length > 1) await tell(t, c, [id], kind.many(mine.length, someOf(mine.map((x) => x.v.name))), `/ws/vendors`);
       else await tell(t, c, [id], kind.one(mine[0]), mine[0].late >= 7 ? `/ws/vendors/${encodeURIComponent(mine[0].v.id)}` : `/ws/vendors`);
     }
@@ -99,7 +106,7 @@ export async function vendorDocExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
         n++;
         const what = stage === 0 ? `expired on ${cert.expires}` : `expires in ${stage} days (${cert.expires})`;
         if (turn.first) await t.audit("vendor.document.expiring", `${v.id} ${v.name}: ${cert.type} ${what}`, "Vendor", true);
-        if (turn.first) await tell(t, c, [...admins(c).map((m) => m.id), v.requestedById], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
+        if (turn.first) await tell(t, c, [...admins(c).map((m) => m.id), asker(c, v)], `${v.name}: ${cert.type} ${what}. Ask the vendor for the renewed document.`, `/ws/vendors`);
         if (!turn.send) continue;
         // the vendor's latest questionnaire contact (an address the company already sent to), by its indexed vendor id
         const qs = (await t.find<PortalQuestionnaire>("vendor-questionnaire", { vendorId: v.id })).map((x) => x.data).filter((q) => q.portal?.email);
@@ -124,9 +131,26 @@ export async function aiSystemReview(t: WsTx, c: ExpiryCtx): Promise<number> {
       if (n >= UNIT_MAX) { c.more = true; return false; }
       n++; await stamp(t, key);
       await t.audit("ai.review.due", `${a.id} ${a.name}: review ${when(stage, next)}`, "AI", true);
-      await tell(t, c, [a.ownerId, ...(stage === 0 ? admins(c).map((m) => m.id) : [])], `AI system review ${when(stage, next)}: ${a.name}. Start its review in AI Governance.`, `/ws/ai`);
+      // an owner whose role does not open AI Governance cannot start the review: they are told whom to ask, and the admins hear of it at every stage
+      const said = `AI system review ${when(stage, next)}: ${a.name}.`; const owner = member(c, a.ownerId); const opens = !!owner && modAllowed(owner.role, "ai"); const admin = admins(c).map((m) => m.id);
+      if (owner && !opens) await tell(t, c, [owner.id], `${said} Ask a company admin to start its review.`, "/ws/work");
+      await tell(t, c, [...(opens ? [owner.id] : []), ...(stage === 0 || !opens ? admin : [])], `${said} Start its review in AI Governance.`, `/ws/ai/${encodeURIComponent(a.id)}`);
     }
   }, { batch: 500 });
+  return n;
+}
+
+/** Job 34: an acting AI agent's certification: its end is told to the company admins 14 days ahead, once for each certification, and an agent
+ *  whose certification ended is lowered (and they are told) without waiting for somebody to open the AI Assistant. */
+export async function agentCertification(t: WsTx, c: ExpiryCtx): Promise<number> {
+  const ids = admins(c).map((m) => m.id); const swept = await sweepCerts(t, ids); if (swept.more) c.more = true; let n = swept.changed;
+  const due: { a: Agent; until: number; key: string }[] = [];
+  await t.scan<Agent>("agent", { autonomy: { in: LADDER.slice(1) } }, (b) => { for (const { data: a } of b) if (certDueSoon(a.certifiedUntil, t.now)) due.push({ a, until: a.certifiedUntil, key: `agent-cert.${a.id}.${a.certifiedUntil}` }); }, { batch: 500 });
+  const all = await unstamped(t, due, (x) => x.key); const now = all.slice(0, UNIT_MAX); if (all.length > now.length) c.more = true;
+  for (const { a, until, key } of now) {
+    n++; await stamp(t, key); await t.audit("assistant.agent.recertification_due", `${a.name}: certified until ${isoDayOf(until)}`, "System", true);
+  }
+  if (now.length) await tell(t, c, ids, certDueText(now.map(({ a, until }) => ({ name: a.name, until }))), AGENTS_PAGE);
   return n;
 }
 

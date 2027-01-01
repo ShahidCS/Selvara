@@ -144,17 +144,17 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
   },
   risks: {
     id: "risks", label: "Risk register", module: "risk", stepUpDefault: false, list: "ws/data/risk", rows: (b) => riskNormRows(b?.risks ?? []),
-    columns: [{ header: "ID", value: (r) => r.id }, { header: "Title", value: (r) => r.title }, { header: "Category", value: (r) => r.cat }, { header: "Team", value: (r) => r.team },
-      { header: "Jurisdiction", value: (r) => r.jur }, { header: "Owner", value: (r) => r.owner }, { header: "Likelihood", value: (r) => r.l }, { header: "Impact", value: (r) => r.i },
+    columns: [{ header: "ID", value: (r) => r.id }, { header: "Title", value: (r) => r.title }, { header: "Category", value: (r) => r.cat },
+      { header: "Owner", value: (r) => r.owner }, { header: "Likelihood", value: (r) => r.l }, { header: "Impact", value: (r) => r.i },
       { header: "Current likelihood", value: (r) => r.cl }, { header: "Current impact", value: (r) => r.ci }, { header: "Residual likelihood", value: (r) => r.rl }, { header: "Residual impact", value: (r) => r.ri },
       { header: "Inherent score", value: sInh }, { header: "Current score", value: sCur }, { header: "Residual score", value: sRes }, { header: "Rating", value: (r) => rband(sCur(r)).name },
       { header: "Priority", value: priority }, { header: "Treatment", value: (r) => r.treat }, { header: "Status", value: (r) => r.status }, { header: "Review", value: (r) => r.review },
       { header: "Identified", value: (r) => r.identified }, { header: "Last reviewed", value: (r) => r.reviewed }, { header: "Board reference", value: (r) => board(r)?.ref ?? "" },
       { header: "Board date", value: (r) => board(r)?.date ?? "" }, { header: "Acceptance", value: riskAcceptState }],
     // the register's own filters above the table (features/risk/RiskRegister.tsx); "mine" is the person's own risks, by member id
-    search: (r) => `${r.id} ${r.title} ${r.cat} ${r.team} ${r.desc || ""}`,
+    search: (r) => `${r.id} ${r.title} ${r.cat} ${r.desc || ""}`,
     filters: {
-      rating: (r, want) => rband(sCur(r)).name === want, status: eq((r) => r.status), cat: eq((r) => r.cat), team: eq((r) => r.team), jur: eq((r) => r.jur),
+      rating: (r, want) => rband(sCur(r)).name === want, status: eq((r) => r.status), cat: eq((r) => r.cat),
       cell: (r, want) => {
         const m = /^(inh|res|cur):([1-5]):([1-5])$/.exec(want); if (!m) return false;
         if (r.status === "Accepted" || r.status === "Closed") return false;
@@ -306,7 +306,7 @@ export const EXPORT_DATASETS: Record<string, ExportDataset> = {
     columns: [{ header: "Test", value: (t) => t.id }, { header: "Name", value: (t) => t.name }, { header: "Source", value: (t) => t.source }, { header: "Supports controls", value: (t) => (t.controls ?? []).join(" ") },
       { header: "Cadence", value: (t) => t.cadence }, { header: "Result recorded", value: (t) => t.last }, { header: "Last evaluated", value: (t) => t.evaluated ?? "" }, { header: "Result", value: (t) => t.result }],
     search: (t) => `${t.id} ${t.name} ${t.source} ${(t.controls ?? []).join(" ")}`,
-    tab: (t, k) => testLabel(t.result) === k,
+    tab: (t, k) => (k === "signoff" ? !!t.pending : testLabel(t.result) === k), // "signoff": a Pass waiting for a second person
     filters: { source: eq((t) => t.source) },
   },
   "controls-matrix": {

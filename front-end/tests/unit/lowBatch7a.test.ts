@@ -14,7 +14,9 @@ import { decideApproval } from "@/lib/approvalKit";
 import { approvals } from "@/lib/approvals";
 import { demoNoticesFor } from "@/lib/demoNotices";
 import { ANSWER_LIB } from "@/lib/trustData";
-import { publishResource, subscribeUpdates, unsubscribeUpdates, isSubscribed } from "@/features/trust/services/trust";
+import { NEEDS_FILE } from "@/lib/trustSections";
+import { onePagePdf } from "./pdfFixture";
+import { publishResource, subscribeUpdates, toggleVisibility, uploadResourceFile, unsubscribeUpdates, isSubscribed } from "@/features/trust/services/trust";
 import { setIssueStatus } from "@/features/issues/services/issues";
 import { editAnswer, editAnswerBlock } from "@/features/questionnaires/services/questionnaires";
 
@@ -32,9 +34,9 @@ beforeEach(() => {
   d = { auth, store, dir, plat, sup: new MemorySupport(store, dir, plat), ws, files: new MemoryFileStore(), site: { origin: ORIGIN, rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock };
 });
 const PW = "Lantern-orbit-Quince-71";
-async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, query?: string): Promise<Res> {
-  const r: Req = { method, path: path.split("/").filter(Boolean), body, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {}, query: queryOf(query === undefined ? undefined : `?${query}`),
-    headers: { origin: ORIGIN, "content-type": "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };
+async function call(method: string, path: string, body: Record<string, unknown> = {}, cookie?: string, query?: string, raw?: Uint8Array): Promise<Res> {
+  const r: Req = { method, path: path.split("/").filter(Boolean), body, raw, ip: "198.51.100.7", cookies: cookie ? { [COOKIE]: cookie } : {}, query: queryOf(query === undefined ? undefined : `?${query}`),
+    headers: { origin: ORIGIN, "content-type": raw ? "application/octet-stream" : "application/json", "user-agent": "Mozilla/5.0 Chrome/140" } };
   return handle(d, r);
 }
 async function code(email: string) {
@@ -69,9 +71,11 @@ describe("GAP-062: members who subscribe are told in the app when a document is 
   type T = { approvals: { id: string; kind: string; status: string }[]; public: { subscribed: boolean } | null };
   const tdata = async (cookie: string) => body<T>(await call("GET", "ws/data/trust", {}, cookie));
   const told = (who: Who) => store.notices.filter((n) => n.userId === who.id && n.text.startsWith("The Trust Center published")).map((n) => n.text);
-  /** Jordan asks to publish a document publicly and Casey approves it (four-eyes). */
+  /** Jordan adds a document with its file and asks to make it public; Casey approves it (four-eyes). */
   async function publish(t: Awaited<ReturnType<typeof team>>, name: string) {
-    expect(body<{ pending: boolean }>(await call("POST", "ws/trust/resources", { name, access: "Public" }, t.jordan.cookie)).pending).toBe(true);
+    const { id } = body<{ id: string }>(await call("POST", "ws/trust/resources", { name }, t.jordan.cookie));
+    expect((await call("POST", `ws/trust/resources/${id}/file`, { name: "document.pdf" }, t.jordan.cookie, undefined, onePagePdf())).status).toBe(200);
+    expect(body<{ pending: boolean }>(await call("POST", `ws/trust/resources/${id}/visibility`, {}, t.jordan.cookie)).pending).toBe(true);
     const ap = (await tdata(t.jordan.cookie)).approvals.find((a) => a.kind === "trust.publish" && a.status === "Pending")!;
     expect((await four(t.casey.cookie, ap.id, "approve")).status).toBe(200);
   }
@@ -196,7 +200,9 @@ describe("the demonstration follows the same rules", () => {
     expect(isSubscribed(undefined)).toBe(false);
     await subscribeUpdates("jordan@acme.example"); expect(isSubscribed(undefined)).toBe(true);
     await expect(subscribeUpdates("jordan@acme.example")).rejects.toThrow("You are already subscribed.");
-    await publishResource("Demo bridge letter", "Public");
+    await expect(publishResource("Demo bridge letter", "Public")).rejects.toThrow(NEEDS_FILE);
+    await publishResource("Demo bridge letter"); const i = DATA.trust.findIndex((x: { name: string }) => x.name === "Demo bridge letter");
+    await expect(toggleVisibility(i)).rejects.toThrow(NEEDS_FILE); await uploadResourceFile(i, new File(["Synthetic"], "bridge-letter.txt")); await toggleVisibility(i);
     const ap = approvals.get().list.find((a) => a.kind === "trust.publish" && a.status === "Pending" && a.payload.name === "Demo bridge letter")!;
     appStore.set({ role: "admin2" }); decideApproval(ap.id, "approve", "Checked the letter wording");
     expect(demoNoticesFor("Jordan Avery").filter((n) => n.text === 'The Trust Center published "Demo bridge letter". Open it to read the document.')).toHaveLength(1);

@@ -8,9 +8,13 @@ import { useLayer } from "@/hooks/useLayer";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { HELP_ARTICLES, articleById, searchArticles, type HelpArticle } from "@/data/helpArticles";
 import { roleOf } from "@/lib/rbac";
-import { useGo, useRoute } from "@/lib/route";
+import { useGo, useRoute, useRouteAgain } from "@/lib/route";
 import { useApp } from "@/lib/store";
+import { questionPath } from "@/lib/helpRules";
+import { unlessTyped } from "@/lib/unlessTyped";
+import { opensFor } from "./opensFor";
 import * as svc from "@/services/help";
+import { useNoticeFeed } from "@/services/notices";
 
 const HOME = { href: "/help", label: "Help centre" };
 const when = (ms: number) => new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -18,9 +22,9 @@ const useStaff = () => roleOf(useApp((s) => s.role)).spaces.includes("admin");
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export default function HelpModule() {
-  const { param } = useRoute();
+  const { param, sub } = useRoute();
   if (param === "ask") return <AskPage />;
-  if (param === "questions") return <MyQuestions />;
+  if (param === "questions") return <MyQuestions asked={sub} />;
   if (param) { const a = articleById(param); return a ? <ArticlePage key={param} a={a} /> : <Page title="Article not found" back={HOME}><Empty icon="search" title="No such article">The link may be old. Search the Help centre instead.</Empty></Page>; }
   return <HelpHome />;
 }
@@ -76,7 +80,7 @@ function HelpHome() {
 }
 
 function ArticlePage({ a }: { a: HelpArticle }) {
-  const go = useGo(); const staff = useStaff();
+  const go = useGo(); const staff = useStaff(); const role = useApp((s) => s.role);
   const related = HELP_ARTICLES.filter((x) => x.topic === a.topic && x.id !== a.id).slice(0, 3);
   return (
     <Page title={a.title} sub={a.summary} back={HOME} eyebrow={svc.topicName(a.topic)}>
@@ -84,7 +88,7 @@ function ArticlePage({ a }: { a: HelpArticle }) {
         <div className="help-article-grid">
           <article className="card help-article"><div className="c-body">
             {a.body.map((b, i) => (Array.isArray(b) ? <ul key={i}>{b.map((li) => <li key={li}>{li}</li>)}</ul> : <p key={i}>{b}</p>))}
-            {a.open && !(staff && a.open.href.startsWith("/ws/")) ? <p><button className="btn btn-secondary" onClick={() => go(a.open!.href)}>{a.open.label}<Icon name="chevron" /></button></p> : null}
+            {a.open && opensFor(role, a.open.href) ? <p><button className="btn btn-secondary" onClick={() => go(a.open!.href)}>{a.open.label}<Icon name="chevron" /></button></p> : null}
           </div></article>
           <aside className="rec-side">
             {related.length ? <div className="card"><div className="c-head"><h2>Related guides</h2></div><div className="c-body"><ArticleList list={related} /></div></div> : null}
@@ -122,7 +126,7 @@ function AskPage() {
     const open = (await svc.myQuestions().catch(() => [])).filter((x) => x.status !== "Closed").length;
     const why = svc.askBlock(subject, body, topic, open); if (why) { setErr(why); return; }
     setBusy(true); setErr("");
-    try { const q = await svc.ask(subject, body, topic); allowLeave(); L.toast(`Question ${q.ref} sent to Selvara support`); go(`/help/questions?q=${encodeURIComponent(q.id)}`); }
+    try { const q = await svc.ask(subject, body, topic); allowLeave(); L.toast(`Question ${q.ref} sent to Selvara support`); go(questionPath(q.id)); }
     catch (x) { setBusy(false); setErr(message(x, "The question could not be sent. Try again.")); }
   };
   return (
@@ -145,11 +149,13 @@ function AskPage() {
   );
 }
 
-function MyQuestions() {
+/** `asked`: the question a notice or an email opens (an email sent earlier names it as ?q=). */
+function MyQuestions({ asked }: { asked: string | null }) {
   const go = useGo(); const L = useLayer(); const staff = useStaff();
   const [list, setList] = useState<svc.HelpQ[] | null>(null); const [err, setErr] = useState(""); const [n, setN] = useState(0);
-  const focus = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q");
-  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff]);
+  const newest = useNoticeFeed().items[0]?.id; const again = useRouteAgain();
+  const focus = asked ?? (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("q"));
+  useEffect(() => { let on = true; if (staff) return; svc.myQuestions().then((x) => { if (on) { setList(x); setErr(""); } }, (e) => { if (on) setErr(message(e, "Could not load your questions")); }); return () => { on = false; }; }, [n, staff, asked, again, newest]); // read again for a question's address, also when its link is opened again, and when a notice arrives: an answer may have come
   if (staff) return <Page title="My questions" back={HOME}><Empty icon="message" title="Questions come from company workspaces">Platform staff answer them in the Admin Console, under Customers, Support questions.</Empty></Page>;
   const refresh = () => setN((x) => x + 1);
   return (
@@ -157,24 +163,26 @@ function MyQuestions() {
       <div className="scroll" style={{ overflow: "auto", display: "flex", flexDirection: "column", gap: 12 }}>
         {err ? <p className="advisory" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
         {!list ? (err ? null : <Skeleton />) : !list.length ? <Empty icon="message" title="No questions yet">When you ask Selvara support a question, it appears here with the answer.</Empty>
-          : list.map((q) => <QuestionCard key={q.id} q={q} open={q.id === focus || list.length === 1} onChange={refresh} L={L} />)}
+          : list.map((q) => <QuestionCard key={q.id} q={q} open={q.id === focus || list.length === 1} again={q.id === focus ? again : 0} onChange={refresh} L={L} />)}
       </div>
     </Page>
   );
 }
 
-function QuestionCard({ q, open, onChange, L }: { q: svc.HelpQ; open: boolean; onChange: () => void; L: ReturnType<typeof useLayer> }) {
+function QuestionCard({ q, open, again, onChange, L }: { q: svc.HelpQ; open: boolean; /** Changes when the link to this question is opened again. */ again: number; onChange: () => void; L: ReturnType<typeof useLayer> }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  const run = async (f: () => Promise<unknown>, done: string) => { setBusy(true); setErr(""); try { await f(); setText(""); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
+  const card = useRef<HTMLDetailsElement>(null); useEffect(() => { if (again && card.current) card.current.open = true; }, [again]);
+  /** `sent`: the change sends the reply; closing the question does not, so a reply that is not sent stays. */
+  const run = async (f: () => Promise<unknown>, done: string, sent = false) => { setBusy(true); setErr(""); try { await f(); if (sent) setText(unlessTyped(text, "")); L.toast(done); onChange(); } catch (e) { setErr(message(e, "That did not work. Try again.")); } finally { setBusy(false); } };
   return (
-    <details className="card help-q" open={open}>
+    <details ref={card} className="card help-q" open={open}>
       <summary className="c-head"><span className="help-q-h"><span className="strong">{q.subject}</span><span className="cell-sub">{q.ref} · {svc.topicName(q.topic)} · updated {when(q.updatedAt)}</span></span><StatusChip s={q.status === "Answered" ? "Answered" : q.status} /></summary>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <ol className="help-thread" aria-label={`Messages on ${q.ref}`}>
           {q.messages.map((m, i) => <li key={i} className={m.staff ? "staff" : undefined}><span className="cell-sub"><span className="strong">{m.staff ? `${m.by} · Selvara support` : m.by}</span> · {when(m.at)}</span><p>{m.text}</p></li>)}
         </ol>
         {q.status !== "Closed" ? (
-          <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.followUp(q.id, text), "Reply sent"); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <form onSubmit={(e) => { e.preventDefault(); void run(() => svc.followUp(q.id, text), "Reply sent", true); }} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label className="vh" htmlFor={`hf-${q.id}`}>Reply to {q.ref}</label>
             <textarea id={`hf-${q.id}`} className="input" rows={2} maxLength={svc.BODY_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a reply" />
             <div className="btngrp"><button className="btn btn-secondary sm" type="submit" disabled={busy || !text.trim()}>Send reply</button>

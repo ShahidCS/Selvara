@@ -167,10 +167,13 @@
   "sod": [
     "Create, suspend and reactivate are four-eyes between two different platform super admins, each in a live elevation: the requester can never approve or reject (server rule and database trigger on approval_votes); one vote decides; reason >= 10 characters; requests expire after 24 hours.",
     "The database applies the change only inside the approving transaction and re-checks that the approver is an elevated super admin (platform_create_company, platform_set_company_status, platform_admin_invite_link). Row level security also refuses the application role any direct write to companies without a live elevation of an active platform super admin, and any write to platform staff (migration 0021, GAP-079).",
+    "Assisted requests: an elevated super admin decides a company's people decision while it has no second admin, and the MFA reset or password recovery of an ordinary member while nobody else there could approve it (owner decision 2026-12-30, draft for compliance review; SOD_MATRIX sections 4 and 23). A reason of at least 10 characters; never somebody who belongs to the company or asked for the reset; refused once the company can decide it itself; recorded in both logs.",
     "Emailing the first admin's invitation link is a single elevated super admin action; the link goes only by email.",
     "A request is refused when no second active super admin exists. Platform staff can never be a company admin (checked on request and in the database).",
-    "Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person.",
-    "Help inbox answers and status changes need no elevation and no second person (read-mostly support work)."
+    "A company in its closure's export window is reactivated or closed only through its closure: its row leads to Closures, and the server refuses both actions.",
+    "Support sessions are not elevations for changes: read-only, customer-granted, logged in the customer's own log; one live elevation or session per person. The page says why a session it showed is over: the company ended the access, the company is suspended or closed, or the time ran out.",
+    "Help inbox answers and status changes need no elevation and no second person (read-mostly support work).",
+    "Staff answer, close or reopen a help question only after reading the asker's last message: the request carries when the question last changed on their screen, and the server refuses it (409) when the asker has written since. The inbox always holds every open question, the longest waiting first; older answered and closed ones are loaded with Show older."
   ],
   "deletion": [
     "A company is deleted only through a closure (GAP-077): two elevated super admins close it, it is suspended at once, its admins and owners may read and export for 30 days (an admin may also place a legal hold, and allow once or refuse a colleague's flagged export), and then, unless a legal hold is active, the purge job has the database delete its workspace records, files named in them, settings, memberships, invitations, requests and audit chain (close_company_delete, after a platform audit entry). The company row (code, name, status Closed) and its billing records are kept; the application role still has no DELETE on tenants. Suspension alone keeps all data.",
@@ -180,8 +183,13 @@
   "notifications": [
     {
       "trigger": "Create / suspend / reactivate requested",
-      "recipients": "none (listed under Requests for the other super admins)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (kind, requester and company; reminded at the first scheduled run after half and after 90 percent of its 24 hours, job 33); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
+    },
+    {
+      "trigger": "A company with one admin asks Selvara for a people decision, or for the reset or password recovery of a member that nobody else there could approve",
+      "recipients": "every active Platform Super Admin: the company and the kind of decision, never the person or address; reminded at the first scheduled run after half and after 90 percent of its time; one company costs each at most three emails and ten notices an hour, and every request stays in the list; the requester reads the outcome",
+      "channel": "in-app and email (the outcome in-app only)"
     },
     {
       "trigger": "Email first admin pressed",
@@ -194,6 +202,16 @@
       "channel": "none"
     },
     {
+      "trigger": "A change of a company's plan tier or locked settings approved",
+      "recipients": "the company's active Company Admins, in that company: the old and the new tier and how many settings are locked, never who asked or why",
+      "channel": "in-app and email (no email while the company is suspended)"
+    },
+    {
+      "trigger": "A company closure approved or cancelled, and at least 7 days and 1 day before the deletion (job 31)",
+      "recipients": "the Company Owner and every active Company Admin (the date, never why). While the company has neither, nobody is told, the platform log says so, and the notice goes out as soon as there is one",
+      "channel": "email and in-app"
+    },
+    {
       "trigger": "Support session started, viewed, ended",
       "recipients": "the company (entries in its own audit log, listed in Team & Rules, Support access; an end by a revoke or by its time is recorded with that cause, by System)",
       "channel": "in-app (audit log)"
@@ -204,8 +222,13 @@
       "channel": "email"
     },
     {
-      "trigger": "Help question answered",
-      "recipients": "the asker",
+      "trigger": "The asker of a help question replies",
+      "recipients": "the support inbox address, when SUPPORT_INBOX_EMAIL is set (reference, subject, link only), and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most",
+      "channel": "email and in-app"
+    },
+    {
+      "trigger": "Help question answered, closed or reopened",
+      "recipients": "the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended)",
       "channel": "in-app and email"
     }
   ],
@@ -252,8 +275,13 @@
     },
     {
       "event": "approval.platform-audit-chain-clear.*",
-      "when": "the repair of a broken audit chain is asked for and decided under Platform requests (BP-032, see Platform Security)",
+      "when": "the repair of a broken audit chain is asked for (Platform Security) and decided here, under Requests (BP-032, see Platform Security)",
       "fields": "actor, time, chain, entry, reason, ticket"
+    },
+    {
+      "event": "platform.company.closure_notice",
+      "when": "a closure notice or reminder was sent, or there was nobody to tell (once)",
+      "fields": "actor System, company code and name, stage, how many admins, emails sent and not sent"
     }
   ],
   "edgeCases": [
@@ -337,7 +365,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const companyList = staff(async (d, _r, c) => {",
+          "find": "const companyList = staff(async (d, r, c) => {",
           "what": "list: any platform staff"
         },
         {
@@ -582,9 +610,14 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Elevated; never the requester (server rule and database trigger); one vote with a reason >= 10 characters within 24 h; the database re-checks the approver's elevation when it applies the change."
+        "super": "Elevated; never the requester (server rule and database trigger); one vote with a reason >= 10 characters within 24 h; the database re-checks the approver's elevation when it applies the change. Assisted requests of companies too, member resets included."
       },
       "sources": [
+        {
+          "file": "front-end/src/server/assistedReset.ts",
+          "find": "export async function decideReset(",
+          "what": "the reset or recovery of a member that nobody else in the company could approve"
+        },
         {
           "file": "front-end/src/server/admin.ts",
           "find": "const approvalDecide = elevated(async (d, r, c) => {",
@@ -1110,7 +1143,7 @@
         },
         {
           "file": "front-end/src/server/admin.ts",
-          "find": "const id = await d.plat.requestApproval(c.p.id, { kind: REINVITE_KIND, title, subject: co.id,",
+          "find": "const id = await requestDecision(d, c.p, { kind: REINVITE_KIND, title, subject: co.id,",
           "what": "a platform request another elevated super admin approves (24 h)"
         },
         {
@@ -1130,7 +1163,7 @@
       "action": "Withdraw own platform request",
       "cells": {
         "super": "C",
-        "support": "N",
+        "support": "C",
         "admin": "N",
         "owner": "N",
         "analyst": "N",
@@ -1141,7 +1174,8 @@
         "billing": "N"
       },
       "notes": {
-        "super": "Only the requester, only while pending, in a live elevation."
+        "super": "Only the requester, only while pending, in a live elevation; their own MFA reset, password recovery or log export request without one.",
+        "support": "Only their own MFA reset, password recovery or log export request, while pending (the Requests list sends each to its own route)."
       },
       "sources": [
         {
@@ -1163,6 +1197,21 @@
           "file": "front-end/src/server/admin.ts",
           "find": "if (!c.a.platform) return err(403, \"Not permitted.\");",
           "what": "Admin Console routes (admin.ts): platform staff only, 403 for any company session"
+        },
+        {
+          "file": "front-end/src/server/admin8.ts",
+          "find": "const mfaWithdraw = staff(async (d, r, c) => {",
+          "what": "MFA reset and password recovery: the requester, no elevation"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const exportWithdraw = staff(async (d, r, c) => {",
+          "what": "log export: the requester, no elevation"
+        },
+        {
+          "file": "front-end/src/services/platform.ts",
+          "find": "const WITHDRAW: Record<string, string> =",
+          "what": "the Requests list uses those routes"
         }
       ],
       "extra": true
@@ -1277,6 +1326,37 @@
           "file": "front-end/src/server/helpdesk.ts",
           "find": "\"GET help/questions\": mine, \"POST help/questions\": ask,",
           "what": "company-side routes"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Set a company's plan tier or setting locks (four-eyes)",
+      "cells": {
+        "super": "C",
+        "support": "N",
+        "admin": "N",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "super": "Elevated; the tier, a reason for each lock, a reason and a ticket; not for a closed company; one request at a time; applied when a different elevated super admin approves, who reads each locked setting and its reason."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "const governanceRequest = elevated(async (d, r, c) => {",
+          "what": "elevated platform super admins only"
+        },
+        {
+          "file": "front-end/src/server/admin.ts",
+          "find": "gov.set(x.id, governanceDiff(",
+          "what": "the approver reads what the request changes, setting by setting"
         }
       ],
       "extra": true

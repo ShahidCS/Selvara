@@ -104,6 +104,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 ## 6. Approval and segregation of duties
 
 - No approvals. Only the asker sees their questions (not even their company admins); platform staff see every question but nothing else of the company. The database enforces asker-only access for members, staff-only answers, and that who asked, the company, subject and topic never change.
+- Platform staff answer, close or reopen a question only when they have read the asker's last message: otherwise the server refuses and asks them to read it first.
 
 ## 7. Delete and retention
 
@@ -114,7 +115,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | A question is asked | the support inbox address, when configured | email (reference, company, subject and a link) |
-| Support answers a question | the asker | in-app and email (the answer stays in Selvara) |
+| The asker follows up | the support inbox address, when configured, and the staff member who answered last, while they are platform staff; of three replies an hour on one question at most | email (reference, company, subject and a link; never the reply) and in-app |
+| Support answers, closes or reopens a question | the asker, while an active member of the company they asked in; the notice shows in that company only and opens the question (no email while the company is suspended) | in-app and email (the answer stays in Selvara) |
 
 ## 9. Audit log events
 

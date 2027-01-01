@@ -3,7 +3,9 @@ import { Chip, DataTable, Empty, Icon, type DTColumn } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { domainClaimBlock, normalDomain, RECHECK_DAYS, UNVERIFY_AFTER } from "@/lib/ssoDomains";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/team";
+import { useClosingWhy, WhileClosing } from "@/components/kit/ClosingBanner";
 
 /* SSO phase S1 (docs/architecture/SSO_SCIM_PLAN.md section 4.1; SOD_MATRIX section 35): the company's email domains. An admin adds one and
    publishes the TXT record shown; Verify looks it up. Single sign-on and SCIM (later phases) will accept only addresses in Verified domains.
@@ -17,7 +19,7 @@ const STATUS: Record<svc.DomainView["status"], React.ReactNode> = {
 };
 
 export function ApiSsoDomains() {
-  const L = useLayer();
+  const L = useLayer(); const closing = useClosingWhy();
   const [data, setData] = useState<svc.DomainsView | null>(null); const [loadErr, setLoadErr] = useState("");
   const [domain, setDomain] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState<string | null>(null);
   const load = () => svc.getDomains().then((x) => { setData(x); setLoadErr(""); }, (e) => setLoadErr(apiMessage(e, "Could not load the domains")));
@@ -31,7 +33,7 @@ export function ApiSsoDomains() {
     e.preventDefault(); setErr("");
     const block = domainClaimBlock(typed, listed); if (block) { setErr(block); return; }
     setBusy("add");
-    try { const x = await svc.addDomain(typed); setDomain(""); L.toast(`${x.domain} added. Publish its TXT record, then choose Verify.`); await load(); }
+    try { const x = await svc.addDomain(typed); setDomain(unlessTyped(domain, "")); L.toast(`${x.domain} added. Publish its TXT record, then choose Verify.`); await load(); }
     catch (x) { setErr(apiMessage(x, "Could not add the domain")); }
     finally { setBusy(null); }
   };
@@ -59,7 +61,7 @@ export function ApiSsoDomains() {
       </span>) },
     { key: "by", header: "Added by", value: (r) => r.createdBy, render: (r) => r.createdBy },
   ];
-  const noEdit = data.canEdit ? null : "Only the Company Owner, or an admin they asked to manage settings, changes domains.";
+  const noEdit = closing ?? (data.canEdit ? null : "Only the Company Owner, or an admin they asked to manage settings, changes domains.");
   return (
     <section aria-labelledby="sso-dom-h">
       <div className="sectitle" id="sso-dom-h" style={{ marginTop: 0 }}>Verified domains</div>
@@ -76,12 +78,12 @@ export function ApiSsoDomains() {
         ]} />
       {data.canEdit ? (
         <>
-          <form onSubmit={add} noValidate style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "end", marginTop: 8, maxWidth: 520 }}>
+          <WhileClosing><form onSubmit={add} noValidate style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "end", marginTop: 8, maxWidth: 520 }}>
             <div className="field" style={{ margin: 0 }}><label htmlFor="sso-dom">Email domain</label>
               <input className="input" id="sso-dom" placeholder="acme.example" maxLength={253} autoComplete="off" spellCheck={false} value={domain}
                 onChange={(e) => { setDomain(e.target.value); setErr(""); }} aria-invalid={!!(err || why)} aria-describedby={err || why ? "sso-dom-err" : undefined} /></div>
             <button type="submit" className="btn btn-secondary" disabled={busy === "add"}><Icon name="plus" />Add domain</button>
-          </form>
+          </form></WhileClosing>
           <p className="field help" id="sso-dom-err" role="alert" style={{ color: "var(--bad-ink)", display: err || why ? "block" : "none", marginTop: 6 }}>{err || why ? <><Icon name="alert" /> {err || why}</> : null}</p>
         </>
       ) : <p className="field help" style={{ marginTop: 8 }}><Icon name="access" /> {noEdit}</p>}

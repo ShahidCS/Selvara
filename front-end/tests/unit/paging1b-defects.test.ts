@@ -125,6 +125,7 @@ describe("paging phase 1b: Trust Center limits past the list's limit", () => {
     newest("trust-sub", jordan.id, { userId: jordan.id, at: "2027-01-01" }); // a member's subscription: no address, never emailed
     await call("POST", "ws/trust/resources", { name: "SOC 2 report", access: "On request, NDA" }, jordan.cookie);
     const res = body<{ resources: { id: string }[] }>(await call("GET", "ws/data/trust", {}, jordan.cookie)).resources[0];
+    await ws.tx(sys(), clock, async (t) => { const x = (await t.get<object>("trust-resource", res.id))!; await t.update("trust-resource", res.id, { ...x.data, file: { path: `${ACME}/TRUST/a.pdf`, name: "a.pdf", size: 1, type: "application/pdf" } }, x.version); });
     await call("POST", `ws/trust/resources/${res.id}/visibility`, {}, jordan.cookie);
     const ap = body<{ approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/trust", {}, jordan.cookie)).approvals.find((a) => a.kind === "trust.publish" && a.status === "Pending")!;
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }); onSend = () => { vi.setSystemTime(Date.now() + 40); }; // each email takes 40 ms of the budget

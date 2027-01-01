@@ -5,6 +5,7 @@ import { apiMessage } from "@/components/kit/serverRequests";
 import { REASON_MIN } from "@/lib/rules";
 import { policyWindowText } from "@/lib/rulesWs";
 import { useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/policyWindow";
 
 /* Owner decision 2026-12-06 (evening, "make it configurable"): the policy approval window, in Team & Rules › Policy approvals. How long the
@@ -34,7 +35,7 @@ export function PolicyWindow({ manage }: { manage: boolean }) {
     setBusy(true);
     try {
       const out = await svc.setPolicyWindow(chosen, reason.trim());
-      setPick(null); setReason(""); setFormErr("");
+      setPick(unlessTyped(pick, null)); setReason(unlessTyped(reason, "")); setFormErr("");
       L.toast(out.pending ? "Sent for approval: a second company admin decides" : `Policy approval window: ${policyWindowText(out.hours)}`);
       await load();
     } catch (e) { setFormErr(apiMessage(e, "Could not change the policy approval window")); }

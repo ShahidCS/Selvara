@@ -135,6 +135,8 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
       ]} />
       {!review && r.ackStatus ? <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><AckChip s={r.ackStatus} />{r.ack ? <span className="sub" style={{ fontSize: "var(--type-caption-size)" }}>You acknowledged v{r.ver} on <When at={r.ack.at} /></span> : null}</div> : null}
       {review && r.bindingBroken ? <p className="errmsg" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>The text changed after it was approved, so that approval no longer counts. Publishing returns it to review for a new decision.</span></p> : null}
+      {/* an emergency change of the policy is undecided: why this person cannot approve, or that they may because nobody else could */}
+      {review && (r.approveWhy || r.nextNote) ? <p className="field help form-msg" role="note" style={{ margin: 0 }} data-testid="next-approval"><Icon name="alert" /><span>{r.approveWhy ? `${r.approveWhy} You can request changes or reject it.` : r.nextNote}</span></p> : null}
       {diff ? <Switch checked={marks} onChange={setMarks} label={`Mark the changes against v${r.previous!.ver}`} id="pv-marks" /> : null}
       <div>
         {/* the text takes the first focus, so a keyboard or screen-reader user starts with it (and scrolls it with the arrow, Page and End keys) */}
@@ -184,7 +186,7 @@ function ViewerBody({ load, decide, initial }: ViewerOpts) {
           <button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button>
           <button className="btn btn-secondary" disabled={!end || busy} aria-describedby={gate} onClick={() => decideNow({ kind: "defer", remarks: text })}>Save and decide later</button>
           {r.status === "Approved" ? <button className="btn btn-primary" disabled={!end || busy} aria-describedby={gate} onClick={() => decideNow({ kind: "publish" })}><Icon name="ext" />Publish</button>
-            : <button className={`btn ${choice === "reject" ? "btn-danger" : "btn-primary"}`} disabled={!end || busy} aria-describedby={gate} onClick={confirm}>{choice === "approve" ? "Approve (immutable)" : choice === "changes" ? "Request changes" : "Reject"}</button>}
+            : <button className={`btn ${choice === "reject" ? "btn-danger" : "btn-primary"}`} disabled={!end || busy || (choice === "approve" && !!r.approveWhy)} title={(choice === "approve" && r.approveWhy) || undefined} aria-describedby={gate} onClick={confirm}>{choice === "approve" ? "Approve (immutable)" : choice === "changes" ? "Request changes" : "Reject"}</button>}
         </> : <button className="btn btn-secondary" onClick={() => L.closeLayer()}>Close</button>}
       </LayerFoot>
     </div>

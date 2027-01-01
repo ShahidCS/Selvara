@@ -153,7 +153,7 @@
   "steps": [
     "**Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited",
     "**Company Admin or Owner** maps the control to framework requirements → readiness counts it",
-    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail",
+    "**Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail; no issue is opened by itself: the page of a failing control lists the open issues linked to it, or says that there is none, and offers a new one",
     "For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement",
     "**Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days",
     "**Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)"
@@ -170,7 +170,7 @@
     "A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.",
     "Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29).",
     "Exceptions and attestations stay on the control record; nothing is deleted.",
-    "A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap)."
+    "A mapped requirement code is removed on the control's page (Remove beside the code), by whoever may add one; a catalogue code can also be removed on the framework's page (unmap). The dialog suggests the framework's codes and warns about one it does not know: it is kept as Unresolved and never counts towards readiness."
   ],
   "notifications": [
     {
@@ -179,14 +179,14 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Control set to Fail manually, or a manual test result recorded as Fail",
-      "recipients": "the company's webhook subscribers (control.failed)",
+      "trigger": "Control set to Fail manually, a test result recorded as Fail (by a person or a sync), or a control moved to Fail by a check already failing when it was linked",
+      "recipients": "the company's webhook subscribers (control.failed), once for each failure",
       "channel": "webhook (company-configured)"
     },
     {
-      "trigger": "Exception requested, approved, rejected or expired",
-      "recipients": "Nobody (the request shows on the control page)",
-      "channel": "none"
+      "trigger": "Exception approved, rejected or expired undecided",
+      "recipients": "the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page, in its Activity, in the shared audit log and in the evidence package, never who decided it or why; a request that nobody could decide is refused when it is made",
+      "channel": "in-app"
     },
     {
       "trigger": "A control starts to fail (BP-014)",
@@ -201,6 +201,26 @@
     {
       "trigger": "A Pass fell to Needs evidence because its last check went",
       "recipients": "the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A control leaves Pass because accepted evidence stopped counting (it expired, was changed or was deleted)",
+      "recipients": "the control's owner, in one notice that names every control of theirs that left Pass together (the company admins when the owner is not an active member), unless they made the change. The evidence's collector and reviewer are told of the expiry as well. Whoever's role does not open the page gets no link and is told whom to ask",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A test Pass is recorded that needs sign-off",
+      "recipients": "everyone who may sign it off: active Company Admins, Process Owners and Risk Analysts who did not record it and own no control it covers; it is also a decision in their My Work",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A Pass waits for sign-off (on the test's due and overdue days, and once a week)",
+      "recipients": "the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses. After a Pass was returned the control owners, and once overdue their managers, are told at the next run what the test needs",
+      "channel": "in-app, scheduler job 1"
+    },
+    {
+      "trigger": "A waiting Pass is confirmed or returned",
+      "recipients": "the person who recorded it",
       "channel": "in-app"
     }
   ],
@@ -236,6 +256,11 @@
       "fields": "actor, time, target '<id> → <framework> <ref>', IP <IP>"
     },
     {
+      "event": "control.mapping.removed",
+      "when": "A mapped code removed on the control",
+      "fields": "actor, time, target '<id> ✕ <framework> <ref>', IP <IP>"
+    },
+    {
       "event": "control.owner.changed",
       "when": "Owner changed",
       "fields": "actor, time, target '<id>: <from> → <to>', IP <IP>"
@@ -259,6 +284,11 @@
       "event": "control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*)",
       "when": "Archive, restore and delete (BP-015)",
       "fields": "actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP <IP>"
+    },
+    {
+      "event": "test.signoff.reminded",
+      "when": "a Pass still waits for sign-off (once a week)",
+      "fields": "System, the test, when the Pass was recorded and by whom"
     }
   ],
   "edgeCases": [
@@ -286,7 +316,7 @@
   "specific": [
     {
       "q": "Who maps controls to frameworks?",
-      "a": "A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review."
+      "a": "A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness; the same route with on: false removes a code) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review."
     },
     {
       "q": "Who changes implementation status?",
@@ -310,7 +340,7 @@
     "Demonstration 'Run now' simulates a run; production only re-evaluates, and adds 'Record result' for manual tests.",
     "Demonstration 'Create Tasklane ticket' makes a simulated ticket; production disables it (no ticketing integration).",
     "The demonstration compares the control owner and the exception requester by name; production by user id.",
-    "The demonstration lets requirement and control mappings drift; production keeps both sides in step."
+    "In the demonstration a mapping changed on the framework's page does not change the control's own list; one changed on the control's page changes both, as in production."
   ],
   "actions": [
     {
@@ -434,14 +464,14 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions.",
+        "admin": "Only mappings can be added or removed; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions.",
         "owner": "Same as admin."
       },
       "sources": [
         {
           "file": "front-end/src/server/ws/assurance.ts",
           "find": "if (action === \"mappings\") {",
-          "what": "add a framework mapping (admin or owner)"
+          "what": "add or remove a framework mapping (admin or owner)"
         },
         {
           "file": "front-end/src/server/ws/assurance.ts",
@@ -1276,13 +1306,13 @@
           "what": "sign off or return"
         },
         {
-          "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (p.byId === c.actor.id) refuse(TEST_SIGNOFF_SELF);",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "runTestsBlock(role) ?? (isTester ? TEST_SIGNOFF_SELF",
           "what": "not the tester"
         },
         {
-          "file": "front-end/src/server/ws/assurance.ts",
-          "find": "if (owned.length) refuse(`Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else signs its result off.`);",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": ": owned.length ? `Segregation of duties: you own ${owned.join(\", \")}, which this test covers, so someone else signs its result off.` : null);",
           "what": "not the owner of a covered control"
         }
       ],

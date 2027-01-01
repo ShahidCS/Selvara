@@ -8,8 +8,10 @@ import { roleBlock } from "@/lib/rulesWs";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import type { AuditRow, Deps } from "../types";
 import { seatRefusal } from "../seats";
-import { breakGlassWarning } from "../sso/breakGlass";
+import { afterLoss, leadsHeld } from "./afterLoss";
 import { invalid, missing, ok, refuse, str, txt, wsRoute, type WsHelpers } from "./common";
+import { tellResumed } from "../memberNotices";
+import { teamAsked } from "../teamOutcome";
 import { syncAfterResume } from "../scimGroups";
 import { outsideRefusal } from "../sso/enforce";
 import { endDelegations, endSessions, personOf, privileged } from "./people";
@@ -31,13 +33,14 @@ export function suspensionRoutes(h: WsHelpers) {
     const m = await target(d, me, r.path[2]); const reason = txt(r.body.reason, 300);
     const owner = (await d.dir.designations(me.tenantId, me.id)).owner === m.id; const admins = await d.dir.admins(me.tenantId, me.id);
     stop(suspendBlock({ self: m.id === me.id, status: m.status, owner, lastAdmin: admins.length === 1 && admins[0] === m.id, reason }));
+    const had = await leadsHeld(d, me.tenantId, m.id); // before the change, and before the unit of work (connGuard.ts)
     await d.ws.tx(me, d.now(), async (t) => {
       await endDelegations(t, m.id, "suspended");
       const done = await d.dir.suspendMember(me.tenantId, me.id, m.id, reason, t.now, entry(me, t.now, "member.suspended", `${m.name}; reason: ${reason}`)); // joins this unit of work
       if (done !== "ok") throw new WsConflict(suspendBlock({ self: false, status: done === "not-active" ? "changed" : "Active", owner: done === "owner", lastAdmin: done === "last-admin", reason })!);
     });
     await endSessions(d, m.id, me.tenantId, "Membership suspended");
-    return ok({ status: "Suspended", ...(await breakGlassWarning(d, me, m, "was suspended")) });
+    return ok({ status: "Suspended", ...(await afterLoss(d, me, m, "was suspended", had)) });
   });
   const resume = wsRoute(h, "team", async (d, r, c) => {
     const me = c.actor; refuse(roleBlock(me.role, "resuming a member", "admin"));
@@ -50,6 +53,7 @@ export function suspensionRoutes(h: WsHelpers) {
     const special = grantNeedsSecondAdmin(m.role) || (await d.ws.tx(me, now, async (t) => privileged(await personOf(d, t, m.id, rows))));
     if (!special) {
       if (!(await d.dir.resumeMember(me.tenantId, me.id, m.id, m.role, now, entry(me, now, "member.resumed", `${m.name}; reason: ${reason}`)))) throw new WsConflict("The member changed meanwhile. Reload and try again.");
+      await tellResumed(d, me.tenantId, m.id);
       await syncAfterResume(d, me.tenantId, me.ip, m.id, me.name);
       return ok({ pending: false });
     }
@@ -57,6 +61,7 @@ export function suspensionRoutes(h: WsHelpers) {
     const title = `Resume ${m.name} (privileged access)`;
     const id = await d.dir.requestApproval(me.tenantId, me.id, { kind: "team-resume", title, subject: m.id, payload: { userId: m.id, name: m.name, role: m.role, reason }, needs: 1, approverRoles: ["admin"], forbid: [m.id], ttlMs: RESUME_TTL_H * 3600_000 },
       now, entry(me, now, "approval.team-resume.requested", `${title}; reason: ${reason}`));
+    await teamAsked(d, { tenantId: me.tenantId, by: me, title, forbid: [m.id] });
     return { status: 202, body: { pending: true, id } };
   });
   return { "POST ws/members/:id/suspend": suspend, "POST ws/members/:id/resume": resume };

@@ -147,6 +147,7 @@ describe("an acceptance that waits, in the demonstration", () => {
     getApproval(r.pendingAcceptance.approvalId)!.expiresAt = Date.now() - 1; syncBoardEvidence(); expect(r.pendingAcceptance).toBeUndefined();
     expect(demoNoticesFor(nameOf("admin")).some((n) => /RK-T2 .*in time, so it did not take effect/.test(n.text))).toBe(true);
     await record(); as("admin2"); expect(await decideBoardEvidence("RK-T2", "approve", "Minutes and register checked")).toEqual({ ok: true }); expect(r.status).toBe("Accepted");
+    const done = /verified the Board evidence .* for risk RK-T2\. The risk is accepted\./; expect(["admin", "admin2"].map((x) => demoNoticesFor(nameOf(x)).filter((n) => done.test(n.text)).length)).toEqual([1, 0]);
   });
   it("ticking an action done records progress only, and a done action is not opened again", async () => {
     const r = put(); await record(); as("admin2");
@@ -158,9 +159,9 @@ describe("an acceptance that waits, in the demonstration", () => {
     const people = clone(DATA.people), issues = clone(DATA.issues), controls = clone(DATA.controls), policies = clone(DATA.policies), access = clone(DATA.access), ai = clone(DATA.ai);
     try {
       const recorder = nameOf("admin"); const leaver = "Sam Testowner", next = "Kim Testnext";
-      DATA.people.push({ id: "PE-T1", name: leaver, role: "Engineer", accounts: [] } as any, { id: "PE-T2", name: next, role: "Engineer", accounts: [] } as any);
+      DATA.people.push({ id: "PE-T1", name: leaver, role: "Engineer", accounts: [] } as any, { id: "PE-T2", name: next, role: "Engineer", wsRole: "Process Owner", accounts: [] } as any);
       const r = put(); r.owner = leaver; await record(); const ap = r.pendingAcceptance.approvalId; const n = logged("risk.acceptance.pending_cancelled").length;
-      as("admin2"); expect(await offboardPerson("PE-T1", next)).toMatchObject({ pending: false });
+      as("admin2"); expect(await offboardPerson("PE-T1", "PE-T2")).toMatchObject({ pending: false });
       expect(r).toMatchObject({ owner: next, review: "Draft", status: "Open" }); expect(r.pendingAcceptance).toBeUndefined(); expect(getApproval(ap)!.status).toBe("Withdrawn"); expect(logged("risk.acceptance.pending_cancelled")).toHaveLength(n + 1);
       const text = /acceptance of risk RK-T2 .*was cancelled: the owner changed/; for (const x of [recorder, next]) expect(demoNoticesFor(x).filter((y) => text.test(y.text)), x).toHaveLength(1);
       expect(await decideBoardEvidence("RK-T2", "approve", "Minutes and register checked")).toMatchObject({ ok: false }); expect(r.status).toBe("Open");

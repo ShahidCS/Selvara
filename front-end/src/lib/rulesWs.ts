@@ -2,6 +2,7 @@
  * state: the server calls them to enforce, the demonstration's services call them to explain (disabled buttons) and to refuse. One rule, two
  * callers, no drift. The caller decides who the person is: the server by user id, the demonstration by name. Messages are the ones people see.
  * Contract: docs/security/SOD_MATRIX.md; inventory: docs/architecture/inventory/. */
+import type { OwnerAccept } from "./governance";
 
 /** "Not permitted: <what> requires admin or owner." when `role` (a base role) is not one of `bases`. */
 export const roleBlock = (role: string, what: string, ...bases: string[]): string | null =>
@@ -251,6 +252,22 @@ export const TEST_EVIDENCE_BLOCK = "A Pass names the evidence it rests on: an ac
 /** BP-015: nothing is recorded on a test while every control it covers is archived. */
 export const TEST_ARCHIVED_BLOCK = "Every control this test covers is archived. Restore one first.";
 export const TEST_SIGNOFF_SELF = "Segregation of duties: you recorded this result, so someone else signs it off.";
+/** Why this person may not sign off (or return) a Pass that waits on a test, or null. `isTester`: they recorded it; `owned`: the controls it
+ *  covers that they own. The decision, My Work and the reminders read this one rule. */
+export const testSignoffBlock = (role: string, isTester: boolean, owned: readonly string[]): string | null => runTestsBlock(role) ?? (isTester ? TEST_SIGNOFF_SELF
+  : owned.length ? `Segregation of duties: you own ${owned.join(", ")}, which this test covers, so someone else signs its result off.` : null);
+/** The end of a lapsed Pass's note while a newer Pass waits for sign-off (server/controlJobs.ts); when that one is returned, the note asks for a test. */
+export const passWaitsNote = (day: string): string => `A Pass recorded on ${day} waits for sign-off.`;
+export const passReturnedNote = (note: string): string => note.replace(/A Pass recorded on \S+ waits for sign-off\.$/, "Test again.");
+/** What the people who may sign it off are told when a Pass is recorded, and again while it waits (one notice for all that wait for them). */
+export const testSignoffAskText = (by: string, id: string, name: string): string => `${by} recorded a Pass on test ${id} ${name.slice(0, 80)}; it needs someone else's sign-off. Confirm or return it.`;
+export const testSignoffWaitsText = (list: readonly { id: string; name: string; by: string; on: string; due?: string }[]): string =>
+  list.length === 1 ? `Test ${list[0].id} ${list[0].name.slice(0, 80)}: a Pass recorded on ${list[0].on} by ${list[0].by} waits for sign-off${list[0].due ? `, and the test was due ${list[0].due}` : ""}. Confirm or return it.`
+    : `${list.length} test Passes wait for your sign-off: ${nameList(list.map((x) => x.id))}. Confirm or return each one.`;
+/** What the company admins are told when nobody who may sign those Passes off is an active member. */
+export const testSignoffNobodyText = (list: readonly { id: string }[]): string =>
+  `${list.length === 1 ? `A Pass on test ${list[0].id} waits` : `Passes on ${list.length} tests wait`} for sign-off and nobody can give it: it needs an active Company Admin, Process Owner or Risk Analyst who did not record it and owns no control it covers${list.length === 1 ? "" : ` (${nameList(list.map((x) => x.id))})`}. Resume or invite one.`;
+export const testSignedOffText = (by: string, id: string, name: string): string => `${by} signed off your Pass on test ${id} ${name.slice(0, 80)}. It counts now.`;
 export const requestExceptionBlock = (role: string) => roleBlock(role, "requesting an exception", "admin", "owner");
 export const EXCEPTION_TTL_H = 24 * 14;
 export const EXCEPTION_MAX_DAYS = 366;
@@ -286,12 +303,26 @@ export const UNLINK_CHECK_REASON = "A reason for unlinking the check";
 export const statusFromTests = (results: string[]): string | null =>
   !results.length ? null : results.some((r) => r === "Fail") ? "Fail" : results.every((r) => r === "Pass") ? "Pass" : "Needs evidence";
 
+/** Who manages an engagement: its request list, what it shares and its stages. */
+export const manageAuditBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
+/** The refusal of an item of a request list asked from an auditor: the company provides what the audit asks for. */
+export const AUDIT_ITEM_AUDITOR = "Choose someone in the company: an External Auditor does not provide what the audit asks for.";
+/* ---------- an audit's request list (owner decision of 2026-12-29: a clear notice and a task, no linked evidence request) ---------- */
+/** What the person an item is asked from is told: what to send and to whom. */
+export const auditItemText = (by: string, audit: string, item: string): string => `${by} asked you for audit evidence (${audit.slice(0, 80)}): ${item.slice(0, 120)}. Send it to ${by}, who records it as received.`;
+/** Their task in My Work until the item is received. `by`: who asked, while they can record it as received (absent on older items); `mine`: they asked it of themselves. */
+export const auditItemTask = (p: { id: string; item: string; by?: string }, audit: { name: string }, mine: boolean): { title: string; detail: string } => ({
+  title: mine ? `Collect for the audit: ${p.item}` : `Send to ${p.by ?? "a Company Admin or Process Owner"}: ${p.item}`,
+  detail: `${p.id}, ${audit.name}. ${mine ? "Record it as received on the engagement." : "They record it as received."}`,
+});
 /* ---------- BP-014: control owners are told ---------- */
 const nameList = (ids: readonly string[]) => (ids.length <= 5 ? ids.join(", ") : `${ids.slice(0, 5).join(", ")} and ${ids.length - 5} more`);
-/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). */
-export const controlsFailedText = (list: readonly { id: string; title: string }[]): string =>
-  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails. Open it to see which test failed.`
-    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}. Open each one to see which test failed.`;
+/** The last sentence for an owner whose role does not open Controls: no page to open, so whom to ask. */
+const askControls = (n: number, what?: string) => ` Your role does not open Controls: ask a Company Admin or Process Owner ${what ?? `to look into ${n === 1 ? "it" : "them"}`}.`;
+/** What an owner is told when controls of theirs move to Fail (one notice for all that failed together). `opens`: whether their role opens Controls. */
+export const controlsFailedText = (list: readonly { id: string; title: string }[], opens = true): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, now fails.${opens ? " Open it to see which test failed." : askControls(1)}`
+    : `${list.length} controls you own now fail: ${nameList(list.map((c) => c.id))}.${opens ? " Open each one to see which test failed." : askControls(list.length)}`;
 /** What the company admins are told instead when that owner is not an active member (suspended, or gone): the owner cannot read a notice. */
 export const controlsFailedAdminText = (list: readonly { id: string; title: string }[], owner: string): string =>
   list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} now fails, and its owner, ${owner}, is not an active member now. Open it to see which test failed.`
@@ -305,18 +336,25 @@ export const LAST_CHECK_RULE = "A control that passes and is left with no other 
 export const controlRestoredText = (c: { id: string; title: string }, fell: boolean): string =>
   `Control ${c.id} ${c.title.slice(0, 80)}, which you own, was restored.${fell ? " No check or accepted evidence supports its Pass now, so it moved to Needs evidence." : ""}`;
 /** What an owner is told when a Pass of theirs falls to Needs evidence for that reason (one notice for all that fell together). */
-export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string): string =>
-  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}. Link another check, or add evidence and have someone other than you accept it.`;
+export const controlsUnbackedText = (list: readonly { id: string; title: string }[], why: string, opens = true): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${why}` : `${list.length} controls you own moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}`}.${opens ? " Link another check, or add evidence and have someone other than you accept it." : askControls(list.length)}`;
 /** What the company admins are told instead when that owner is not an active member. */
 export const controlsUnbackedAdminText = (list: readonly { id: string; title: string }[], owner: string, why: string): string =>
   `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${why}. Its` : `${list.length} controls moved from Pass to Needs evidence: ${nameList(list.map((c) => c.id))}. For each, ${why}. Their`} owner, ${owner}, is not an active member now. Link another check, or have evidence added and accepted by someone other than its owner.`;
+/** What an owner is told when accepted evidence stopped counting and controls of theirs left Pass (one notice for all that fell together). */
+export const controlsLostText = (list: readonly { id: string; title: string; why: string }[], opens = true): string =>
+  list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)}, which you own, moved from Pass to Needs evidence: ${list[0].why}.${opens ? " Open it to see what it needs." : askControls(1, "what it needs")}`
+    : `${list.length} controls you own moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}.${opens ? " Open each one to see what it needs." : askControls(list.length, "what each needs")}`;
+export const controlsLostAdminText = (list: readonly { id: string; title: string; why: string }[], owner: string): string =>
+  `${list.length === 1 ? `Control ${list[0].id} ${list[0].title.slice(0, 80)} moved from Pass to Needs evidence: ${list[0].why}. Its` : `${list.length} controls moved from Pass to Needs evidence, because evidence they rested on no longer counts: ${nameList(list.map((c) => c.id))}. Their`} owner, ${owner}, is not an active member now. Open ${list.length === 1 ? "it" : "each one"} to see what it needs.`;
 /** The refusal of a Critical vendor gate request that nobody could approve. */
 /** The same for a tier change, a certificate waiver and a Critical vendor request, which an assessor may approve. */
 export const VENDOR_ASK_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request or add this vendor. Resume or invite one first.";
 export const VENDOR_GATE_NOBODY = "Nobody could approve this: it needs an active admin or owner other than you who did not request, add or assess this vendor. Resume or invite one first.";
-/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). */
-export const fewApproversText = (needs: number, left: number): string =>
-  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. Resume or invite an admin or owner first, or ask for fewer approvers.`;
+/** The refusal when some people could approve a request, but fewer than it needs (none at all: the kind's own words). `leads`: a programme request on
+ *  the Regulated plan, which a Company Admin decides only with the Compliance Lead duty (lib/duties.ts deciderBase). */
+export const fewApproversText = (needs: number, left: number, leads = false): string =>
+  `This needs approval from ${needs} other people, and only ${left} active ${left === 1 ? "person" : "people"} could approve it now. ${leads ? "Invite or resume a Process Owner, or give a colleague who is not a Risk Analyst the Compliance Lead duty in Team & Rules › Duties, or" : "Resume or invite an admin or owner first, or"} ask for fewer approvers.`;
 export const controlsInheritedText = (from: string, n: number) => `You are now the owner of ${n} control${n === 1 ? "" : "s"} that ${from} owned.`;
 export const controlOwnerGainedText = (by: string, c: { id: string; title: string }) => `${by} made you the owner of control ${c.id} ${c.title.slice(0, 80)}.`;
 export const controlOwnerLostText = (by: string, c: { id: string; title: string }, to: string) => `${by} made ${to} the owner of control ${c.id} ${c.title.slice(0, 80)}. You no longer own it.`;
@@ -627,9 +665,9 @@ export const RISK_APPETITE_SCORE = 11;
  *  residual score that can be accepted without Board approval. */
 export const RISK_APPETITE_LABEL = "Risk appetite (watch level)";
 export const RISK_BOARD_LABEL = `Board approval needed above ${RISK_BOARD_THRESHOLD}`;
-/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner, who never accepts their own risk
- *  (riskAcceptSodBlock; owner decision 2026-12-06). Display text for a ladder title; the stored title is unchanged. */
-export const RISK_OWNER_LEVEL = "Risk owner level (anyone with risk-owner authority except this risk's owner)";
+/** The acceptance ladder's lowest rung, "Risk owner", is an authority LEVEL, not the risk's own owner (owner decision 2026-12-06); whether that
+ *  person may accept is the company's setting (riskOwnerPath). Display text for a ladder title; the stored title is unchanged. */
+export const RISK_OWNER_LEVEL = "Risk owner level (an authority level, not this risk's own owner)";
 export const riskAuthorityText = (title: string): string => (title === "Risk owner" ? RISK_OWNER_LEVEL : title);
 export const RISK_CATEGORIES = ["Technology", "People", "Third party", "AI", "Operational", "Compliance", "AML"] as const;
 export const RISK_TREATMENTS = ["Mitigate", "Transfer", "Accept", "Avoid"] as const;
@@ -637,8 +675,11 @@ export const RISK_SCORES = ["l", "i", "cl", "ci", "rl", "ri"] as const;
 export const RISK_BOARD_TTL_H = 72;
 export const RISK_IMPORT_TTL_H = 72;
 export const RISK_IMPORT_MAX_ROWS = 5000;
-/** Category -> owning team, and the lowest authority that may accept each residual band (ISO/IEC 27005 ladder). */
-export const RISK_CAT_TEAM: Record<string, string> = { Technology: "Engineering", People: "Security", "Third party": "Vendor risk", AI: "Data science", Operational: "Operations", Compliance: "Compliance", AML: "Financial crime" };
+/** A team and a region an older risk record carries: worked out from its category, recorded by nobody, so never shown, exported or sent on. */
+export const riskUnrecorded = (x: Record<string, unknown>, key: string): boolean => "jur" in x && (key === "jur" || key === "team");
+/** The record as people entered it: the same one, or a copy without those two values. */
+export const riskRecorded = <T extends object>(r: T): T => ("jur" in r ? (Object.fromEntries(Object.entries(r).filter(([k]) => k !== "jur" && k !== "team")) as T) : r);
+/** The lowest authority that may accept each residual band (ISO/IEC 27005 ladder). */
 export const RISK_ACCEPT_AUTH: Record<string, string> = { Low: "Risk owner", Medium: "Department head", High: "CISO", Extreme: "Board / CEO" };
 export const RISK_ACCEPT_RANK: Record<string, number> = { "Risk owner": 0, "Department head": 1, CISO: 2, "Board / CEO": 3 };
 /** Rating band of a 5x5 score: Low 1-5, Medium 6-10, High 11-19, Extreme 20-25. */
@@ -685,6 +726,19 @@ export function riskAcceptRoleBlock(role: string, residual: number): string | nu
 /** Phase 4d (review item 8): the refusals of the acceptance settings (lib/governance.ts). */
 export const RISK_ACCEPT_NOT_APPROVED = "Acceptance needs an Approved review: submit the risk's assessment and have it approved first.";
 export const RISK_ANALYST_ACCEPT_BLOCK = "Not permitted: a Risk Analyst (second line) challenges and concurs, and does not record acceptances (Team & Rules › Governance).";
+/** The acceptance settings a company chooses (risk.acceptNeedsApproved, risk.analystMayAccept, risk.ownerMayAccept and, in months,
+ *  risk.maxAcceptanceMonths), sent with the risk data for the form. */
+export type RiskAcceptRules = { needsApproved: boolean; analystMay: boolean; ownerMay: OwnerAccept; months: number };
+/** Governance (0035): how a risk's own owner may record its acceptance, or null: alone (never as its editor or submitter: reviewer is not the
+ *  contributor) or with a second-line concurrence (the concurring person is the independent one); never above 15, which is the Board's. */
+export const riskOwnerPath = (mode: OwnerAccept, p: { isOwner: boolean; contributed: boolean; residual: number }): "alone" | "concurrence" | null =>
+  p.isOwner && p.residual <= RISK_BOARD_THRESHOLD && (mode === "concurrence" || (mode === "alone" && !p.contributed)) ? mode : null;
+/** Who may accept a risk (residual 15 or less) under the company's setting, for the pages that state it. */
+export const riskWhoAcceptsText = (mode: OwnerAccept): string => (mode === "never" ? "Whoever owns, last edited or submitted a risk cannot accept it."
+  : `Whoever last edited or submitted a risk cannot accept it. Its owner can, ${mode === "alone" ? "if they did neither" : "and a Company Admin or Risk Analyst who did not work on it must then concur"}.`);
+/** Which decision a recorded acceptance waits for, from the pending acceptance itself. */
+export type RiskAwaits = "board" | "committee" | "second" | "concurrence";
+export const riskAwaits = (p: { second?: string; ownerAccepted?: string }): RiskAwaits => (p.second ? (p.second === "committee" ? "committee" : "second") : p.ownerAccepted === "concurrence" ? "concurrence" : "board");
 export const riskCloseRoleBlock = (role: string) => roleBlock(role, "closing a risk", "admin", "owner");
 /** GAP-030 (owner decision): a closed risk is final. Its scores, mapped controls, treatment actions, owner and review no longer change. */
 export const RISK_CLOSED_BLOCK = "This risk is closed, so it can no longer be changed.";
@@ -798,6 +852,11 @@ export function issueDueText(due: string, today: string): string {
   return d < 0 ? `Overdue ${-d}d` : d === 0 ? "Due today" : `Due ${d}d`;
 }
 /** BP-001: what an issue keeps of its work. Fields are absent on older issues. */
+/** The last refusal of an issue's closure: kept on the issue, in full, until its closure is proposed again or the issue closes. */
+export interface ClosureRejection { by: string; at: string; note: string }
+/** What the person who proposed the closure is told; the whole reason is on the issue the notice opens. */
+export const closureRejectedText = (by: string, id: string, note: string): string =>
+  note.length > 120 ? `${by} rejected the closure of issue ${id}: ${note.slice(0, 119)}… Open it to read the full reason.` : `${by} rejected the closure of issue ${id}: ${note}`;
 export interface IssueWork { status: string; progressed?: boolean; tasks?: unknown[]; notes?: unknown[]; closure?: unknown; verification?: unknown; closures?: unknown[]; rootCause?: string; corrective?: string }
 /** BP-001: whether work was ever recorded on an issue: a status move, a task, a progress note, a root cause or corrective action, or a closure
  *  request (whatever became of it). Such an issue is a record and is never deleted. */
@@ -966,6 +1025,8 @@ export const assistantDecideBlock = (role: string, what: string): string | null 
 /** Four-eyes kinds the server owns in production: the browser's engine shows them but never decides or applies them there. */
 /** The four-eyes kinds of the workspace's own approval tables, with the module that decides each: My Work lists a pending one to anyone who
  *  opens that module and may decide it now (server/ws/insight.ts; the demonstration's lib/approvalsWaiting.ts reads the same list). */
+/** The company setting that names the duty the second person must hold, for each acceptance request that asks for one. */
+export const ACCEPTANCE_AUTHORITY: Readonly<Record<string, string>> = { "risk.acceptance.second": "risk.authority.medium", "risk.acceptance.committee": "risk.authority.high" };
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
   "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "report.domain": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", "password-recovery-member": "people", offboard: "people", "access-request": "access",
@@ -976,6 +1037,8 @@ export const reportDomainAsked = (by: string, domain: string): string => `${by} 
 export function fourEyesPath(kind: string, mod: string, subject: string | null | undefined, payload: Record<string, unknown> | undefined): string {
   const id = String(payload?.issueId ?? subject ?? "");
   if (kind === "issue.close" && id) return `/ws/issues/${id}`;
+  if (kind === "access-request") return "/ws/access/requests"; // its list, where it is decided
+  if (mod === "risk" && kind !== "risk.import" && (payload?.riskId ?? subject)) return `/ws/risk/${String(payload?.riskId ?? subject)}`;
   if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
   return `/ws/${mod}`;
 }

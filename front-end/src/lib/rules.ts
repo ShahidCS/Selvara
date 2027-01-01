@@ -18,6 +18,8 @@ export const isCompanyRole = (r: unknown): r is CompanyRole => typeof r === "str
 export const ASSIGNABLE_ROLES = ["admin", "owner", "analyst", "employee", "auditor", "billing"] as const;
 export const isAssignableRole = (r: unknown): boolean => typeof r === "string" && (ASSIGNABLE_ROLES as readonly string[]).includes(r);
 export const ROLE_LABEL: Record<string, string> = { admin: "Company Admin", owner: "Process Owner", analyst: "Risk Analyst", employee: "Member", auditor: "External Auditor", vendor: "Vendor Contact", viewer: "Trust Center Visitor", billing: "Billing admin" };
+/** A role as the screens name it, for request titles and notices. */
+export const roleName = (role: string): string => ROLE_LABEL[role] ?? role;
 /** The Billing admin role (owner decision 2026-12-06): the id `billing` on the server, the name "Billing admin" in the demonstration. */
 export const isBillingRole = (role: string): boolean => role === "billing" || role.trim().toLowerCase() === "billing admin";
 /** Admin, owner and super roles need a second admin to be granted (SOD_MATRIX section 3, Team). Works for role ids and role names. The Billing
@@ -34,6 +36,10 @@ export const roleChangeNeedsSecondAdmin = (from: string, to: string): boolean =>
 
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && a === b;
 
+/** A request sent to Selvara platform staff while the company had nobody who could decide it, and now has somebody: what the person who asked reads. */
+export const ASSIST_NOW_YOURS = "Withdraw this request and ask again: your company can now decide it.";
+/** The same, for the other admins: only the person who asked withdraws a request. */
+export const assistNowYours = (by: string): string => `Your company can now decide this. Ask ${by} to withdraw it and ask again.`;
 export interface Decider { key: string; base: string }
 export interface ApprovalFacts { status: string; expiresAt: number; approverRoles: string[]; requestedBy: string; forbid: string[]; votes: string[] }
 /** The refusal when the Regulated plan took the right to decide away (lib/duties.ts deciderBase), by the duty that decides instead; the last one,
@@ -75,7 +81,11 @@ export function roleChangeBlock(c: RoleChange): string | null {
   return null;
 }
 /** A privileged grant or invitation needs another admin who could approve it: not the requester and not the person concerned. */
-export const secondAdminBlock = (eligible: number): string | null => (eligible < 1 ? "No eligible second admin (not you, not the member) to approve this." : null);
+export const secondAdminBlock = (eligible: number, suspendable = false): string | null => (eligible < 1 ? `No eligible second admin (not you, not the member) to approve this. ${nextWithoutSecond(suspendable)}` : null);
+/** What the only admin left does now: access ends at once by suspending (SOD_MATRIX section 10), and the rest waits for a second admin. */
+const nextWithoutSecond = (suspendable: boolean): string => `${suspendable ? "To end their access now, suspend them in Team & Rules › Members. " : ""}To finish this, invite a second admin (Team & Rules › Invitations).`;
+/** Offboarding a person with privileged access when nobody could approve it. `suspendable`: an active member other than the Company Owner. */
+export const noSecondApprover = (suspendable: boolean): string => `No eligible second approver (not you, not the person being offboarded). ${nextWithoutSecond(suspendable)}`;
 
 /* ---------- Company Owner, deputy and platform-assisted approval (DECISIONS.md "Role journeys review" 3 to 5; migration 0034) ---------- */
 /** A designation on an active company admin's membership: every Company Admin right still applies. */
@@ -94,8 +104,12 @@ export const isAssistedSetting = (key: string): boolean => (ASSISTED_SETTINGS as
 export const isAssistRequest = (a: { kind: string; payload: Record<string, unknown> }): boolean => isAssistKind(a.kind) || (a.kind === "team-setting" && isAssistedSetting(String(a.payload.key ?? "")));
 export const isAssisted = (approverRoles: readonly string[]): boolean => approverRoles.includes(PLATFORM_APPROVER);
 export const ASSISTED_NOTE = "Your company has no second admin who could approve this, so Selvara platform staff decide it. They see only this request, never your workspace. Invite a second admin to decide these yourselves.";
-/** A request the company cannot decide itself (configuration with one admin): where to go next. */
-export const NEED_SECOND_ADMIN = "No other company admin can approve this. Invite a second admin first (Team & Rules › Invite); while you have none, Selvara platform staff approve the invitation.";
+/** A request about a person that the company cannot decide itself (it has one admin): where to go next. */
+export const NEED_SECOND_ADMIN = "No other company admin can approve this. Invite a second admin first (Team & Rules › Invitations). While you have none, Selvara platform staff approve the invitation.";
+/** The same for a company setting (governance, retention, legal hold, trusted network): platform staff never decide it (section 24). */
+export const NEED_SECOND_ADMIN_SETTING = `${NEED_SECOND_ADMIN} Settings are never decided by Selvara staff, except single sign-on required.`;
+/** A legal hold that nobody could release: whoever placed it does not decide its release. */
+export const HOLD_NOBODY = "No company admin other than you and the one who placed the hold can approve this. Resume or invite one in Team & Rules first.";
 /** Why the actor cannot appoint (or clear, with `target` null) the deputy, or null. Only the Company Owner; the deputy is another active admin. */
 export function deputyBlock(c: { actorIsOwner: boolean; target: { activeAdmin: boolean; isOwner: boolean; isDeputy: boolean } | null; hasDeputy: boolean }): string | null {
   if (!c.actorIsOwner) return "Only the Company Owner appoints or removes the deputy.";

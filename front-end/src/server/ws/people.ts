@@ -10,16 +10,20 @@
    Device posture has no source until the device integrations (group 7): it is shown as "Not connected", never invented. */
 import { recordMatch } from "../aliasMatch";
 import { afterLeaving } from "../billingContact";
-import { NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
+import { afterLoss, leadsHeld } from "./afterLoss";
+import { mayReceive, NOTHING_LEFT, OFFBOARD_RUN_MAX, offboardLeftText, offboardLeftTotal, RECEIVER_RULE, type OffboardLeft, type OffboardingRun } from "@/lib/offboard";
 import { sendMail } from "../mail";
 import { endRecoveryLink, recoveryLinkOf, recoveryMailBlock, recoveryRefusal } from "../passwordRecovery";
 import { RECOVERY_MEMBER, RECOVERY_REASONS, SUPPORT_RECOVERS } from "@/lib/passwordRecovery";
 import { withoutNotes } from "@/lib/resetReview";
 import { controlsInheritedText, MFA_RESET_TTL_H, OFFBOARD_TTL_H, isPrivilegedLevel, mfaResetFieldsBlock, roleBlock, isoDayOf } from "@/lib/rulesWs";
-import { ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
+import { isAssisted, noSecondApprover, PLATFORM_APPROVER, ROLE_LABEL, isPrivilegedRole as privRole } from "@/lib/rules";
+import { isAssistedReset, PLATFORM_STAFF, RESET_ASSISTED_BLOCK, RESET_NOW_YOURS, RESET_REPLACED, resetPath } from "@/lib/assistedReset";
 import { canSponsor, CONTRACTOR_EMAIL_TAKEN, CONTRACTOR_IS_MEMBER, CONTRACTOR_NOTICE_DAYS, contractorBlock, SPONSOR_MSG } from "@/lib/contractors";
+import type { Ctx, Res } from "../core";
 import type { Deps } from "../types";
-import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { tellAssistWaiting } from "../platformNotices";
+import { approvalsView, asMember, invalid, membersOf, missing, namesOf, ok, pickOne, refuse, stepUp, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, tellAboutRecord } from "./common";
 import { aiOwnerChanged, type AiSystem } from "./ai";
 import { pendingOf } from "./foureyes";
 import { moveWork, ownedBy } from "./offboardWork";
@@ -27,8 +31,8 @@ import { endDelegation, type Delegation } from "./delegation";
 import type { Issue } from "./issues";
 import { policyOwnerChanged, type Policy } from "./policies";
 import { riskOwnerChanged, type Risk } from "./risk";
+import { MEMBER_LIST_MAX } from "../directory";
 import { WsConflict, type Actor, type Rec, type WsTx } from "./store";
-import { settleRequirement } from "../sso/planPause";
 import { removePasskeysOnReset, SUPPORT_RESETS, supportResets } from "../mfaReset";
 
 export interface Contractor { id: string; name: string; role: string; dept: string; contractor: true; addedBy: string; addedAt: number;
@@ -138,7 +142,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
     }
   });
   await t.scan<Grant>("grant", { userId: p.id }, async (batch) => {
-    for (const g of batch) { if (!take()) return false; await t.remove("grant", g.id, g.version); revoked++; await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); offboarding`, "Access"); }
+    for (const g of batch) { if (!take()) return false; await t.remove("grant", g.id, g.version); revoked++; await t.audit("access.revoked", `${g.data.user} → ${g.data.system} (${g.data.level}); offboarding`, "Access", false, { record: { kind: "grant", id: g.id } }); }
   });
   await t.scan<{ ownerId?: string; owner?: string }>("control", { ownerId: p.id }, async (batch) => {
     for (const c of batch) { if (!take()) return false; c.data.ownerId = to.id; c.data.owner = to.name; await t.update("control", c.id, c.data, c.version); controls++; }
@@ -173,7 +177,7 @@ export async function offboardRecords(t: WsTx, p: { id: string; name: string }, 
   const rest = left && offboardLeftTotal(left) ? left : null;
   const more = `${risks} risk(s), ${actions} risk treatment action(s), ${issues} issue(s) and ${ai} AI system(s) transferred${reset ? ` (${reset} approved risk(s) back to Draft for the new owner)` : ""}`;
   await t.audit("person.offboarded", `${p.name}, items → ${to.name}; ${revoked} access grant(s) revoked; ${denied} request(s) denied; ${controls} control(s) and ${policies} polic${policies === 1 ? "y" : "ies"} transferred${returned ? ` (${returned} returned to draft: ${to.name} was the named approver)` : ""}; ${more}${work.text ? `; ${work.text}` : ""}${rest ? `; not finished, left for the next run (at most ${OFFBOARD_RUN_MAX} items a run): ${offboardLeftText(rest)}` : ""}${note}`, "Access");
-  if (risks + actions + issues + ai && to.id !== t.actor.id) await t.notify(to.id, `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
+  if (risks + actions + issues + ai) await tellAboutRecord(t, [to.id], "work", "/ws/work", `${p.name} was offboarded. You now own their open risk work: ${risks} risk(s), ${actions} treatment action(s), ${issues} issue(s), ${ai} AI system(s).`);
   return { revoked, left: rest, files: work.files };
 }
 /** Files uploaded for evidence requests and never submitted, removed once the offboarding has committed. */
@@ -185,31 +189,50 @@ export async function endSessions(d: Deps, userId: string, tenantId: string | nu
 }
 /** The member's MFA reset, once approved: authenticators, passkeys (GAP-076, mfaReset.ts) and recovery codes removed, every session ended, the member told (in the app here;
  *  by email with mailMfaReset once the decision has committed). The authenticator belongs to the account, not to one company, so the caller
- *  (ws/flow.ts) refuses it for a person in more than one company (mfaReset.ts supportResets). `company`: whose admins did it. */
-export async function applyMfaReset(d: Deps, userId: string, keepPasskeys: boolean, company: string) {
+ *  (ws/flow.ts) refuses it for a person in more than one company (mfaReset.ts supportResets), and so does assistedReset.ts. `by`: who did it, "the company admins of" a named company or Selvara platform staff. */
+export async function applyMfaReset(d: Deps, userId: string, keepPasskeys: boolean, by: string) {
   await d.auth.resetMfa(userId); await removePasskeysOnReset(d, userId, keepPasskeys); await d.store.replaceRecovery(userId, []); await d.store.kvDel("mfa", userId);
   await endSessions(d, userId, null, "MFA reset");
-  await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: `Your two-step verification was reset by the company admins of ${company}. Set up your authenticator again at your next sign-in.` });
+  await d.store.insertNotice({ id: crypto.randomUUID().slice(0, 12), userId, at: d.now(), text: `Your two-step verification was reset by ${by}. Set up your authenticator again at your next sign-in.` });
 }
 /** The person cannot read the notice before enrolling again, so they are also told by email when email is set up. Sent after the decision's
  *  unit of work has committed: the email's entry in the company's log is written on another connection, which would wait for that unit of
  *  work's audit chain lock (connGuard.ts). */
-export async function mailMfaReset(d: Deps, tenantId: string, userId: string, company: string) {
-  const p = await d.store.profileById(userId); if (p) await sendMail(d, p.email, { t: "mfa-reset", by: `the company admins of ${company}`, link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip: "system" });
+export async function mailMfaReset(d: Deps, tenantId: string, userId: string, by: string) {
+  const p = await d.store.profileById(userId); if (p) await sendMail(d, p.email, { t: "mfa-reset", by, link: `${d.site.origin}/login` }, { tenantId, actor: "System", ip: "system" });
 }
 
 export const PEOPLE_KINDS = ["mfa-reset-member", RECOVERY_MEMBER, "offboard"];
 /** The module's own entry for each kind (ws/flow.ts too). */
 export const VERB: Record<string, string> = { "mfa-reset-member": "person.mfa.reset", [RECOVERY_MEMBER]: "person.password.recovery", offboard: "person.offboard" };
 /** The requests as this person may read them (the notes of an identity request are for the admins and owners who decide it), with when an approved
- *  recovery's unused link ends: until then its requester may withdraw it. Read outside the unit of work. */
-export async function withLinks<T extends { id: string; kind: string; status: string; payload: Record<string, unknown> }>(d: Deps, role: string, rows: T[]) {
+ *  recovery's unused link ends: until then its requester may withdraw it. A waiting one that was sent to Selvara says who decides it, and what to
+ *  do once one of the company's `members` (the active ones) could. Read outside the unit of work. */
+export async function withLinks<T extends { id: string; kind: string; status: string; requestedById: string; approverRoles: string[]; block?: string | null; payload: Record<string, unknown> }>(d: Deps, role: string, members: readonly Member[], rows: T[]) {
   const out: (T & { linkUntil?: number })[] = []; const decides = ["admin", "owner"].includes(role);
   for (const row of rows) {
     const a = { ...row, payload: withoutNotes(row.kind, row.payload, decides) };
+    if (a.status === "Pending" && isAssisted(a.approverRoles) && isAssistedReset(a.kind)) a.block = approversOf(members, a.requestedById, String(a.payload.personId)).length ? RESET_NOW_YOURS : RESET_ASSISTED_BLOCK;
     const x = a.kind === RECOVERY_MEMBER && a.status === "Approved" ? await recoveryLinkOf(d, String(a.payload.personId), a.id) : null; out.push(x ? { ...a, linkUntil: x.expires } : a);
   }
   return out;
+}
+/** Who may approve the reset or recovery of a member: the company's other active admins and owners. */
+const approversOf = (members: readonly Member[], requesterId: string, personId: string) => members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== requesterId && m.id !== personId);
+/** Who decides a reset or a recovery of `p` asked for by `me` (lib/assistedReset.ts), with the approver it names. Refused while one is pending;
+ *  one that waits for Selvara is withdrawn once somebody else than whoever asked for it could approve it, as Selvara does not decide it then. */
+async function whoDecides(t: WsTx, r: { body: Record<string, unknown> }, kind: string, p: Person, me: Actor, members: readonly Member[], what: "reset" | "request", pending: string) {
+  const needs: 1 | 2 = privileged(p) ? 2 : 1; const eligible = approversOf(members, me.id, p.id); const path = resetPath(needs, eligible.length);
+  const open = (await pendingOf(t, [kind])).find((a) => a.payload.personId === p.id); if (open && !(isAssisted(open.approverRoles) && approversOf(members, open.requestedBy, p.id).length)) invalid(pending);
+  if (path === "refused") invalid(`This ${what} needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
+  const named = path === "company" ? pickOne(eligible, r.body.approverId, r.body.approver, "Choose a named approver from the eligible people.")! : null;
+  if (open) { await t.setApproval(open.id, "Withdrawn", RESET_REPLACED); await t.audit(`approval.${kind}.withdrawn`, `${open.title} (${open.id}); ${RESET_REPLACED}`, "Approval"); await t.audit(`${VERB[kind]}.withdrawn`, `${p.name}; ${RESET_REPLACED}`, "Access"); }
+  return { needs, named, approverRoles: named ? ["admin", "owner"] : [PLATFORM_APPROVER], approver: named ? { approver: named.name, approverId: named.id } : {}, says: named ? `named approver ${named.name}; ${needs} approval(s) needed` : `${PLATFORM_STAFF} decide it (platform-assisted)` };
+}
+/** A request nobody in the company could approve: Selvara's super admins are told it waits, once it is filed. */
+async function askSelvara(d: Deps, c: { actor: Actor; a: Ctx["a"] }, kind: string, res: Res) {
+  const x = res.body as { id: string; assisted?: boolean } | undefined; const company = c.a.company; if (res.status !== 200 || !x?.assisted || !company) return;
+  await tellAssistWaiting(d, { id: x.id, kind, company: company.name, ref: company.ref, requestedBy: c.actor.id, expiresAt: d.now() + MFA_RESET_TTL_H * 3600_000 }, { name: c.actor.name, ip: c.actor.ip });
 }
 /** Requests that ran out are closed once, as the system, with their module's own entry. */
 export async function sweepPeople(t: WsTx) {
@@ -219,14 +242,15 @@ export async function sweepPeople(t: WsTx) {
 export function peopleRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const data = wsRoute(h, "people", async (d, _r, c) => {
-    const rows = await currentMembers(d, c.actor); const members = await memberPeople(d, rows); // before the unit of work (connGuard.ts)
+    const rows = await currentMembers(d, c.actor); const listed = (off: boolean) => rows.filter((m) => (m.status === "Suspended") === off).slice(0, MEMBER_LIST_MAX);
+    const members = (await memberPeople(d, [...listed(false), ...listed(true)])).sort((x, y) => x.name.localeCompare(y.name)); // before the unit of work (connGuard.ts)
     const x = await tx(d, c, async (t) => {
       await sweepPeople(t);
       // why someone is suspended is for the people who suspend and resume: company admins
       const shown = c.actor.role === "admin" ? members : members.map((p) => (p.suspended ? { ...p, suspended: { at: p.suspended.at } } : p));
       return { people: await workforce(t, shown), approvals: await approvalsView(t, PEOPLE_KINDS, namesOf(rows.map(asMember))), offboarding: await openOffboardings(t) };
     });
-    return ok({ ...x, approvals: await withLinks(d, c.actor.role, x.approvals) });
+    return ok({ ...x, approvals: await withLinks(d, c.actor.role, rows.filter((m) => m.status !== "Suspended").map(asMember), x.approvals) });
   });
   /** BP-017: the details asked for, checked: one address per person (members, suspended ones too, and contractors), a real vendor, an active sponsor. */
   const detailsIn = async (t: WsTx, b: Record<string, unknown>, rows: readonly MemberRow[], self: Contractor | null) => {
@@ -241,7 +265,7 @@ export function peopleRoutes(h: WsHelpers) {
     return { email: x.email, company: vendor ? vendor.data.name : x.company, vendorId: vendor?.id, sponsorId: sponsor.userId, sponsor: sponsor.person, endDate: x.endDate };
   };
   const detailText = (x: { company: string; sponsor: string; endDate: string }) => `${x.company}; sponsor ${x.sponsor}; until ${x.endDate}`;
-  const tellSponsor = async (t: WsTx, name: string, x: { sponsorId: string; endDate: string }) => { if (x.sponsorId !== t.actor.id) await t.notify(x.sponsorId, `You are the sponsor of the contractor ${name}, until ${x.endDate}. You are reminded ${CONTRACTOR_NOTICE_DAYS} days before and on the day.`); };
+  const tellSponsor = async (t: WsTx, name: string, x: { sponsorId: string; endDate: string }) => { await tellAboutRecord(t, [x.sponsorId], "people", "/ws/people", `You are the sponsor of the contractor ${name}, until ${x.endDate}. You are reminded ${CONTRACTOR_NOTICE_DAYS} days before and on the day.`); };
   /** Completes or changes a contractor's details (one added before BP-017 has none; an engagement that is extended gets a new end date). */
   const contractorDetails = wsRoute(h, "people", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "changing a contractor's details", "admin", "owner"));
@@ -276,23 +300,21 @@ export function peopleRoutes(h: WsHelpers) {
     const bad = mfaResetFieldsBlock(f); if (bad) invalid(bad);
     const rows = await activeMembers(d, me); const members = rows.map(asMember); // read before the unit of work (connGuard.ts)
     const support = rows.some((m) => m.userId === pid) && pid !== me.id && (await supportResets(d, pid)); // only about a member of this company
-    return tx(d, c, async (t) => {
+    const res = await tx(d, c, async (t) => {
       const p = await personOf(d, t, pid, rows);
       if (support) { await t.audit("person.mfa.reset.refused", `${p.name}: Selvara support makes this reset`, "Access"); return { status: 409, body: { error: SUPPORT_RESETS } }; }
       if (!p.member) invalid("Contractors do not sign in to Selvara, so they have no MFA to reset.");
       if (p.id === me.id) refuse("Segregation of duties: self-service MFA reset is not allowed through this flow.");
       if (!p.mfa) invalid("This person has no MFA enrolled. If they forgot their password, ask for a password recovery.");
-      if ((await pendingOf(t, ["mfa-reset-member"])).some((a) => a.payload.personId === p.id)) invalid("A reset is already pending for this person.");
-      const needs: 1 | 2 = privileged(p) ? 2 : 1;
-      const eligible = members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id);
-      if (eligible.length < needs) invalid(`This reset needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
-      const named = pickOne(eligible, r.body.approverId, r.body.approver, "Choose a named approver from the eligible people.");
-      const a = await t.request({ kind: "mfa-reset-member", title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
-        payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, approver: named!.name, approverId: named!.id, checks: f.checks } });
-      await t.audit("person.mfa.reset.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
-      await t.notify(named!.id, `${me.name} asked you to approve an MFA reset for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`);
-      return ok({ id: a.id, needs });
+      const x = await whoDecides(t, r, "mfa-reset-member", p, me, members, "reset", "A reset is already pending for this person."); const {needs, named } = x;
+      const a = await t.request({ kind: "mfa-reset-member", title: `Reset MFA for ${p.name}`, subject: p.name, needs, approverRoles: x.approverRoles, forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
+        payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, ...x.approver, checks: f.checks } });
+      await t.audit("person.mfa.reset.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; ${x.says}; identity checks confirmed; request ${a.id}`, "Access");
+      if (named) await t.notify(named.id, `${me.name} asked you to approve an MFA reset for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`, "/ws/people");
+      return ok({ id: a.id, needs, ...(named ? {} : { assisted: true }) });
     });
+    await askSelvara(d, c, "mfa-reset-member", res);
+    return res;
   });
   /** Asks to restore a member who forgot their password before adding an authenticator: as an MFA reset (admin only, never for oneself, three
    *  identity checks, a ticket, a named approver; two approvers for a privileged person). The link goes out only on the final approval (flow.ts). */
@@ -308,18 +330,15 @@ export function peopleRoutes(h: WsHelpers) {
       const p = await personOf(d, t, pid, rows);
       if (!p.member) invalid("Contractors do not sign in to Selvara, so they have no password to restore.");
       if (no) { await t.audit("person.password.recovery.refused", `${p.name}: ${no === SUPPORT_RECOVERS ? "Selvara support restores this person" : no}`, "Access"); return { status: 409, body: { error: no } }; }
-      if ((await pendingOf(t, [RECOVERY_MEMBER])).some((a) => a.payload.personId === p.id)) invalid("A password recovery is already pending for this person.");
-      const needs: 1 | 2 = privileged(p) ? 2 : 1;
-      const eligible = members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id);
-      if (eligible.length < needs) invalid(`This request needs ${needs} eligible approver(s) (not you, not ${p.name}); only ${eligible.length} available.`);
-      const named = pickOne(eligible, r.body.approverId, r.body.approver, "Choose a named approver from the eligible people.");
-      const a = await t.request({ kind: RECOVERY_MEMBER, title: `Password recovery for ${p.name}`, subject: p.name, needs, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
-        payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, approver: named!.name, approverId: named!.id, checks: f.checks } });
-      await t.audit("person.password.recovery.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; named approver ${named!.name}; ${needs} approval(s) needed; identity checks confirmed; request ${a.id}`, "Access");
-      await t.notify(named!.id, `${me.name} asked you to approve a password recovery for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`);
-      return ok({ id: a.id, needs });
+      const x = await whoDecides(t, r, RECOVERY_MEMBER, p, me, members, "request", "A password recovery is already pending for this person."); const {needs, named } = x;
+      const a = await t.request({ kind: RECOVERY_MEMBER, title: `Password recovery for ${p.name}`, subject: p.name, needs, approverRoles: x.approverRoles, forbid: [p.id], ttlMs: MFA_RESET_TTL_H * 3600_000,
+        payload: { personId: p.id, person: p.name, reason: f.reason, reasonText: f.details, ticket: f.ticket, ...x.approver, checks: f.checks } });
+      await t.audit("person.password.recovery.requested", `${p.name}; reason: ${f.reason}; ticket ${f.ticket}; ${x.says}; identity checks confirmed; request ${a.id}`, "Access");
+      if (named) await t.notify(named.id, `${me.name} asked you to approve a password recovery for ${p.name} (ticket ${f.ticket}). It expires in ${MFA_RESET_TTL_H} hours.`, "/ws/people");
+      return ok({ id: a.id, needs, ...(named ? {} : { assisted: true }) });
     });
     if (res.status === 200) await endRecoveryLink(d, pid); // a newer request ends an earlier link
+    await askSelvara(d, c, RECOVERY_MEMBER, res);
     return res;
   });
   /** BP-019: what the person holds, by kind, shown before the offboarding is confirmed. */
@@ -335,23 +354,25 @@ export function peopleRoutes(h: WsHelpers) {
     await stepUp(d, c);
     const rows = await currentMembers(d, me); const members = rows.filter((m) => m.status === "Active").map(asMember); // read before the unit of work (connGuard.ts)
     // owned controls and policies go to someone who can manage them: an admin or owner other than the person leaving
-    const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== pid), r.body.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
+    const to = pickOne(mayReceive(members, pid), r.body.transferToId, r.body.transferTo, RECEIVER_RULE);
     const p = await tx(d, c, (t) => personOf(d, t, pid, rows));
     if (p.member && p.memberRole === "admin" && !p.suspended && members.filter((m) => m.role === "admin").length <= 1) invalid("The last remaining admin cannot be offboarded.");
     if (privileged(p)) {
+      const { owner } = await d.dir.designations(me.tenantId, me.id);
       return tx(d, c, async (t) => {
         if ((await pendingOf(t, ["offboard"])).some((a) => a.payload.personId === p.id)) invalid("An offboarding request is already pending for this person.");
-        if (!members.some((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id)) invalid("No eligible second approver (not you, not the person being offboarded).");
+        if (!members.some((m) => ["admin", "owner"].includes(m.role) && m.id !== me.id && m.id !== p.id)) invalid(noSecondApprover(p.member && !p.suspended && owner !== p.id));
         const a = await t.request({ kind: "offboard", title: `Offboard ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin", "owner"], forbid: [p.id], ttlMs: OFFBOARD_TTL_H * 3600_000,
           payload: { personId: p.id, person: p.name, member: p.member, transferToId: to!.id, transferTo: to!.name } });
         await t.audit("person.offboard.requested", `${p.name}, items → ${to!.name}; privileged access, second approver required; request ${a.id}`, "Access");
         return { status: 202, body: { pending: true, id: a.id } };
       });
     }
-    const n = await tx(d, c, (t) => offboardIn(t, d, p, to, ""));
-    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); await afterLeaving(d, me); await settleRequirement(d, me.tenantId, me.ip); }
+    const had = p.member ? await leadsHeld(d, me.tenantId, p.id) : [];
+    const n = await tx(d, c, (t) => offboardIn(t, d, p, to, "")); let warn: { warning?: string } = {};
+    if (p.member) { await endSessions(d, p.id, me.tenantId, "Offboarded"); warn = await afterLoss(d, me, p, "was offboarded", had); await afterLeaving(d, me); }
     await dropFiles(d, n.files);
-    return ok({ pending: false, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
+    return ok({ pending: false, ...warn, revoked: n.revoked, ...(n.run ? { remaining: n.run.left, runId: n.run.id } : {}) });
   });
   /** Paging phase 1a (owner decision 7): the next run of an offboarding one run did not finish: at most OFFBOARD_RUN_MAX more items, as an
    *  admin or owner with a recently confirmed password. Items go to the run's recipient, or to another admin or owner named now (the first
@@ -364,7 +385,7 @@ export function peopleRoutes(h: WsHelpers) {
       const rec: Rec<OffboardRun> = (await t.get<OffboardRun>(OFFBOARD_RUN, str(r.path[3], 40))) ?? missing("Offboarding");
       const run = rec.data; if (run.status !== "Open") invalid("This offboarding is already finished.");
       if (run.personId === me.id) refuse("Segregation of duties: you cannot offboard yourself.");
-      const to = pickOne(members.filter((m) => ["admin", "owner"].includes(m.role) && m.id !== run.personId), r.body.transferToId ?? run.transferToId, r.body.transferTo, "Transfer owned items to an admin or owner (not the person being offboarded).");
+      const to = pickOne(mayReceive(members, run.personId), r.body.transferToId ?? run.transferToId, r.body.transferTo, RECEIVER_RULE);
       const res = await offboardRecords(t, { id: run.personId, name: run.person }, to, `; continued by ${me.name} (${run.id}, run ${run.runs + 1})`);
       files = res.files; const left = res.left ?? NOTHING_LEFT;
       const next: OffboardRun = { ...run, runs: run.runs + 1, left, status: res.left ? "Open" : "Done", lastRunAt: t.now, lastRunBy: me.name, transferToId: to.id, transferTo: to.name };

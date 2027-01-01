@@ -162,8 +162,13 @@
     },
     {
       "trigger": "Price-list or finance request needing approval",
-      "recipients": "none (listed under Requests)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
+    },
+    {
+      "trigger": "A company asks for another plan",
+      "recipients": "every active Platform Super Admin",
+      "channel": "in-app and email"
     },
     {
       "trigger": "Billing change to a company",
@@ -190,7 +195,7 @@
     {
       "event": "approval.billing.<kind>.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.*",
       "when": "four-eyes steps",
-      "fields": "actor, title, reason"
+      "fields": "actor, title (the amount asked for), the ticket and the reason it was asked with, and the reason of each decision"
     },
     {
       "event": "pricing.updated",
@@ -223,7 +228,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "Seats are on the price list but no server code enforces them. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver."
+      "behaviour": "The plan's seats on the price list are the company's seat limit, which the server enforces (SOD_MATRIX section 39): with every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver."
     },
     {
       "case": "File upload rejected",

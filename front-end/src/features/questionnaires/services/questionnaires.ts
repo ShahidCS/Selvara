@@ -17,9 +17,13 @@ import { clampText } from "@/lib/security";
 import { ANSWER_LIB, VENDOR_Q, type AnswerLibEntry } from "@/lib/trustData";
 import { answerBlock, answerShown, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsPlan, withQuestions,
   type AnswerBlock, type AnswerShown, type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
+import { tellDemo } from "@/lib/demoTell";
+import { questionnaireGivenText } from "@/lib/workItems";
 import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVisibilityBlock, assigneesStale } from "@/lib/rulesWs";
 import { DEMO_WRITTEN, demoQuestions } from "@/features/questionnaires/data/demoQuestions";
+import { NO_SEND_REVIEWER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { readAgain } from "@/services/readAgain";
 import { wsPost, wsUpload } from "@/services/ws";
 import { API_ON, ROLES } from "@/lib/rbac";
@@ -320,8 +324,10 @@ export function assignQuestionnaire(i: number, people: Assignee[], was?: string[
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (people.length > QUESTIONNAIRE_ASSIGNEES_MAX) throw new SodError(ASSIGNEES_TOO_MANY);
     if (assigneesStale(q.assignees, was)) throw new SodError(STALE_COPY);
+    const had = ((q.assignees ?? []) as Assignee[]).map((x) => x.name);
     q.assignees = people.map((x) => ({ id: x.id, name: x.name })); const names = people.map((x) => x.name);
     wsLog("questionnaire.assigned", `${q.name} to ${q.assignees.length ? names.join(", ") : "nobody"}`, "Vendor");
+    tellDemo(names.filter((n) => !had.includes(n)), "questionnaires", "/ws/questionnaires", questionnaireGivenText(getActor().name, q.name, /\d/.test(String(q.due)) ? q.due : ""));
     return { qid: qid(q), assignees: names };
   }, () => wsPost<{ qid: string; assignees: string[] }>(`/ws/questionnaires/${encodeURIComponent(DATA.questionnaires[i]?.qid ?? "")}/assign`, { ids: people.map((x) => x.id), was }).catch(readAgain));
 }
@@ -333,6 +339,7 @@ export function requestSend(i: number) {
     if (q.status === "Complete") throw new SodError("This questionnaire has already been sent.");
     if (stillPending(q.pendingSend)) throw new SodError("This questionnaire is already awaiting review.");
     const why = sendBlock(q); if (why) throw new SodError(why); // item 10: no override for any role
+    assertDeciders(["admin", "owner"], qContributors(q), NO_SEND_REVIEWER);
     const me = getActor().name; q.editors = Array.from(new Set([...(q.editors || []), me]));
     // GAP-051: the request carries the content the reviewer reads; the approval sends that content or nothing
     const ap = requestApproval({ kind: "q.send", title: `Send questionnaire "${clampText(q.name, 100)}" externally (${q.prog})`, subject: q.name, payload: { qid: qid(q), content: answersContent(answersOf(q) ?? []) }, needs: 1, approverRoles: ["admin", "owner"], forbid: qContributors(q) });

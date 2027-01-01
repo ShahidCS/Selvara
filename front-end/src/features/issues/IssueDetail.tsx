@@ -11,17 +11,25 @@ import { iAm } from "@/lib/grcSod";
 import * as svc from "@/features/issues/services/issues";
 import { useRiskDrawer } from "@/features/risk";
 import { DueText, attempt, openAddTask, openDecideClosure, openDelete, openLink, openProposeClosure, openReopen } from "./IssueLayers";
+import { ClosureRejected } from "@/components/kit/ClosureRejected";
 import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { stampsOf } from "@/services/activity";
-import { API_ON } from "@/lib/rbac";
+import Link from "next/link";
+import { API_ON, modAllowed } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const STEPS = svc.ISSUE_STATUSES.map((s) => ({ key: s, label: s }));
 
+/** What the issue came from: an audit finding (its engagement opens for a role with Audits), or the text the server stored. */
+function IssueSource({ source, opens, go }: { source: string; opens: boolean; go: (href: string) => void }) {
+  const m = /^([A-Z]+-[A-Za-z0-9]+)\/(F-[A-Za-z0-9]+)$/.exec(source); if (!m) return <>{source}</>;
+  const text = `Audit finding ${m[2]}, ${m[1]}`; const href = `/ws/audits/${encodeURIComponent(m[1])}`;
+  return opens ? <Link href={href} onClick={(e) => { e.preventDefault(); go(href); }}>{text}</Link> : <>{text}</>;
+}
 /** An issue as a page (`/ws/issues/:id`): status and closure workflow, root cause, tasks, links. Every action is the same service call as the old drawer;
  *  the short dialogs (closure note, add task, link, delete) remain dialogs. */
 export function IssueDetail({ id }: { id: string }) {
-  useData(); useApp((s) => s.role);
+  useData(); const role = useApp((s) => s.role);
   const L = useLayer(); const go = useGo(); const openRisk = useRiskDrawer();
   const back = { href: "/ws/issues", label: "Issues" };
   const i: any = svc.issFind(id);
@@ -62,6 +70,8 @@ export function IssueDetail({ id }: { id: string }) {
             {verifyWhy ? <p className="field help" style={{ margin: "6px 0 0" }}>{verifyWhy}</p> : null}
           </div></div>
         ) : null}
+
+        {i.rejected && !pend ? <ClosureRejected r={i.rejected} /> : null}
 
         <div className="rec-grid">
           <div className="rec-main">
@@ -134,6 +144,7 @@ export function IssueDetail({ id }: { id: string }) {
             <ExplainCard e={explainIssue(i)} record={{ mod: "issues", id: i.id }} />
             <div className="card"><div className="c-head"><h2>Details</h2></div><div className="c-body">
               <dl className="meta-grid"><dt>Severity</dt><dd><StatusChip s={i.sev} /></dd><dt>Owner</dt><dd>{i.owner}</dd><dt>Due</dt><dd><DueText due={i.due} />{i.dueDate ? <span style={{ color: "var(--muted)" }}> ({i.dueDate})</span> : null}</dd><dt>Status</dt><dd><StatusChip s={i.status} /></dd>
+                {i.source ? <><dt>Source</dt><dd><IssueSource source={String(i.source)} opens={modAllowed(role, "ws", "audits")} go={go} /></dd></> : null}
                 {delWhy && !writeWhy ? <><dt>Delete</dt><dd style={{ color: "var(--muted)" }}>{delWhy}</dd></> : null}
                 {i.verification ? <><dt>Verified closure</dt><dd>{i.verification.by} on <When at={i.verification.at} />: {i.verification.note} (proposed by {i.verification.proposedBy})</dd></> : null}</dl>
             </div></div>

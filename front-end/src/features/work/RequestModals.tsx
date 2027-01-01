@@ -1,16 +1,14 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
 import { SelectList, Icon } from "@/components/ui";
-import { API_ON, modAllowed } from "@/lib/rbac";
+import { modAllowed } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
-import { wsPost } from "@/services/ws";
 import { appStore } from "@/lib/store";
 import { useState } from "react";
 import { useLayer } from "@/hooks/useLayer";
 import { LayerFoot } from "@/components/shell/LayerProvider";
-import { getMe, wsLog } from "@/lib/audit";
+import { getMe } from "@/lib/audit";
 import { bumpData } from "@/lib/store";
-import { nowStamp } from "@/lib/format";
-import { VENDOR_REQS } from "@/lib/requests";
+import { requestVendor } from "./services/vendorRequest";
 import { VENDOR_TIER_LIST } from "@/lib/vendorPolicy";
 import { setModState } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
@@ -32,7 +30,7 @@ export function AccessRequestForm({ close }: { close: () => void }) {
     if (!s) { setErr(true); document.getElementById("arq-sys")?.focus(); return; }
     try {
       await accessSvc.createRequest({ system: s, level: lvl, user, reason });
-      close(); L.toast("Access request submitted");
+      close(); L.toast("Access request sent. Follow it under My requests in My Work.");
       setModState("access.view", "requests"); bumpData();
       if (route.mod !== "access" && modAllowed(appStore.get().role, "ws", "access")) go("/ws/access"); // analysts request from My Work and stay there
     } catch (e) { L.toast(sodMessage(e, "Could not submit the request"), false); }
@@ -56,25 +54,19 @@ export function AccessRequestForm({ close }: { close: () => void }) {
 
 /** "Request a new vendor" modal (prototype: workRequestVendor / workDoReqVendor). */
 export function VendorRequestForm({ close }: { close: () => void }) {
-  const L = useLayer(); const route = useRoute();
+  const L = useLayer();
   const [name, setName] = useState(""); const [cat, setCat] = useState(""); const [crit, setCrit] = useState("Medium"); const [reason, setReason] = useState(""); const [data, setData] = useState(false);
   const [err, setErr] = useState<{ name: boolean; reason: boolean }>({ name: false, reason: false });
   const submit = async () => {
     const n = name.trim().slice(0, 120), r = reason.trim().slice(0, 500);
     if (!n || !r) { setErr({ name: !n, reason: !r }); document.getElementById(!n ? "vr-name" : "vr-reason")?.focus(); return; }
-    if (API_ON) { // production: stored on the server for the Vendors module (procurement decides there)
-      try { await wsPost("/ws/vendor-requests", { name: n, cat: cat.trim(), crit, reason: r, data }); close(); L.toast("Vendor request submitted to procurement"); }
-      catch (e) { L.toast(uiMessage(e), false); }
-      return;
-    }
-    VENDOR_REQS.unshift({ id: "VR-" + String(VENDOR_REQS.length + 4).padStart(2, "0"), name: n, cat: cat.trim() || "General", reason: r, requester: getMe().name, data, crit, at: nowStamp().slice(0, 10) });
-    wsLog("vendor.requested", n + " (" + crit + " tier)", "Vendor"); close(); L.toast("Vendor request submitted to procurement"); bumpData();
-    void route;
+    try { await requestVendor({ name: n, cat: cat.trim(), crit, reason: r, data }); close(); L.toast("Vendor request sent. Follow it under My requests in My Work."); }
+    catch (e) { L.toast(uiMessage(e), false); }
   };
   return (
     <>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>Ask Security to assess a new supplier before procurement. Your request enters the vendor review queue.</p>
+      <p style={{ margin: 0, fontSize: "var(--type-body-sm-size)" }}>Ask Security to assess a new supplier before procurement. An admin or owner decides it, and you follow it in My Work.</p>
       <div className={err.name ? "field err" : "field"}><label htmlFor="vr-name">Vendor name <Req /></label><input className="input" id="vr-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. Northstar Analytics" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={err.name} aria-describedby={err.name ? "vr-name-err" : undefined} />
         {err.name ? <p className="field help errmsg" id="vr-name-err" role="alert"><Icon name="alert" /><span>Enter the vendor name.</span></p> : null}</div>
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>

@@ -20,7 +20,10 @@ import { aiDescribeStale, type AiDescription } from "@/lib/actionable";
 import { ISSUE_CLOSE_TTL_H, STALE_COPY, ownerPathBlock, riskClosedBlock } from "@/lib/rulesWs";
 import { riskLog, riskNorm, todayIso } from "@/lib/risk";
 import { aiSignalsOf, demoSignalId } from "@/lib/aiSignals";
+import { recordReviewDemo } from "@/lib/riskReviewDemo";
+import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import { nextId } from "@/services/audits";
+import { assertDeciders } from "@/services/deciders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** The audit entries' ending, as on the server (server/ws/owned.ts OWNER_VIA). */
@@ -73,9 +76,10 @@ export function proposeIssueClosureDemo(id: string, noteIn: unknown): { approval
   if (i.status === "Closed") refuse("Already closed.");
   if (pendingOf(i)) refuse("A closure is already awaiting verification.");
   const note = txt(noteIn, 500); if (note.length < 10) refuse("A description of the fix of at least 10 characters is required.");
+  assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
   const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`.slice(0, 200), subject: i.id, payload: { issueId: i.id, note }, needs: 1,
     approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: ISSUE_CLOSE_TTL_H });
-  i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note };
+  i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note }; delete i.rejected;
   wsLog("issue.closure.proposed", `${i.id} (${i.sev}) ${a.id} by ${a.requestedBy}; ${OWNER_VIA}`, "Control");
   return { approvalId: a.id };
 }
@@ -120,6 +124,13 @@ export function markActionDoneDemo(riskId: string, n: number): true {
   a.done = true; history(r, `Action done: ${a.text} (${OWNER_VIA})`);
   if (r.actions.every((x: any) => x.done || x.cancelled)) { r.actions.forEach((x: any) => { x.at ??= todayIso(); }); history(r, "All treatment actions complete; exposure at residual"); }
   wsLog("risk.action.done", `${r.id}: ${a.text}; ${OWNER_VIA}`, "Risk");
+  return true;
+}
+
+/** The owner's review of a risk that changed nothing (server/ws/owned.ts riskReviewed). */
+export function recordRiskReviewDemo(id: string, note: string): true {
+  const me = ownerFor("risk"); const r = DATA.risks.find((x) => x.id === str(id, 40)); if (!r || !isSamePerson(r.owner, me.name)) notFound("Risk");
+  const out = recordReviewDemo(r, note, OWNER_VIA); if (!out.ok) refuse(out.msg!);
   return true;
 }
 

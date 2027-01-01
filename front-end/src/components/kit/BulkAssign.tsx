@@ -16,7 +16,7 @@ export interface BulkAssignSpec {
   /** "Assign owner", "Assign reviewer", "Start recertification" */ title: string;
   /** What the selected rows are ("controls"). */ noun: string;
   ids: string[];
-  /** A person to pick, with this label ("Owner"); omitted when the action needs none. */ pick?: { label: string; help?: string; demoPeople: string[] };
+  /** A person to pick, with this label ("Owner"); omitted when the action needs none. */ pick?: { label: string; help?: string; demoPeople: string[]; /** only members with one of these roles are offered; omitted: everyone */ roles?: readonly string[] };
   /** A reason of at least REASON_MIN characters (a risk's owner change). */ reason?: boolean;
   /** A name for what is created (an access review). */ name?: { label: string; placeholder: string };
   run: (input: { person: BulkPick | null; reason: string; name: string }) => Promise<BulkOutcome>;
@@ -28,8 +28,11 @@ export function openBulkAssign(L: LayerApi, spec: BulkAssignSpec) {
   L.openModal(`${spec.title}: ${spec.ids.length} ${spec.noun}`, (close) => <BulkAssign spec={spec} close={close} toast={L.toast} />);
 }
 
+/** The members a picker offers. The server checks the choice again, record by record. */
+export const peopleFor = <M extends { role: string }>(pick: { roles?: readonly string[] } | undefined, members: M[]): M[] => (pick?.roles ? members.filter((m) => pick.roles!.includes(m.role)) : members);
+
 function BulkAssign({ spec, close, toast }: { spec: BulkAssignSpec; close: () => void; toast: LayerApi["toast"] }) {
-  const members = useMembers();
+  const members = peopleFor(spec.pick, useMembers());
   const [who, setWho] = useState(""); const [reason, setReason] = useState(""); const [name, setName] = useState("");
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false); const [out, setOut] = useState<BulkOutcome | null>(null);
   const person = (): BulkPick | null => {

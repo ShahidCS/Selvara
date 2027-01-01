@@ -50,14 +50,15 @@
      review the auditor keeps the last accepted one (lib/evidenceVersions.ts), and an item shared before this rule that was never accepted
      is not in their scope until it is. */
 import { createHash, randomBytes } from "node:crypto";
-import { ENGAGEMENT_TEST_RESULTS, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
+import { ENGAGEMENT_TEST_RESULTS, AUDIT_ITEM_AUDITOR, auditItemText, manageAuditBlock, EVIDENCE_VERDICTS, auditPeriodBlock, auditPeriodText, engagementResultBlock, engagementSampleBlock, pickSample, DRAW_FIRST, REDRAW_REASON, SAMPLE_CHANGED, TEST_RESULT_RECORDED, sameProcedure, sampleDrawnBlock, testWorkBlock, type AuditType, AUDITOR_ACTS_ONLY, AUDIT_REMOVE_LEAD, AUDIT_REMOVE_NOT_ASSIGNED, AUDIT_REMOVE_REASON, LOG_READ_AUDITOR_ONLY, LOG_SHARE, SNAPSHOT_READ, assignAuditorBlock, endOfLocalDay, ADDED_AFTER_FREEZE, archivedControlBlock, changedAfterFreeze, frozenBlock, frozenBy, frozenShareBlock, openAfterFreeze, isoDayOf, leadOnlyBlock, localDayOf, logPeriodBlock, namesOtherEngagement, roleBlock, textBlock, type FrozenItems, type FrozenKind, recordTitleBlock } from "@/lib/rulesWs";
 import fwShort from "@/data/fwShort.json";
 import { ENGAGEMENT_REPORT, packText } from "@/lib/reportPacks";
 import { engagementReport, reportLines } from "@/lib/engagementReport";
-import { auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
+import { PACKAGE_WITHHELD, auditorWork, earlierFor, logEntryForAuditor, logShareEndedWith, workText, type Earlier } from "@/lib/engagementWork";
 import type { Deps } from "../types";
+import { PassThrough } from "../errors";
 import { LIB_FRAMEWORKS } from "./catalogue";
-import { approvalsView, err, invalid, membersOf, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, err, invalid, membersOf, modAllowed, missing, ok, refuse, str, txt, wsRoute, type Member, type WsHelpers, tellAboutRecord } from "./common";
 import { ROPA_KINDS } from "@/lib/ropaRegister";
 import { ROPA_KIND, type RopaActivity } from "./ropa";
 import { controlsReleased, controlsUsed } from "./assurance";
@@ -87,7 +88,7 @@ export const SHARE_KINDS = { controls: "control", evidence: "evidence", policies
 export type ShareKind = keyof typeof SHARE_KINDS;
 export const SHARE_MAX = 500;
 type Shared = Record<ShareKind, string[]>;
-interface Pbc { id: string; item: string; owner: string; ownerId?: string; status: "Requested" | "Outstanding" | "Received" }
+interface Pbc { id: string; item: string; owner: string; ownerId?: string; /** who asked, and so who it is sent to (absent on older requests) */ by?: string; byId?: string; status: "Requested" | "Outstanding" | "Received" }
 interface Finding { id: string; title: string; sev: string; status: "Draft" | "Open" | "Rejected" | "Closed"; rec: string; issue: string; draftedBy?: string; draftedById?: string; acceptedBy?: string; acceptedAt?: string; rejectedReason?: string; rejectedBy?: string;
   /** GAP-023: set when its issue is closed (by whom, the day, and how: "issue R-61 closed"); cleared when the issue is reopened. */ closedBy?: string; closedAt?: string; closedHow?: string }
 interface Ir { id: string; item: string; by: string; byId: string; at: string; status: "Open" | "Answered" | "Closed"; response: string; answeredBy?: string; closedBy?: string }
@@ -97,7 +98,7 @@ interface LogShare { from: string; to: string; fromAt: number; toAt: number; by:
 /** Owner decision 2026-12-06 (item 8): a member with the Auditor role assigned to the engagement besides its lead, inside the same access
  *  window. Kept on the record once ended: removed on their own (`ended: "removed"`, with the reason) or with the engagement's access. */
 export interface Assigned { auditorId: string; auditor: string; at: string; by: string; endedAt?: string; endedBy?: string; ended?: "removed" | "access"; reason?: string }
-interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
+interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditorId?: string; auditor?: string; from?: string; fromAt?: string; until?: string; /** EDGE-16: the UTC instant the last day ends where it was chosen */ untilAt?: number; grantedBy?: string; /** missing on older records */ grantedById?: string; endedBy?: string; endedAt?: string; endedAtStamp?: string; /** GAP-024: access was revoked before the engagement was complete, and why */ revokeReason?: string;
   /** the auditors assigned besides the lead (missing on older records: none) */ team?: Assigned[];
   /** Owner decision 2026-12-29: the work done before this access that was not handed over to its auditors (missing on older records:
    *  lib/engagementWork.ts works it out) */ earlier?: Earlier }
@@ -105,6 +106,11 @@ interface Access { status: "none" | "granted" | "ended"; /** the lead */ auditor
  *  gave on the same evidence earlier, oldest first; management keeps seeing them, an auditor sees the one that counts. */
 export interface Verdict { verdict: (typeof EVIDENCE_VERDICTS)[number]; comment: string; by: string; byId: string; at: string; ver: number; before?: Omit<Verdict, "before">[] }
 const VERDICTS_KEPT = 20;
+/** Exports of the audit log (and evidence packages) a company may make in an hour (application security spec), counted per clock hour. */
+const LOG_EXPORTS = 10; const HOUR = 3600_000;
+const exportHour = (ms: number) => `auditx-${Math.floor(ms / HOUR)}`;
+const exportsFull = (ms: number) => `At most ${LOG_EXPORTS} exports an hour. You can export again from ${stamp((Math.floor(ms / HOUR) + 1) * HOUR).slice(11)} UTC.`;
+class ExportsFull extends PassThrough {} // it reaches the route as it is (db.ts Db.tx)
 /** Phase 4e: a control test the engagement's auditor performed: the procedure, the population and the sample the stored seed picked (anyone
  *  can pick it again with lib/rulesWs.ts pickSample), then the result for those items (missing until it is recorded). `redraws`: the samples
  *  drawn before the one that counts, each with why it was replaced. */
@@ -136,15 +142,17 @@ export async function flagGovernanceChange(d: Deps, tenantId: string, text: stri
       await t.update("audit", a.id, next, rec.version); n++;
       await t.audit("audit.governance.flagged", `${a.id} ${a.name}: governance changed during the period it covers (${text.slice(0, 200)})`, "Audit");
       if (live(a, today, t.now)) for (const id of [a.access.auditorId, ...teamOf(a).map((m) => m.auditorId)].filter((x): x is string => !!x))
-        await t.notify(id, `${a.name}: the company changed a governance setting during the period your engagement covers. See the engagement's Governance changes.`);
+        await t.notify(id, `${a.name}: the company changed a governance setting during the period your engagement covers. See the engagement's Governance changes.`, auditPath(a));
     }
     return n;
   });
 }
-const manageBlock = (role: string) => roleBlock(role, "managing an audit", "admin", "owner");
+const manageBlock = manageAuditBlock;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " "); // the same form as a snapshot's `at`
+/** An engagement's page: its auditors open it while their access is live. */
+const auditPath = (a: Pick<Audit, "id">) => `/ws/audits/${a.id}`;
 /** Tells one external auditor about the engagement, only while their own access to it is live. */
-const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text); };
+const tellAuditor = async (t: WsTx, a: Audit, id: string | undefined, text: string) => { if (id && liveFor(a, id, isoDayOf(t.now), t.now)) await t.notify(id, text, auditPath(a)); };
 const isOpenFinding = (f: Finding) => f.status !== "Closed" && f.status !== "Draft" && f.status !== "Rejected";
 /** Access is live until its end: a UTC instant when known (EDGE-16), else the end of the date in UTC. */
 export const live = (a: Audit, today: string, now: number) => a.access.status === "granted" && !!a.access.until && (a.access.untilAt ? now < a.access.untilAt : a.access.until >= today);
@@ -163,7 +171,7 @@ const endTeam = (a: Audit, by: string, at: string): string[] => {
 };
 /** The end of an entry about the engagement's access ending, naming the assigned auditors whose access ended with it (none: nothing). */
 const alsoEnded = (names: string[]) => (names.length ? `; assigned auditors' access ended too: ${names.join(", ")}` : "");
-const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
+export const sharedOf = (a: Audit): Shared => ({ controls: a.shared?.controls ?? [], evidence: a.shared?.evidence ?? [], policies: a.shared?.policies ?? [] });
 /** GAP-021: the snapshots shared with this engagement, by explicit choice only. */
 export const sharedSnapshotsOf = (a: Audit): string[] => (Array.isArray(a.sharedSnapshots) ? a.sharedSnapshots : []);
 /** GAP-021: engagements whose auditor's access is live now (the Risk screen warns before a snapshot is taken while there is one). */
@@ -179,7 +187,7 @@ const forAuditor = (a: Audit, me: string, scope: AuditorScope | null) => {
   const seen = (ids: string[] | undefined) => (ids ?? []).filter((id) => !!scope?.evidence.has(id)); // BP-013: never the id of evidence that waits for its first acceptance
   return { ...rest, ...(a.frozenItems ? { frozenItems: { ...a.frozenItems, evidence: seen(a.frozenItems.evidence) } } : {}), auditorAccess: a.access.status, shared: { ...sh, evidence: seen(sh.evidence) }, myRole: a.access.auditorId === me ? "lead" : "assigned",
     access: { status: a.access.status, auditor: a.access.auditor, from: a.access.from, until: a.access.until, endedAt: a.access.endedAt, endedBy: a.access.endedBy, team: teamOf(a).map((m) => ({ auditor: m.auditor, at: m.at })) },
-    pbc: a.pbc.map(({ ownerId: _o, ...p }) => (void _o, p)), irs: work.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: work.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
+    pbc: a.pbc.map(({ ownerId: _o, by: _b, byId: _i, ...p }) => (void _o, void _b, void _i, p)), irs: work.irs.map(({ byId: _b, ...r }) => (void _b, r)), findings: work.findings.map(({ draftedById: _d, ...f }) => (void _d, f)),
     /* phase 4e: the auditors' own records, by name (never member ids) */
     tests: work.tests.map(({ byId: _b, ...x }) => (void _b, x)),
     verdicts: Object.fromEntries(Object.entries(work.verdicts).map(([k, { byId: _b, ...v }]) => (void _b, [k, v]))), /** some of an earlier auditor's work was not handed over */ earlierHeld: work.any };
@@ -191,7 +199,7 @@ const whyCannotComplete = (a: Audit) => {
   return drafts ? `${drafts} auditor-drafted finding${drafts === 1 ? "" : "s"} await${drafts === 1 ? "s" : ""} a management decision.` : open ? `${open} information request${open === 1 ? " is" : "s are"} still open.` : null;
 };
 /** The framework an engagement names ("ISO 27001", a display name) as the id the frameworks data uses, or null when none matches. */
-async function fwIdOf(t: WsTx, fw: string): Promise<string | null> {
+export async function fwIdOf(t: WsTx, fw: string): Promise<string | null> {
   const lib = Object.entries(fwShort as Record<string, string>).find(([, v]) => v === fw)?.[0];
   if (lib && LIB_FRAMEWORKS.some((f) => f.id === lib)) return lib;
   return (await t.list<{ name: string; short: string }>("fw-custom")).find((x) => x.data.short === fw || x.data.name === fw)?.id ?? null;
@@ -401,13 +409,13 @@ export function auditRoutes(h: WsHelpers) {
     // the audit log shared with the auditors of an access that has ended is not theirs (one shared since is meant for the new one)
     const log = logShareEndedWith(before, a.logShare) ? dropLogShare(a) : undefined;
     const earlier = earlierFor(a, same, handOver, t.now);
-    a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name }; a.lead = `External, ${m!.name}`;
+    a.access = { status: "granted", earlier, auditorId: m!.id, auditor: m!.name, from: today, fromAt: stamp(t.now), until, untilAt: endOfLocalDay(until, t.actor.tz), grantedBy: t.actor.name, grantedById: t.actor.id }; a.lead = `External, ${m!.name}`;
     const held = workFor(a, m!.id); const workSaid = held.any ? `; earlier work not handed over: ${workText(held.held)}` : handOver && theirs.any ? `; earlier work handed over: ${workText(theirs.held)}` : "";
     if (a.stage === "Planned") { a.stage = "Fieldwork"; a.progress = PROGRESS[1]; }
     a.period = `Access ${today} to ${until}`; await save(t, rec);
     await t.audit("audit.auditor.access.granted", `${a.id} ${a.name} → ${m!.name} until ${until}${workSaid}`, "Audit");
     await logShareEnded(t, a, log, "auditor access was granted anew");
-    await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`);
+    await t.notify(m!.id, `${t.actor.name} gave you auditor access to ${a.name} until ${until}.`, auditPath(a));
     return { auditor: m!.name, until };
   }, { members: true });
   /** Owner decision 2026-12-06 (item 8): management assigns another member with the Auditor role to the engagement, inside its live access
@@ -420,7 +428,7 @@ export function auditRoutes(h: WsHelpers) {
     // an earlier, ended assignment of the same person is replaced (its history is in the log)
     a.access.team = [...(a.access.team ?? []).filter((x) => x.auditorId !== m!.id), { auditorId: m!.id, auditor: m!.name, at: stamp(t.now), by: t.actor.name }]; await save(t, rec);
     await t.audit("audit.auditor.assigned", `${a.id} ${a.name}: ${m!.name} assigned by ${t.actor.name}, lead ${a.access.auditor}, access until ${a.access.until}`, "Audit");
-    await t.notify(m!.id, `${t.actor.name} assigned you to ${a.name} until ${a.access.until}. ${a.access.auditor} leads the engagement.`);
+    await t.notify(m!.id, `${t.actor.name} assigned you to ${a.name} until ${a.access.until}. ${a.access.auditor} leads the engagement.`, auditPath(a));
     return { auditor: m!.name, until: a.access.until };
   }, { members: true });
   /** Management removes one assigned auditor (not the lead: revoking access ends everyone's) with a reason of at least 10 characters. Only
@@ -436,7 +444,7 @@ export function auditRoutes(h: WsHelpers) {
     return {};
   });
   /** Tells every auditor assigned to the engagement (the lead and the others), while its access is live. */
-  const tellAssigned = async (t: WsTx, a: Audit, text: string) => { if (live(a, isoDayOf(t.now), t.now)) for (const id of assignedIds(a)) await t.notify(id, text); };
+  const tellAssigned = async (t: WsTx, a: Audit, text: string) => { if (live(a, isoDayOf(t.now), t.now)) for (const id of assignedIds(a)) await t.notify(id, text, auditPath(a)); };
   /** Management adds (on) or removes one control, evidence item or policy from what the engagement's auditor may see. */
   const share = manage(async (_d, t, rec, b) => {
     const a = rec.data; const kind = str(b.kind, 20) as ShareKind; const id = str(b.id, 40); const on = b.on !== false;
@@ -530,11 +538,11 @@ export function auditRoutes(h: WsHelpers) {
   });
   const addPbc = manage(async (_d, t, rec, b, _p, members) => {
     const a = rec.data; const item = txt(b.item, 300); if (!item) invalid("Request description is required.");
-    const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null;
+    const m = b.ownerId ? members.find((x) => x.id === str(b.ownerId, 100)) : null; if (m?.role === "auditor") invalid(AUDIT_ITEM_AUDITOR);
     const id = `PBC-${await t.next("audit-pbc", 0)}`;
-    a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, status: "Requested" }); await save(t, rec);
+    a.pbc.push({ id, item, owner: m?.name ?? (txt(b.owner, 80) || "Unassigned"), ownerId: m?.id, by: t.actor.name, byId: t.actor.id, status: "Requested" }); await save(t, rec);
     await t.audit("audit.pbc.added", `${a.id}: ${item}`, "Audit");
-    if (m && m.id !== t.actor.id) await t.notify(m.id, `${t.actor.name} asked you for audit evidence (${a.name}): ${item.slice(0, 120)}`);
+    if (m && m.id !== t.actor.id) await t.notify(m.id, auditItemText(t.actor.name, a.name, item), modAllowed(m.role, "work") ? "/ws/work" : undefined);
     return { id };
   }, { members: true });
   const advancePbc = manage(async (_d, t, rec, _b, p) => {
@@ -593,7 +601,7 @@ export function auditRoutes(h: WsHelpers) {
     const id = `IR-${await t.next("audit-ir", 0)}`;
     a.irs.push({ id, item, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), status: "Open", response: "" }); await save(t, rec);
     await t.audit("audit.ir.raised", `${a.id} ${id} by ${t.actor.name}`, "Audit");
-    for (const m of [a.createdById]) if (m) await t.notify(m, `${t.actor.name} raised an information request on ${a.name}: ${item.slice(0, 120)}`);
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} raised an information request on ${a.name}: ${item.slice(0, 120)}`);
     return { id };
   });
   /** Phase 4e: management sets the engagement type and the period it covers; fixed once the populations are frozen. */
@@ -619,7 +627,8 @@ export function auditRoutes(h: WsHelpers) {
     const held = a.access.earlier; if (held?.verdicts.includes(eid)) held.redone = [...new Set([...(held.redone ?? []), eid])]; // the engagement's auditors see this one
     await save(t, rec);
     await t.audit("audit.evidence.verdict", `${a.id} ${eid} v${ev!.ver}: ${v} by ${t.actor.name}${comment ? `: ${comment.slice(0, 200)}` : ""}`, "Audit");
-    for (const id of new Set([a.createdById, ev!.byId].filter(Boolean))) await t.notify(id, `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`);
+    const said = `${t.actor.name} found evidence ${eid} ${v.toLowerCase()} for ${a.name}${v === "Insufficient" ? `: ${comment.slice(0, 120)}` : "."}`;
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), said); if (ev!.byId !== a.createdById) await tellAboutRecord(t, [ev!.byId], "evidence", `/ws/evidence/${eid}`, said);
     return { verdict: v };
   });
   /** Phase 4e (gaps M2, M3), owner decision 2026-12-29: a control test on a control shared with the engagement, during fieldwork or reporting,
@@ -650,7 +659,7 @@ export function auditRoutes(h: WsHelpers) {
     if (str(b.seed, 40) !== x.seed) throw new WsRefused(SAMPLE_CHANGED, 409);
     Object.assign(x, { result: b.result, note, resultBy: t.actor.name, resultAt: isoDayOf(t.now) }); await save(t, rec);
     await t.audit("audit.test.recorded", `${a.id} ${x.id} ${x.ctrl}: ${x.result}, sample ${x.sample} of ${x.population} (seed ${x.seed}) by ${t.actor.name}`, "Audit");
-    if (x.result === "Exception" && a.createdById) await t.notify(a.createdById, `${t.actor.name} noted an exception testing ${x.ctrl} for ${a.name}: ${note.slice(0, 120)}`);
+    if (x.result === "Exception") await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} noted an exception testing ${x.ctrl} for ${a.name}: ${note.slice(0, 120)}`);
     return { id: x.id, result: x.result };
   });
   /** A stored sample is drawn again only with a reason (the population or the size may be corrected with it). The audit log keeps the reason
@@ -669,7 +678,7 @@ export function auditRoutes(h: WsHelpers) {
     const id = `F-${await t.next("audit-finding", 0)}`;
     a.findings.push({ id, title, sev, status: "Draft", rec: txt(b.rec, 500), issue: "", draftedBy: t.actor.name, draftedById: t.actor.id }); await save(t, rec);
     await t.audit("audit.finding.drafted", `${a.id} ${id} (${sev}) by ${t.actor.name}`, "Audit");
-    if (a.createdById) await t.notify(a.createdById, `${t.actor.name} drafted a finding on ${a.name} for your decision.`);
+    await tellAboutRecord(t, [a.createdById], "audits", auditPath(a), `${t.actor.name} drafted a finding on ${a.name} for your decision.`);
     return { id };
   });
   /** The engagement report (draft), for management and the engagement's lead auditor while access is live (owner decision 2026-12-06: the
@@ -761,11 +770,15 @@ export function auditRoutes(h: WsHelpers) {
   });
 
   /* ----- the company audit log (company admins; an Internal Auditor reads its entries) ----- */
-  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = false) => wsRoute(h, "auditlog", async (d, r, c) => {
+  /** `exporting`: what is exported. The hour's limit is said before the person is asked to confirm who they are, and holds again in the unit of
+   *  work, where parallel requests take turns; a refused export is recorded in a unit of work of its own. */
+  const logRoute = (fn: (d: Deps, t: WsTx, b: Record<string, unknown>, q: Record<string, unknown>) => Promise<unknown>, exporting = "") => wsRoute(h, "auditlog", async (d, r, c) => {
     refuse(roleBlock(c.actor.role, "reading the audit log", "admin"));
     // WS3: the log's own exports (with their chain heads) pass the company's export permission for the audit log and a fresh step-up
+    const full = async () => { await tx(d, c, (t) => t.audit("auditlog.export.refused", `${exporting}: more than ${LOG_EXPORTS} exports this hour`, "System")); return err(400, exportsFull(d.now())); };
+    if (exporting && (await tx(d, c, (t) => t.counted(exportHour(t.now)))) >= LOG_EXPORTS) return full();
     if (exporting) { const gate = await exportGate(d, r, c, "auditlog", STEP_UP_AUDITLOG); if (gate) return gate; } // phase 3c-1: the step-up when the company keeps it on
-    return tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body)));
+    try { return await tx(d, c, async (t) => ok(await fn(d, t, r.body, r.body))); } catch (e) { if (e instanceof ExportsFull) return full(); throw e; }
   });
   /** WS1: `name` turns the delegator's user id (on_behalf_of) into their name for the screen ("X on behalf of Y"); never an id. */
   const shape = (e: CompanyAuditEntry, name?: (id: string) => string) => ({ seq: e.chainN, at: new Date(e.at).toISOString().slice(0, 16).replace("T", " "), /** WS7: the instant, shown in the reader's zone */ atMs: e.at, actor: e.actor, action: e.action, target: e.target, cat: e.cat, hash: e.hash, prev: e.prevHash,
@@ -819,10 +832,8 @@ export function auditRoutes(h: WsHelpers) {
     await t.audit("auditlog.checkpoint.verified", `${v.doc.createdAt.slice(0, 10)}, key ${v.doc.kid}: signature valid; entry ${mine.n} ${reason === "ok" ? "intact" : `NOT intact (${reason})`}`, "System");
     return { valid: true, ...at, intact: reason === "ok", line: { companyRef: mine.companyRef, n: mine.n, hash: mine.hash, ...result } };
   });
-  /** At most 10 exports an hour per company (application security spec). */
   const exportLimit = async (t: WsTx) => { // an hourly counter taken under the counter's row lock, so parallel requests cannot all pass
-    const n = await t.next(`auditx-${Math.floor(t.now / 3600_000)}`, 0);
-    if (n > 10) invalid("At most 10 exports an hour. Try again later.");
+    if ((await t.next(exportHour(t.now), 0)) > LOG_EXPORTS) throw new ExportsFull();
   };
   /** The newest 5,000 entries (newest first). */
   const newest = async (t: WsTx) => {
@@ -839,7 +850,7 @@ export function auditRoutes(h: WsHelpers) {
       : ["chain_n,at,actor,action,target,cat,hash,prev_hash,hash_v,pii_hash,redacted", ...rows.map((e) => [e.chainN, new Date(e.at).toISOString(), e.actor, e.action, e.target, e.cat, e.hash, e.prevHash, e.v ?? 1, e.piiHash ?? "", e.redacted ? "yes" : ""].map(cell).join(",")), headCsvLine(chainHead)].join("\r\n");
     await t.audit("auditlog.exported", `${rows.length} entries, ${format.toUpperCase()}; chain head ${chainHead.n}`, "System");
     return { fileName: `workspace-audit-log.${format}`, type: format === "json" ? "application/json" : "text/csv", content, chainHead };
-  }, true);
+  }, "audit log");
   const pack = logRoute(async (_d, t) => {
     await exportLimit(t);
     const rows = (await newest(t)).map((e) => shape(logEntryForAuditor(e))).reverse(); // made to be handed to an auditor
@@ -849,8 +860,8 @@ export function auditRoutes(h: WsHelpers) {
     await t.insert("audit-package", id, { id, at: at.slice(0, 16).replace("T", " "), by: t.actor.name, entries: rows.length, sha, head: { n: chainHead.n, hash: chainHead.hash } });
     await t.audit("evidence.package.generated", `${id}, ${rows.length} entries, SHA-256 ${sha}; chain head ${chainHead.n}`, "System");
     return { fileName: `${id}.json`, chainHead, content: JSON.stringify({ package: id, generated: at, generatedBy: t.actor.name, entries: rows, manifest: { algorithm: "SHA-256", entries: rows.length, sha256: sha, firstBad: await t.auditVerify(), chainHead },
-      note: "Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). Why a member was suspended or resumed is withheld: company admins read it in Selvara. manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since." }, null, 2) };
-  }, true);
+      note: `Evidence package for an auditor. manifest.sha256 is the SHA-256 of JSON.stringify(entries) (compact, no spaces); each entry also carries the server's own hash chain. Entries with v 2 hash piiHash (a salted hash of actor, target and client address) in place of those fields; redacted entries had a person erased (EDGE-19). ${PACKAGE_WITHHELD} manifest.chainHead is the head of the company's chain when the package was made: keep it outside Selvara; a company admin can later check the log still contains it (Audit log, Chain integrity), which detects entries removed or rewritten since.` }, null, 2) };
+  }, "evidence package");
 
   return {
     "GET ws/data/audits": data, "POST ws/audits": create,

@@ -39,6 +39,7 @@ stateDiagram-v2
     state "Expired" as s4
     [*] --> s1 : Create (start an elevation) (a Platform Super Admin)
     s1 --> s3 : End now / sign out (the same super admin)
+    s1 --> s3 : The session that started it ends (signed out from another s… (System)
     s1 --> s4 : Time runs out (time (= 60 min))
 ```
 
@@ -46,13 +47,14 @@ stateDiagram-v2
 |---|---|---|---|
 | None | Live | Create (start an elevation) | a Platform Super Admin |
 | Live | Ended | End now / sign out | the same super admin |
+| Live | Ended | The session that started it ends (signed out from another session, password changed or reset, MFA reset, idle or absolute limit) | System |
 | Live | Expired | Time runs out | time (&lt;= 60 min) |
 
 ## 4. Step-by-step workflow
 
 1. **Platform Super Admin** enters a reason (&gt;= 15 characters), a ticket and 15, 30 or 60 minutes → the console asks the server for a challenge (for this session and this purpose, single use, 2 minutes) and the browser asks for the person's passkey (fingerprint, face, PIN or security key) → the server checks the rules, takes the challenge, verifies the assertion (the person's own passkey, this site, user presence and verification, signature, counter) and that no elevation or support session is live → the elevation is stored (the database also enforces the 60-minute cap and one live row) and platform.elevation.started is logged with the ticket, reason and the passkey confirmation; a refused assertion is logged as platform.elevation.refused
 2. **Platform Super Admin** makes changes in the console → every change route checks the role and the live elevation; database functions and row policies check app_elevated_super again
-3. **Platform Super Admin** presses End now or signs out → platform.elevation.ended is logged; a run-out elevation just stops working
+3. **Platform Super Admin** presses End now or signs out → platform.elevation.ended is logged; a run-out elevation just stops working. Signed in on another device, they see that an elevation is live there and can end it from here (End the other elevation), then elevate here
 
 ## 5. Permissions
 
@@ -87,6 +89,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Only platform super admins elevate; support never can. An elevation belongs to one person and is never inherited.
 - An elevation alone never completes a four-eyes action: the second approver must be a different super admin with their own live elevation.
 - One live elevation or support session per person (unique index).
+- Ending an elevation only takes rights away and gives nobody an elevation. A person ends their own, from any of their sessions; no screen or route ends another person's.
 
 ## 7. Delete and retention
 
@@ -96,7 +99,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Elevation started | none (no alert to anyone) | none |
+| Elevation started | every other active Platform Super Admin (who, ticket, reason, until) | email |
 
 ## 9. Audit log events
 
@@ -106,7 +109,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 |---|---|---|
 | platform.elevation.started | start | actor, minutes, ticket, reason, 'passkey confirmed with user verification (passkey label, time)', IP &lt;IP&gt; |
 | platform.elevation.refused | a start whose passkey step-up is not accepted (no live challenge for this session, not the person's passkey, or the assertion does not verify) | actor, reason it was not accepted, ticket, IP &lt;IP&gt; |
-| platform.elevation.ended | ended early or at sign-out while live | actor, 'ended early' or 'signed out' |
+| platform.elevation.ended | ended early or at sign-out while live; or by System when the session that started it ended | actor, 'ended early' or 'signed out'; for System: the person, that the session that started it ended, when it started, the ticket |
 | platform.elevation.expired | an elevation past its end time, closed at that time on its holder's next Admin Console request or at sign-out, or by the daily job when the holder never comes back (once; production) | actor System (no actor id, address system), person, ran out at, started at, ticket |
 
 ## 10. Edge cases

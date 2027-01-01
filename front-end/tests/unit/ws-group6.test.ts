@@ -179,6 +179,19 @@ describe("the AI Assistant on the server", () => {
     expect((await call("POST", "ws/assistant/ai", { on: false }, t.casey.cookie)).status).toBe(200);
     expect((await ask({ question: "Anything?" })).status).toBe(403);
   });
+  it("an agent's note reaches the owner word for word as the approver read it, however long", async () => {
+    const t = await team(); const note = `${"The access review for the old gateway is still open and needs an answer from its owner. ".repeat(9)}Please also record the residual score.`; expect(note.length).toBeGreaterThan(800);
+    const ai = d.ai; d.ai = { model: "test-model", ask: async () => ({ text: note, inputTokens: 1, outputTokens: 1, model: "test-model" }) };
+    await call("POST", "ws/risks", { title: "Legacy VPN without MFA", ownerId: t.owen.id, l: 4, i: 4, rl: 4, ri: 4 }, t.jordan.cookie); await turnAiOn(t);
+    const ag = body<{ id: string }>(await call("POST", "ws/assistant/agents", { name: "Risk nudger", trigger: "Risk updated", runsAs: "Read-only" }, t.jordan.cookie)); const ok = async (kind: string) => four(t.casey.cookie, pending((await adata(t.jordan.cookie)).approvals, kind).id, "approve");
+    await ok("assistant.agent.enable"); for (const m of ["workspace-read", "notices"]) { await call("POST", `ws/assistant/mcp/${m}/toggle`, {}, t.jordan.cookie); await ok("assistant.mcp.grant"); }
+    expect((await call("POST", `ws/assistant/agents/${ag.id}/run`, {}, t.jordan.cookie)).status).toBe(200);
+    const run = async () => (await adata(t.casey.cookie)).runs[0] as unknown as { id: string; change: string };
+    expect((await run()).change).toBe(`Send this note to 1 person: ${note} (agent Risk nudger, approved by the person who approves it)`);
+    expect((await call("POST", `ws/assistant/runs/${(await run()).id}/decision`, { decision: "Approved & applied", reason: "The note is accurate and useful" }, t.casey.cookie)).status).toBe(200);
+    const sent = `${note} (agent Risk nudger, approved by Casey Morgan)`; expect((await store.noticesOf(t.owen.id, 50)).map((n) => n.text)).toContain(sent); expect((await run()).change).toBe(`Send this note to 1 person: ${sent}`); // the run log keeps what was sent
+    d.ai = ai;
+  });
   it("runs agents only through granted tools, and someone other than the runner approves before owners are told", async () => {
     const t = await team();
     await call("POST", "ws/issues", { title: "Unused", ownerId: t.owen.id }, t.jordan.cookie);
@@ -279,6 +292,22 @@ describe("API keys, the company API and webhooks on the server", () => {
     expect(body<{ result: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie)).result).toBe("No data"); // running it again does not make an old event count
     expect([scheduleLabel("On push"), scheduleLabel("Daily")]).toEqual(["On push", "Runs when an admin presses Run"]);
   });
+  it("keeps a custom test's recorded result until a newer pass or fail, or 30 days", async () => {
+    const t = await team(); const actor = { id: t.jordan.id, name: "Jordan Avery", role: "admin", tenantId: ACME, ip: "" };
+    const id = body<{ id: string }>(await call("POST", "ws/custom-tests", { name: "Database encrypted", target: "db-1", schedule: "On push" }, t.jordan.cookie)).id;
+    const put = (n: number, res: string, status: string) => d.ws.tx(actor, clock, (w) => w.insert("api-event", `EV-${n}`, { id: `EV-${n}`, ev: "resource.checked", res, status, detail: "", at: clock + n, source: "key Scanner" }));
+    const drop = (n: number) => d.ws.tx(actor, clock, async (w) => { const e = await w.get("api-event", `EV-${n}`); await w.remove("api-event", `EV-${n}`, e!.version); });
+    const run = async () => body<{ result: string; eventId?: string }>(await call("POST", `ws/custom-tests/${id}/run`, {}, t.jordan.cookie));
+    const shown = async () => (await apidata(t.jordan.cookie)).tests[0].result;
+    await put(901, "db-1", "fail"); expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" });
+    await put(902, "db-1", "info"); expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" }); // an information event gives no result
+    await drop(901); await drop(902); // both are among the older events, which are no longer kept
+    expect(await run()).toMatchObject({ result: "Fail", eventId: "EV-901" }); expect(await shown()).toBe("Fail");
+    expect(log("customtest.run").at(-1)?.target).toBe(`Database encrypted (${id}): Fail from EV-901`);
+    clock += 30 * 86400_000 + 3600_000; t.jordan.cookie = await signIn("jordan@acme.example");
+    expect(await shown()).toBe("No data"); expect((await run()).result).toBe("No data");
+    await put(903, "db-1", "ok"); expect(await run()).toMatchObject({ result: "Pass", eventId: "EV-903" });
+  });
   it("delivers signed events to approved webhooks only, with the secret shown once", async () => {
     const t = await team();
     expect((await call("POST", "ws/webhooks", { url: "http://hooks.example.com/x", events: ["issue.created"] }, t.jordan.cookie)).status).toBe(400);
@@ -307,10 +336,9 @@ describe("group 6 cross-check fixes", () => {
     const t = await team();
     const k = body<{ full: string }>(await call("POST", "ws/api-keys", { label: "Reporting", scope: "Read" }, t.riley.cookie)).full;
     expect((await v1("GET", "v1/risks", k)).status).toBe(200);
-    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028: nor while they are suspended
-    expect((await v1("GET", "v1/risks", k)).status).toBe(401); row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(200);
-    await dir.setRole(ACME, t.jordan.id, t.riley.id, "admin", "analyst", clock, { at: clock, actor: "test", action: "x", target: "x", cat: "System", space: "ws", ip: "" });
-    expect(body<{ error: string }>(await v1("GET", "v1/risks", k)).error).toMatch(/no longer an admin/);
+    const row = dir.memberships.find((m) => m.userId === t.riley.id)!; row.status = "Suspended"; // BP-028; a suspended admin's key ends for good (adminsLeft.test.ts)
+    const stopped = await v1("GET", "v1/risks", k); expect(stopped.status).toBe(401); expect(body<{ error: string }>(stopped).error).toMatch(/no longer an admin/);
+    row.status = "Active"; expect((await v1("GET", "v1/risks", k)).status).toBe(401);
     await call("POST", "ws/api-keys", { label: "Writer", scope: "Read/Write" }, t.jordan.cookie);
     await four(t.casey.cookie, pending((await apidata(t.casey.cookie)).approvals, "api.key").id, "reject");
     expect((await apidata(t.jordan.cookie)).keys[0].status).toBe("Not approved");

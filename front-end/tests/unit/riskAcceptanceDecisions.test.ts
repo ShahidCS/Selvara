@@ -125,6 +125,8 @@ describe("a Risk Committee member decides the committee's acceptances from My Wo
     expect(body(await accept(p.jordan, id, { board: board() }))).toMatchObject({ pending: true });
     expect((await decide(p.priya, id, "board-evidence")).status).toBe(200);
     expect(await riskOf(p.casey, id)).toMatchObject({ status: "Accepted" });
+    const done = `Priya Nair verified the Board evidence BRD-2027-01 for risk ${id}. The risk is accepted.`; // the person who recorded it hears the outcome, once; the decider does not
+    expect([p.jordan, p.priya].map((u) => store.notices.filter((n) => n.userId === u.id && n.text === done).map((n) => n.link))).toEqual([[`/ws/risk/${id}`], []]);
   });
   it("never without the duty in force: no duty, a duty the plan does not allow with another, a suspended member; never the owner", async () => {
     const p = await team(); regulated();
@@ -238,6 +240,20 @@ describe("while an acceptance waits, what it rests on does not change", () => {
     expect(log("risk.acceptance.withdrawn")).toHaveLength(1); expect(log("approval.risk.acceptance.committee.withdrawn")).toHaveLength(1);
     expect((await call("POST", `ws/risks/${id}/scores`, { scores: { ri: 5 } }, p.ana.cookie)).status).toBe(200);
   });
+  it("only the person who recorded it withdraws it, whichever decision it waits for; the history and the log say so", async () => {
+    const p = await team(); const set = [await approvedRisk(p, 2, 4), await approvedRisk(p, 2, 3), await approvedRisk(p, 3, 4)] as const; await setting(p.jordan, "risk.fourEyesFrom", "medium");
+    for (const [id, by, kind] of [[set[0], p.jordan, "second"], [set[1], p.owen, "owner"], [set[2], p.jordan, "committee"]] as const) {
+      expect(body(await accept(by, id))).toMatchObject({ pending: true });
+      for (const other of [p.casey, p.taylor, p.ana]) expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, other.cookie)).status, kind).toBe(403);
+      expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, by.cookie)).status, kind).toBe(200);
+      const r = await riskOf(by, id); expect(r.pendingAcceptance).toBeUndefined(); expect(r.status).toBe("Open"); expect(JSON.stringify(r.history)).toContain("Acceptance withdrawn by recorder");
+      expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, by.cookie)).status, kind).toBe(400);
+    }
+    regulated(); duties(p.priya, "risk_committee"); const id = await approvedRisk(p, 4, 5); expect(body(await accept(p.jordan, id, { board: board() }))).toMatchObject({ pending: true }); // Board evidence: its own words, the same rule
+    for (const other of [p.casey, p.taylor, p.ana]) expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, other.cookie)).status).toBe(403);
+    expect((await call("POST", `ws/risks/${id}/board-evidence/withdraw`, {}, p.jordan.cookie)).status).toBe(200); expect((await riskOf(p.jordan, id)).pendingAcceptance).toBeUndefined(); expect(log("risk.board-evidence.withdrawn")).toHaveLength(1);
+    expect(log("risk.acceptance.withdrawn")).toHaveLength(3); for (const k of ["risk.acceptance.second", "risk.owner-acceptance", "risk.acceptance.committee"]) expect(log(`approval.${k}.withdrawn`), k).toHaveLength(1);
+  });
   it("ticking an action done does not make the person the last editor: the only person who may decide still may", async () => {
     const p = await team(); regulated(); duties(p.taylor, "risk_committee"); const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200);
     const editor = (await riskOf(p.casey, id)).lastEditedBy;
@@ -268,7 +284,7 @@ describe("while an acceptance waits, what it rests on does not change", () => {
     const p = await team(); const id = await approvedRisk(p, 3, 4, p.priya); expect((await accept(p.jordan, id)).status).toBe(200);
     expect((await call("POST", `ws/people/${p.priya.id}/offboard`, { transferToId: p.owen.id }, p.casey.cookie)).status).toBe(200);
     expect(await riskOf(p.casey, id)).toMatchObject({ owner: "Owen Hart", status: "Open", review: "Draft" }); expect((await riskOf(p.casey, id)).pendingAcceptance).toBeUndefined();
-    expect(told(p.jordan, /was cancelled: the owner changed/)).toMatchObject([{ link: "/ws/risk" }]); expect(told(p.owen, /was cancelled: the owner changed/)).toHaveLength(1);
+    expect(told(p.jordan, /was cancelled: the owner changed/)).toMatchObject([{ link: `/ws/risk/${id}` }]); expect(told(p.owen, /was cancelled: the owner changed/)).toHaveLength(1);
     expect(log("risk.acceptance.pending_cancelled")).toHaveLength(1); expect(err(await decide(p.taylor, id))).toBe("No acceptance is waiting for a second approval.");
   });
   it("second line: with an Approved review required, an acceptance whose review is not Approved is not approved, only rejected", async () => {
@@ -294,9 +310,9 @@ describe("recording an acceptance", () => {
   it("tells the people who may decide it, not the others; when it expires, tells the person who recorded it", async () => {
     const p = await team(); duties(p.priya, "risk_committee");
     const id = await approvedRisk(p, 3, 4); expect((await accept(p.jordan, id)).status).toBe(200); const re = /recorded an acceptance of risk/;
-    expect(told(p.casey, re)).toMatchObject([{ link: "/ws/risk" }]); expect(told(p.taylor, re)).toHaveLength(1); expect(told(p.priya, re)).toMatchObject([{ link: "/ws/work" }]);
+    expect(told(p.casey, re)).toMatchObject([{ link: `/ws/risk/${id}` }]); expect(told(p.taylor, re)).toHaveLength(1); expect(told(p.priya, re)).toMatchObject([{ link: "/ws/work" }]);
     for (const x of [p.jordan, p.owen, p.ana]) expect(told(x, re)).toEqual([]);
     clock += 73 * 3600_000; p.casey.cookie = await signIn(p.casey.email); expect((await riskOf(p.casey, id)).pendingAcceptance).toBeUndefined(); await riskOf(p.casey, id);
-    expect(told(p.jordan, /in time, so it did not take effect/)).toMatchObject([{ link: "/ws/risk" }]);
+    expect(told(p.jordan, /in time, so it did not take effect/)).toMatchObject([{ link: `/ws/risk/${id}` }]);
   });
 });

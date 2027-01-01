@@ -165,7 +165,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Invoice issued | the account's billing contact | email (when email is set up) |
 | Invoice emailed again | the billing contact | email |
-| Price-list or finance request needing approval | none (listed under Requests) | none |
+| Price-list or finance request needing approval | every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
+| A company asks for another plan | every active Platform Super Admin | in-app and email |
 | Billing change to a company | the company's own audit log (actor 'Platform') | in-app (audit log) |
 
 ## 9. Audit log events
@@ -177,7 +178,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | billing.account.created / billing.account.updated | account set up or changed | company code, plan, cycle, currency, tax country, method, reason, ticket; platform and company log |
 | invoice.issued / invoices.issued | invoices issued | invoice id, company, total, period, rate, tax; summary with skipped accounts |
 | invoice.&lt;kind&gt;.applied (credit, refund, markpaid, writeoff, void) | a finance action is applied | invoice, amount, reason, ticket, approval id, by (single super admin or requester and approver) |
-| approval.billing.&lt;kind&gt;.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.* | four-eyes steps | actor, title, reason |
+| approval.billing.&lt;kind&gt;.requested / approved / rejected / withdrawn / expired; approval.billing.pricing.* | four-eyes steps | actor, title (the amount asked for), the ticket and the reason it was asked with, and the reason of each decision |
 | pricing.updated | a price-list request is approved | version, plans and prices, add-on prices, reason, ticket, requester and approver |
 | billing.addon.enabled / billing.addon.disabled | an elevated super admin turns a paid add-on (custom vendor questions) on or off for a company | the company's reference, the add-on, its monthly price (on), reason, ticket; in the platform's log and the company's own |
 | invoice.payment_link.created; invoice.payment.received / invoice.payment.review; billing.plan_change.accepted / declined; email.sent | payment link, provider payment, plan decision, emails | invoice, amount, mode, reason; masked address for email |
@@ -189,7 +190,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | Billing accounts have a contact (name, email), not an owner; when the contact's membership ends they stay the contact, the company's admins and Billing admins are told, and a warning stands beside the contact until it is changed; changing it is a single elevated super admin change with a reason and ticket. A plan request from an admin who later leaves stays for the platform to decide. |
 | Role downgraded mid-workflow | A super admin who loses the role or elevation can no longer apply or approve (server and database checks); an approved request was applied inside the decision's transaction; finance requests are re-checked against the invoice when approved. |
 | Record reassigned | Not applicable: invoices and accounts keep their company for ever (platform_records_guard refuses a change of kind, id or company). |
-| Plan limit reached | Seats are on the price list but no server code enforces them. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver. |
+| Plan limit reached | The plan's seats on the price list are the company's seat limit, which the server enforces (SOD_MATRIX section 39): with every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused. A company may have one waiting plan-change request. Finance amounts above USD 1,000 need a second approver. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer

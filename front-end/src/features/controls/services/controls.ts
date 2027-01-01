@@ -1,6 +1,6 @@
 /* Controls API stubs. In mock mode (default) each function performs the in-memory DATA mutation the prototype did and
  * returns the result; the caller then does wsLog / toast / bumpData. In http mode it would call the (not yet existing) API. */
-import { DATA, FW_ID, FW_SHORT, refreshFrameworkCounts, testsForControl } from "@/lib/data";
+import { DATA, FW_ID, FW_SHORT, refreshFrameworkCounts, reqTitle, testsForControl } from "@/lib/data";
 import { nowStamp } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { getActor, SodError } from "@/lib/sod";
@@ -8,17 +8,19 @@ import { controlTitleBlock } from "@/lib/rulesWs";
 import { getApproval, pendingFor, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
-import { eligiblePeople, guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
+import { guard, iAm, isoDay, parseIso, reasonText, selfReason } from "@/lib/grcSod";
+import { NO_EXCEPTION_DECIDER } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
+import { exceptionForAuditor } from "@/lib/engagementWork";
 import { exportDocument } from "@/services/exports";
 import { controlListFile, matrixFile, workpaperFile } from "@/lib/reportDocs";
 import { wsPost } from "@/services/ws";
 import { assertNotFrozen, frozenReason, scoped } from "@/services/audits";
-import { backingLost } from "@/services/evidenceBacking";
+import { backingLost, tellOwners } from "@/services/evidenceBacking";
 import { notifyDemo } from "@/lib/demoNotices";
-import { demoSuspended } from "@/lib/teamRoles";
-import { reqCtrl } from "@/lib/frameworks";
-import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, ticketBlock } from "@/lib/rulesWs";
+import { reqCtrl, toggleReqControl, touchFw } from "@/lib/frameworks";
+import { archiveControlBlock, archivedControlBlock, CONTROL_ARCHIVE_REASON, CONTROL_DELETE_REASON, CONTROL_RESTORE, CONTROL_RESTORE_REASON, CONTROL_RESTORE_TTL_H, controlOwnerGainedText, controlOwnerLostText, controlsFailedAdminText, controlsFailedText, controlsUnbackedAdminText, controlsUnbackedText, controlRestoredText, LAST_CHECK, controlUseText, deleteControlBlock, withFile, type ControlUse, attestBlock, INTEGRATION_DEACTIVATE_BLOCK, isIntegrationTest, decideExceptionBlock, exceptionStateOf, independentEvidence, manageControlsBlock, passEvidenceBlock, requestExceptionBlock, runTestsBlock, setStatusBlock, statusFromTests, TEST_ARCHIVED_BLOCK, testSignoffBlock, ticketBlock } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -29,12 +31,14 @@ let TESTSEQ = 6; // source: let TESTSEQ=6
 const post = <T,>(path: string, body: unknown) => wsPost<T>(`/ws${path}`, body);
 
 export const CONTROL_STATUSES = ["Pass", "Needs evidence", "Fail"];
-export interface ControlException { id: string; requestedBy: string; at: string; reason: string; compensating: string; expires: string; approvalId: string; expiryLogged?: boolean }
+export interface ControlException { id: string; requestedBy: string; at: string; reason: string; compensating: string; expires: string; approvalId: string; expiryLogged?: boolean; /** absent on one decided before it was kept */ decidedBy?: string; decidedReason?: string }
 const need = (id: string) => { const c = DATA.controls.find((x) => x.id === id); if (!c && DATA.archivedControls.some((x) => x.id === id)) guard(archivedControlBlock({ id, archived: true })); if (!c) throw new SodError("Control not found."); return c; };
 const today = () => isoDay();
 
 /* ---------- reasons (null = allowed); services guard() the same functions the UI uses to disable buttons ---------- */
 export const whyCannotManage = (): string | null => manageControlsBlock(getActor().base);
+/** Why this person may neither sign off nor return the Pass waiting on a test (the server's own rule, testSignoffBlock), or null. */
+export const whyCannotSignOff = (t: any): string | null => testSignoffBlock(getActor().base, iAm(t.pending?.by), DATA.controls.filter((c) => t.controls.includes(c.id) && iAm(c.owner)).map((c) => c.id));
 export const whyCannotRunTests = (): string | null => runTestsBlock(getActor().base);
 export const whyCannotAttest = (c: any): string | null => attestBlock(getActor().base, iAm(c.owner), c.owner);
 /** Controls with linked automated tests take their status from the tests; a manual override is blocked (use an exception/waiver). */
@@ -50,14 +54,15 @@ export function exceptionState(x: ControlException): "Pending" | "Active" | "Exp
   const a = getApproval(x.approvalId);
   return exceptionStateOf(a?.status, x.expires, today());
 }
-export const exceptionsOf = (c: any): ControlException[] => c.exceptions || [];
+/** A control's exceptions as the person sees them: an external auditor without who decided them and why (the server leaves it out too). */
+export const exceptionsOf = (c: any): ControlException[] => (getActor().base === "auditor" ? (c.exceptions || []).map(exceptionForAuditor) : c.exceptions || []);
 export function whyCannotDecideException(c: any, x: ControlException): string | null {
   const a = getApproval(x.approvalId);
   return decideExceptionBlock(exceptionState(x), getActor().base, !!selfReason("", x.requestedBy, c.owner)) || (a ? decisionWhy(a) : "Approval record not found.");
 }
 /** Audit the expiry of waivers once (call from event handlers, never from render). */
 export function sweepExceptions(): void {
-  DATA.controls.forEach((c) => exceptionsOf(c).forEach((x) => {
+  DATA.controls.forEach((c) => (c.exceptions || []).forEach((x: ControlException) => {
     if (!x.expiryLogged && exceptionState(x) === "Expired" && getApproval(x.approvalId)?.status === "Approved") { x.expiryLogged = true; wsLog("control.exception.expired", `${c.id} ${x.id} expired ${x.expires}`, "Control", "System"); }
   }));
 }
@@ -65,18 +70,8 @@ export function sweepExceptions(): void {
  *  control of theirs that now fails (never to the person who ran it, nor again while it stays Fail). */
 function followAll(list: any[]): void {
   const was = new Map(list.map((c) => [c, c.status])); list.forEach(followTests);
-  const failed = list.filter((c) => c.status === "Fail" && was.get(c) !== "Fail" && c.owner && !iAm(c.owner));
+  const failed = list.filter((c) => c.status === "Fail" && was.get(c) !== "Fail");
   tellOwners(failed, controlsFailedText, controlsFailedAdminText);
-}
-/** One notice an owner for all of these controls of theirs. */
-function tellOwners(list: any[], text: (mine: any[]) => string, adminText: (mine: any[], owner: string) => string): void {
-  for (const owner of new Set(list.map((c) => String(c.owner)))) {
-    const mine = list.filter((c) => c.owner === owner); const link = mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls";
-    if (!demoSuspended(owner)) { notifyDemo(owner, text(mine), link); continue; }
-    // BP-028, as the server: the admins are told while the owner is suspended; the one acting too when there is no other
-    const admins = eligiblePeople("admin").map((p) => p.name).filter((p) => !demoSuspended(p)); const others = admins.filter((p) => !iAm(p));
-    for (const p of others.length ? others : admins) notifyDemo(p, adminText(mine, owner), link);
-  }
 }
 function followTests(c: any): void {
   const ts = testsForControl(c.id); if (!ts.length) return;
@@ -124,7 +119,7 @@ export function requestException(id: string, input: { reason: string; expires: s
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.expires) || Number.isNaN(parseIso(input.expires).getTime())) throw new SodError("Enter a valid expiry date.");
     if (input.expires <= today()) throw new SodError("The expiry must be in the future.");
     if (parseIso(input.expires).getTime() > Date.now() + 366 * 86400_000) throw new SodError("An exception can last at most 12 months.");
-    const me = getActor();
+    const me = getActor(); assertDeciders(["admin", "owner"], [c.owner], NO_EXCEPTION_DECIDER);
     const a = requestApproval({ kind: "control.exception", title: `Exception for ${c.id} ${c.title}`, subject: c.id, payload: { controlId: c.id, expires: input.expires }, needs: 1, approverRoles: ["admin", "owner"], forbid: [c.owner], ttlHours: 24 * 14 });
     (c.exceptions ||= []).push({ id: a.id, requestedBy: me.name, at: today(), reason, compensating: comp, expires: input.expires, approvalId: a.id } as ControlException);
     wsLog("control.exception.requested", `${c.id} ${a.id} until ${input.expires} by ${me.name}`, "Control");
@@ -137,6 +132,7 @@ export function decideException(id: string, exId: string, decision: "approve" | 
     guard(whyCannotDecideException(c, x));
     if (decision === "approve") assertNotFrozen("control", id, "exception approval");
     if (decision === "approve") engineApprove(x.approvalId, reason); else { reasonText(reason, 10, "A reason"); engineReject(x.approvalId, reason); }
+    x.decidedBy = getActor().name; x.decidedReason = reason.trim();
     wsLog("control.exception." + (decision === "approve" ? "approved" : "rejected"), `${c.id} ${x.id} by ${getActor().name} (requester ${x.requestedBy}), expires ${x.expires}`, "Control");
     return true;
   }, () => post<boolean>(`/controls/${encodeURIComponent(id)}/exceptions/${encodeURIComponent(exId)}`, { decision, reason }));
@@ -145,9 +141,25 @@ export function addMapping(id: string, fw: string, ref: string) {
   return viaApi(() => {
     const c = need(id); guard(whyCannotManage()); assertNotFrozen("control", id, "control mappings");
     c.map = c.map || {};
-    c.map[fw] = (c.map[fw] || []).concat(ref);
+    if ((c.map[fw] || []).includes(ref)) return c.map;
+    c.map[fw] = (c.map[fw] || []).concat(ref); followRequirement(id, fw, ref, true);
+    wsLog("control.mapping.added", `${id} → ${fw} ${ref}`, "Control");
     return c.map;
   }, () => post<Record<string, string[]>>(`/controls/${encodeURIComponent(id)}/mappings`, { fw, ref }));
+}
+/** The demonstration keeps a catalogue requirement's own map in step with the control's, as the server does. */
+function followRequirement(id: string, fw: string, ref: string, on: boolean) {
+  if (reqTitle(fw, ref) && (reqCtrl()[fw]?.[ref] ?? []).includes(id) !== on) { toggleReqControl(fw, ref, id, getActor().name, nowStamp().slice(0, 10)); touchFw(); }
+}
+/** Takes a mapped code off the control: whoever may add one. */
+export function removeMapping(id: string, fw: string, ref: string) {
+  return viaApi(() => {
+    const c = need(id); guard(whyCannotManage()); assertNotFrozen("control", id, "control mappings");
+    if (!(c.map?.[fw] || []).includes(ref)) return c.map;
+    c.map[fw] = c.map[fw].filter((x: string) => x !== ref); if (!c.map[fw].length) delete c.map[fw];
+    followRequirement(id, fw, ref, false); wsLog("control.mapping.removed", `${id} ✕ ${fw} ${ref}`, "Control");
+    return c.map;
+  }, () => post<Record<string, string[]>>(`/controls/${encodeURIComponent(id)}/mappings`, { fw, ref, on: false }));
 }
 /** Tickets need a ticketing integration; production has none connected yet (the demonstration simulates one). */
 export const whyCannotTicket = (): string | null => (API_ON ? "No ticketing integration is connected yet." : ticketBlock(getActor().base));
@@ -178,8 +190,8 @@ export function deactivateTest(id: string) {
     const covered = DATA.controls.filter((c) => testsForControl(c.id).some((x) => x.id === id));
     DATA.tests = DATA.tests.filter((x) => x.id !== id); DATA.archivedTests = DATA.archivedTests.filter((x) => x.id !== id);
     followAll(covered); // the tests that stay; with none left, a Pass needs other independent evidence (owner decision 2026-12-29, as the server's checksRemoved)
-    const fell = covered.filter((c) => backingLost(c.id, LAST_CHECK.deactivated) && c.owner && !iAm(c.owner));
-    tellOwners(fell, (mine) => controlsUnbackedText(mine, LAST_CHECK.deactivated), (mine, owner) => controlsUnbackedAdminText(mine, owner, LAST_CHECK.deactivated));
+    const fell = covered.filter((c) => backingLost(c.id, LAST_CHECK.deactivated));
+    tellOwners(fell, (mine, opens) => controlsUnbackedText(mine, LAST_CHECK.deactivated, opens), (mine, owner) => controlsUnbackedAdminText(mine, owner, LAST_CHECK.deactivated));
     return true;
   }, () => post<boolean>(`/tests/${encodeURIComponent(id)}/deactivate`, {}));
 }

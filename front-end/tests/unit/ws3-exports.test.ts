@@ -123,6 +123,18 @@ describe("the export (server-built, audited, permission per module)", () => {
     const c = await exp("controls", mo); expect(lines(c)).toHaveLength(1); // no control shared
   });
 
+  it("a live engagement without a framework and with nothing shared yet lets its auditor export, with their own records only", async () => {
+    const { jordan, mo } = await team(); await call("POST", "ws/controls/adopt", { ids: ["GOV-1"] }, jordan.cookie);
+    const { id: aud } = body<{ id: string }>(await call("POST", "ws/audits", { name: "Synthetic penetration test", fw: "-" }, jordan.cookie));
+    await call("POST", "ws/audits", { name: "Another engagement", fw: "ISO 27001" }, jordan.cookie);
+    const may = async () => body<{ datasets: Record<string, { allowed: boolean }> }>(await call("GET", "ws/exports/access", {}, mo.cookie)).datasets.audits.allowed;
+    expect(await may()).toBe(false); expect((await exp("audits", mo)).status).toBe(403);
+    await call("POST", `ws/audits/${aud}/auditor-access`, { auditorId: mo.id, until: day(30) }, jordan.cookie);
+    expect(await may()).toBe(true); const r = await exp("audits", mo); expect(r.status).toBe(200); expect(lines(r)).toHaveLength(2); expect(csv(r)).not.toContain("Another engagement");
+    for (const ds of ["controls", "evidence"]) { const x = await exp(ds, mo); expect(x.status).toBe(200); expect(lines(x)).toHaveLength(1); }
+    await call("POST", `ws/audits/${aud}/auditor-access/revoke`, { reason: "The test was cancelled" }, jordan.cookie); expect(await may()).toBe(false); expect((await exp("audits", mo)).status).toBe(403);
+  });
+
   it("the shared CSV cell and file name rules", () => {
     for (const [v, out] of [["=1+1", "\"'=1+1\""], ["+1", "\"'+1\""], ["-1", "\"'-1\""], ["@x", "\"'@x\""], ["\tx", "\"'\tx\""], ["\rx", "\"'\rx\""], ["a\"b", '"a""b"'], ["plain", '"plain"']]) expect(csvCell(v)).toBe(out);
     expect(exportFileName("Northwind Payments/../x", "team members", Date.UTC(2026, 11, 2, 10, 15, 0))).toBe("northwind-payments-x-team-members-20261202T101500Z.csv");

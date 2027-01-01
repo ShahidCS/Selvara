@@ -321,7 +321,7 @@
     },
     {
       "trigger": "Auditor access expired (System)",
-      "recipients": "the lead and every assigned auditor",
+      "recipients": "the lead and every assigned auditor; the person who gave access (the company admins when that person may not open Audits any more), from the daily job",
       "channel": "in-app"
     },
     {
@@ -341,7 +341,7 @@
     },
     {
       "trigger": "PBC request added with a member as owner (not the actor)",
-      "recipients": "that member",
+      "recipients": "that member, never an External Auditor: what to send, and to whom (the person who asked records it as received). It stays a task in their My Work until it is received, naming the person who asked while they still manage audits, otherwise a Company Admin or Process Owner",
       "channel": "in-app"
     },
     {
@@ -368,6 +368,11 @@
       "trigger": "Exception recorded on a control test",
       "recipients": "the engagement's creator",
       "channel": "in-app"
+    },
+    {
+      "trigger": "Auditor access ends within 7 days (once per end date)",
+      "recipients": "the lead, every assigned auditor and the person who gave access (or the company admins)",
+      "channel": "in-app, scheduler job 18"
     }
   ],
   "auditEvents": [
@@ -509,7 +514,7 @@
     },
     {
       "q": "How is evidence requested?",
-      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice. (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself (\"Q3 board minutes\"); what is submitted for an engagement-level request is shared with the engagement once an internal reviewer accepts it (BP-013). An auditor's request that repeats an open one joins it as a co-requester."
+      "a": "Two channels. (1) PBC requests: management (Admin/Owner) adds text requests with an owner and cycles their status Requested → Outstanding → Received; the owner gets an in-app notice that says what to send and to whom, and a task in My Work until the item is Received (owner decision of 2026-12-29). (2) Information requests: any External Auditor assigned to the engagement (the lead or another) raises them while access is live; management responds (5+ characters); the lead auditor closes any request, management can close only answered ones. Neither carries files: the auditor sees evidence only when management shares the Evidence item. (3) Evidence requests (WS4): an assigned auditor, or management, may ask a named person for evidence of a shared control, a requirement of the engagement's framework or (phase 4c follow-up) the engagement itself (\"Q3 board minutes\"); what is submitted for an engagement-level request is shared with the engagement once an internal reviewer accepts it (BP-013). An auditor's request that repeats an open one joins it as a co-requester."
     },
     {
       "q": "Who drafts findings and who confirms them?",
@@ -521,7 +526,7 @@
     },
     {
       "q": "How is remediation tracked?",
-      "a": "Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap)."
+      "a": "Through the linked issue in Issues (owner, due date, tasks, root cause; closing a High/Critical issue needs a different verifier). The finding keeps the issue id but is never moved to Closed when the issue closes (no route sets Closed), so it keeps counting as an open finding (see gap). An External Auditor reads the issue number as text, without a link, its status or its due date."
     },
     {
       "q": "How is an engagement closed?",
@@ -657,8 +662,8 @@
           "what": "create route"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageAuditBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
           "what": "management = admin or owner"
         }
       ]
@@ -689,8 +694,8 @@
           "what": "every management change refused on a completed engagement"
         },
         {
-          "file": "front-end/src/server/ws/audits.ts",
-          "find": "const manageBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
+          "file": "front-end/src/lib/rulesWs.ts",
+          "find": "export const manageAuditBlock = (role: string) => roleBlock(role, \"managing an audit\", \"admin\", \"owner\");",
           "what": "role check"
         }
       ]
@@ -1010,8 +1015,8 @@
           "what": "a shared snapshot: Company Admin only among management (GAP-022)"
         },
         {
-          "file": "front-end/src/features/audits/AuditDetail.tsx",
-          "find": "{...dis(svc.whyCannotReadSnapshot())}",
+          "file": "front-end/src/features/audits/SnapshotDownload.tsx",
+          "find": "const why = svc.whyCannotReadSnapshot();",
           "what": "Download disabled with the reason for anyone else"
         },
         {
@@ -1404,7 +1409,7 @@
         "billing": "N"
       },
       "notes": {
-        "auditor": "Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
+        "auditor": "Any auditor assigned to the engagement (the lead or another), while access is live, once a period is shared: newest first, 200 entries a page, on request (nothing is read by opening the tab); entries that name another engagement are left out, and so are who decided a control exception or restore and why; names, never member ids. Each page read is recorded (audit.log.read). GAP-071.",
         "admin": "Refused here: Company Admins read the whole log in Audit Logs.",
         "owner": "Refused (does not read the audit log)."
       },

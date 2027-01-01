@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { DATA, FW_SHORT } from "@/lib/data";
+import { DATA, FRAMEWORK_REQS, FW_SHORT } from "@/lib/data";
 import { bumpData } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
 import { getActor } from "@/lib/sod";
 import { saveDocument } from "@/components/kit/TableExport";
-import { BusyButton, StatusChip, SelectList } from "@/components/ui";
+import { BusyButton, Icon, StatusChip, SelectList } from "@/components/ui";
+import { askReason } from "@/components/kit/ReasonDialog";
+import { codeTitle } from "./MappingViews";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import * as svc from "@/features/controls/services/controls";
 import { uiMessage } from "@/lib/grcSod";
@@ -54,17 +56,26 @@ export function openAttestModal(L: LayerApi, id: string) {
 function MappingBody({ h, c }: { h: FormHandle; c: any }) {
   const err = useErrFlag(h);
   // G1: the shared listbox; the form handle still reads the value from a field it registered (a hidden input holding the choice)
-  const [fw, setFw] = useState(DATA.frameworks[0]?.id ?? "");
+  const [fw, setFw] = useState(DATA.frameworks[0]?.id ?? ""); const [ref, setRef] = useState("");
+  const code = ref.trim(); const unknown = !!code && !codeTitle(fw, code); // the server keeps an unknown code too; it is only marked and never counts towards readiness
   return (
     <>
       {c ? <p style={{ margin: "0 0 10px" }}>For <strong>{c.title}</strong> ({c.id}).</p> : null}
       <div className="grid2" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div className="field"><label htmlFor="cm-fw">Framework</label><SelectList id="cm-fw" value={fw} onChange={(e) => setFw(e.target.value)}>{DATA.frameworks.map((f) => <option key={f.id} value={f.id}>{FW_SHORT[f.id] || f.id}</option>)}</SelectList><input type="hidden" ref={h.ref("fw")} value={fw} readOnly /></div>
-        <div className="field"><label htmlFor="cm-ref">Requirement code {REQ}</label><input className="input" id="cm-ref" placeholder="e.g. A.8.9" ref={h.ref("ref")} aria-invalid={err} aria-describedby={err ? "cm-err" : undefined} />
+        <div className="field"><label htmlFor="cm-ref">Requirement code {REQ}</label><input className="input" id="cm-ref" placeholder="e.g. A.8.9" list="cm-codes" maxLength={40} autoComplete="off" value={ref} onChange={(e) => setRef(e.target.value)} ref={h.ref("ref")} aria-invalid={err} aria-describedby={err ? "cm-err" : "cm-known"} />
+          <datalist id="cm-codes">{(FRAMEWORK_REQS[fw]?.r ?? []).map((r) => <option key={r[0]} value={r[0]}>{r[1]}</option>)}</datalist>
+          <p className="field help" id="cm-known" role="status" style={{ margin: 0, color: unknown ? "var(--warn-ink)" : undefined }}>{unknown ? <><Icon name="alert" /> {FW_SHORT[fw] || fw} has no requirement {code}. Check the code, or add it anyway: it is marked Unresolved and does not count towards readiness.</> : codeTitle(fw, code) ?? "Start typing to see this framework's codes."}</p>
           <p className="field help" id="cm-err" role={err ? "alert" : undefined} style={{ color: "var(--bad-ink)", display: err ? "block" : "none", margin: 0 }}>Requirement code is required.</p></div>
       </div>
     </>
   );
+}
+/** Takes one mapped code off a control, after a confirmation that names it. */
+export function openUnmap(L: LayerApi, id: string, fw: string, ref: string) {
+  askReason(L, { title: "Remove mapping?", label: "", confirm: "Remove mapping", danger: true, focusCancel: true,
+    intro: <><strong>{FW_SHORT[fw] || fw} {ref}</strong> is taken off control <strong>{id}</strong>. The audit log records it. You can add it again.</>,
+    run: async () => { await svc.removeMapping(id, fw, ref); return "Mapping removed"; } });
 }
 export function openMappingModal(L: LayerApi, id: string) {
   const c = DATA.controls.find((x) => x.id === id);
@@ -75,7 +86,6 @@ export function openMappingModal(L: LayerApi, id: string) {
     const fw = val(h, "fw");
     try {
       await svc.addMapping(id, fw, ref);
-      wsLog("control.mapping.added", id + " → " + FW_SHORT[fw] + " " + ref, "Control");
       L.closeLayer(); L.toast("Mapping added"); bumpData();
     } catch (e) { L.toast(uiMessage(e), false); }
   };

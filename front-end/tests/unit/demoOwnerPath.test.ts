@@ -127,6 +127,11 @@ describe("issues: progress notes and a closure proposal someone else verifies", 
     expect(actionableFor("employee").owned?.issues).toEqual([]);
     expect(() => proposeIssueClosureDemo("R-041", "Closing it again")).toThrow("Already closed.");
   });
+  it("a rejected closure shows who rejected it, when and why, until it is proposed again", async () => {
+    proposeIssueClosureDemo("R-041", "Completion is at 96% after the reminders."); as("admin"); await decideClosure("R-041", "reject", "Two teams have not finished the training yet");
+    as("employee"); expect(actionableFor("employee").owned?.issues[0]).toMatchObject({ closure: null, rejected: { by: "Jordan Avery", note: "Two teams have not finished the training yet" } });
+    proposeIssueClosureDemo("R-041", "Both teams have finished it now."); expect(actionableFor("employee").owned?.issues[0].rejected).toBeUndefined();
+  });
   it("only the proposer withdraws, and only while it waits", async () => {
     expect(() => withdrawIssueClosureDemo("R-041")).toThrow("No closure is awaiting verification.");
     const { approvalId } = proposeIssueClosureDemo("R-041", "Completion is at 96% after the reminders.");

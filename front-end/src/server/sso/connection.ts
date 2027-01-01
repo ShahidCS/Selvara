@@ -23,6 +23,7 @@ import { Turns } from "../runTime";
 import { inVerifiedDomain, SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Req, Res } from "../core";
 import type { Deps, Profile } from "../types";
+import { accessSuspended } from "@/lib/suspension";
 import { randomId } from "../crypto";
 import { billingAccountOf, ssoEntitled } from "../entitlement";
 import { logFailure } from "../errors";
@@ -33,10 +34,9 @@ import { WsConflict, type Actor, type WsTx } from "../ws/store";
 import { seal, unseal } from "../ws/webhooks";
 import { breakGlassAfterSave } from "./breakGlass";
 import { BREAK_GLASS_MAX, endUncoveredSessions, enforceOf, isPaused, requiredBlock, requirementNotice } from "./enforce";
-import { settleRequirement } from "./planPause";
 import { configOf, finishOf, forgetConfig, GOOGLE_ISSUER, issuerBlock, OidcError, pinnedFetch, startOf, type OidcIdentity } from "./oidc";
 import { certificatesOf, metadataBlock, metadataUrlBlock, pkce, SAML_XML_MAX, SamlError, type SamlInput, type SamlProvider } from "./saml";
-import { seatRefusalAsCompany } from "../seats";
+import { seatRefusalAsCompany, seatRefused } from "../seats";
 
 export type SsoStatus = "Draft" | "Tested" | "Active" | "Disabled";
 export interface SsoTest { at: number; by: string; byId: string; ok: boolean; email: string; name: string; mfa: boolean; detail: string }
@@ -152,17 +152,22 @@ export async function identityBlock(d: Deps, tenantId: string, id: OidcIdentity)
   return null;
 }
 
+/** What a suspended member reads once the company's identity provider has said who they are, or null. */
+export async function suspendedText(d: Deps, tenantId: string | undefined, userId: string): Promise<string | null> {
+  const m = tenantId ? await d.dir.membership(tenantId, userId) : null; return m?.status === "Suspended" ? accessSuspended([m.company.name]) : null;
+}
 /** The person this identity signs in as: the linked one, or (first time) the active member with this email, who is then linked and emailed. */
 export async function personOf(d: Deps, r: Req, conn: SsoConnection, tenantId: string, id: OidcIdentity): Promise<{ userId: string } | { error: string }> {
   const ms = await d.dir.members(tenantId, "", "Active"); const company = (await d.dir.joinPolicy(tenantId)).company;
   const key = linkId(conn.id, id.subject);
   const link = await d.ws.tx(system(tenantId, r.ip), d.now(), async (t) => (await t.get<SsoLink>("sso-link", key))?.data ?? null);
-  if (link) return ms.some((m) => m.userId === link.userId) ? { userId: link.userId } : { error: `You are not an active member of ${company} now. Ask a company admin.` };
+  if (link) return ms.some((m) => m.userId === link.userId) ? { userId: link.userId } : { error: (await suspendedText(d, tenantId, link.userId)) ?? `You are not an active member of ${company} now. Ask a company admin.` };
   let p = await d.store.profileByEmail(id.email);
   if (p && (await d.dir.platformRole(p.id))) return { error: "Selvara staff accounts do not sign in through a company's single sign-on." };
   const m = p && p.status === "Active" ? ms.find((x) => x.userId === p!.id) : undefined;
   let how: SsoLink["how"] = "email";
   if (!p || !m) {
+    const suspended = p && (await suspendedText(d, tenantId, p.id)); if (suspended) return { error: suspended };
     // SSO phase S3: joining at the first single sign-on (sso.jit, a loosening a second admin approved), as Member only
     const gov = await governanceIn(d, { tenantId, id: "" });
     if (settingOf<string>(gov, "sso.jit") !== "on") return { error: `There is no Selvara account for ${id.email} in ${company}. Ask a company admin to add you.` };
@@ -192,11 +197,14 @@ async function joinAtFirstSignIn(d: Deps, r: Req, tenantId: string, conn: SsoCon
   const name = (id.name || [id.givenName, id.familyName].filter(Boolean).join(" ") || id.email.split("@")[0]).slice(0, 120);
   let p = existing;
   if (p?.status === "Erased") return { error: "This address belonged to an erased account. Contact Selvara support." };
-  const full = await seatRefusalAsCompany(d, tenantId, "member"); if (full) return { error: `${company} has no free seat for you. Ask a company admin.` }; // gap G4
   if (p) {
     const was = await d.dir.membership(tenantId, p.id);
     const left = was ? null : await d.ws.tx({ id: "", name: "Single sign-on", role: "system", tenantId, ip: r.ip }, d.now(), (t) => t.get<LeftSuspended>(LEFT_SUSPENDED, p!.id)); // the membership itself may be gone
     if ((was && was.status !== "Active") || left?.data.stands) return { error: `A company admin of ${company} removed or suspended your membership. Ask them to add you again.` };
+  }
+  const full = await seatRefusalAsCompany(d, tenantId, "member"); // gap G4
+  if (full) { await seatRefused(d, { tenantId, email: id.email, actor: "Single sign-on", how: "single sign-on", ip: r.ip }); return { error: `${company} has no free seat for you. Ask a company admin.` }; }
+  if (p) {
     if (p.status !== "Active") { await d.auth.setPassword(p.id, unknowable()); await d.auth.confirmUser(p.id); await d.store.updateProfile(p.id, { status: "Active", decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
   } else {
     try { const uid = await d.auth.createUser(id.email, unknowable(), name); await d.auth.confirmUser(uid); await d.store.insertProfile({ id: uid, email: id.email, person: name, status: "Active", requestedAt: d.now(), decidedBy: "Single sign-on", reason: "Joined at the first single sign-on" }); }
@@ -356,12 +364,11 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const next: SsoConnection = { ...cur, status: "Active", activatedBy: c.actor.name, activatedAt: t.now, updatedBy: c.actor.name, updatedAt: t.now };
       await t.update("sso-connection", KEY, next, rec!.version);
       await t.audit("sso.connection.activated", `Single sign-on turned on (${PROTOCOL[cur.protocol]}, ${idpOf(cur)}; last test passed ${day(cur.test.at)} by ${cur.test.by})`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} turned on single sign-on for your company. People in its verified domains can now sign in through the identity provider.`, "/ws/team/sso");
       return next;
     });
-    await settleRequirement(d, c.actor.tenantId, r.ip); // a plan that returned while the connection was off
-    await endUncoveredSessions(d, c.actor.tenantId, r.ip); // gap G2: when single sign-on is already required, it is in force again from now
-    const warn = await breakGlassAfterSave(d, c.actor);
+    const warn = await breakGlassAfterSave(d, { ...c.actor, ip: r.ip }); // the break-glass list, and a plan that returned while the connection was off
+    await endUncoveredSessions(d, c.actor.tenantId, r.ip, c.actor.id); // when single sign-on is already required, it is in force again from now
     return ok({ ...view(out, d.now(), await d.dir.admins(c.actor.tenantId, c.actor.id)), ...warn });
   });
   /** Turns it off at once (any company admin: an emergency); every session that came through it ends. */
@@ -374,7 +381,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const next: SsoConnection = { ...cur, status: "Disabled", disabledBy: c.actor.name, disabledAt: t.now, updatedBy: c.actor.name, updatedAt: t.now };
       await t.update("sso-connection", KEY, next, rec!.version);
       await t.audit("sso.connection.disabled", `Single sign-on turned off; reason: ${reason}`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} turned off single sign-on for your company. Sessions that came through it ended; people sign in with their Selvara password.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} turned off single sign-on for your company. Sessions that came through it ended; people sign in with their Selvara password.`, "/ws/team/sso");
       return next;
     });
     if (out.protocol === "oidc") forgetConfig(clientOf(d, out));
@@ -401,7 +408,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       await t.update("sso-connection", KEY, next, rec!.version);
       const names = list.map((x) => x.name).join(" and ") || "nobody";
       await t.audit("sso.breakglass.changed", `Break-glass admins: ${names}`, "Access");
-      for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`);
+      for (const x of others) await t.notify(x, `${c.actor.name} named the break-glass admins for single sign-on: ${names}. They keep their password while single sign-on is required.`, "/ws/team/sso");
       return next;
     });
     const warn = await breakGlassAfterSave(d, c.actor);
@@ -420,7 +427,7 @@ export function ssoAdminRoutes(h: WsHelpers) {
       const links = (await t.find<SsoLink>("sso-link", {}, { limit: 20_000 })).filter((x) => x.data.connectionId === cur.id);
       for (const l of links) await t.remove("sso-link", l.id, l.version);
       await t.audit("sso.connection.removed", `${PROTOCOL[cur.protocol]} connection to ${idpOf(cur)} removed with ${links.length} linked account(s); reason: ${reason}`, "Access");
-      for (const x of admins) await t.notify(x, `${c.actor.name} removed the single sign-on connection. People sign in with their Selvara password; a new connection needs a test before it is turned on.`);
+      for (const x of admins) await t.notify(x, `${c.actor.name} removed the single sign-on connection. People sign in with their Selvara password; a new connection needs a test before it is turned on.`, "/ws/team/sso");
       return cur;
     });
     if (gone.protocol === "saml" && gone.saml && d.saml) await d.saml.remove(gone.saml.providerId).catch((e) => logFailure("sso (remove SAML provider)", e));
@@ -455,7 +462,7 @@ export async function samlCertificateExpiry(d: Deps, turns = new Turns()): Promi
         if (stage === undefined) { await t.audit("sso.certificate.renewed", `The identity provider's signing certificate is now valid until ${day(notAfter!)}`, "Access"); return false; }
         const when = left < 0 ? `expired on ${day(notAfter!)}` : `expires on ${day(notAfter!)} (in ${left} day${left === 1 ? "" : "s"})`;
         await t.audit("sso.certificate.expiring", `The identity provider's signing certificate${subject ? ` (${subject})` : ""} ${when}`, "Access");
-        for (const x of admins) await t.notify(x, `Your identity provider's SAML signing certificate ${when}. Renew it at the identity provider, then save its metadata again in Settings › Single sign-on and test the connection; single sign-on fails after the expiry.`);
+        for (const x of admins) await t.notify(x, `Your identity provider's SAML signing certificate ${when}. Renew it at the identity provider, then save its metadata again in Settings › Single sign-on and test the connection; single sign-on fails after the expiry.`, "/ws/team/sso");
         return true;
       });
       if (sent) n++;

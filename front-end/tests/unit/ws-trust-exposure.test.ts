@@ -126,7 +126,7 @@ describe("Documents under NDA (F1-02)", () => {
     expect((await call("POST", `ws/trust/requests/${rq.id}/approve`, { resourceIds: [soc.id] }, casey.c)).status).toBe(200);
     const after = await page(vc);
     expect(names(after)).toEqual(["ISO certificate", "SOC 2 report"]); expect(after.ndaCount).toBe(1); expect(JSON.stringify(after)).not.toContain("Pen test summary");
-    expect(after.visitor!.account).toEqual({ company: "Customer", nda: "Pending", access: ["SOC 2 report"] });
+    expect(after.visitor!.account).toEqual({ company: "Customer", nda: "Pending", access: ["SOC 2 report"], until: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(after.visitor!.requests[0].resource).toBe("Documents under NDA: SOC 2 report");
     expect(names(await page())).toEqual(["ISO certificate"]); // still nothing named for anyone else
     expect((await call("GET", `trust-public/acme-eu/files/${pen.id}/download`, {}, vc)).status).toBe(404); // not granted

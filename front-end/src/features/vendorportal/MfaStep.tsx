@@ -3,18 +3,19 @@ import { AuthenticatorSetup } from "@/components/kit/AuthenticatorSetup";
 import { DemoCodeNotice } from "@/components/kit/DemoCodeNotice";
 import type { MfaResult, SecondStep } from "@/features/vendorportal/services/vendorPortal";
 import { Section, H1, Lead, ErrLine } from "./parts";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /** Step 3 (GAP-055): the second step, before any questionnaire data is shown. A contact without an authenticator app adds one (scan the QR code
  *  or type the key, then confirm with a code) and is shown their recovery codes once; afterwards each sign-in asks for a code from the app or
  *  a recovery code. The checks are on the server (server/vendorportal.ts); this only collects the code. `demoCode` (demonstration build only)
- *  reads the code an authenticator app would show now. */
-export default function MfaStep({ mode, setup, account, submit, onDone, onEnded, demoCode }: {
+ *  reads the code an authenticator app would show now. `onRestart` starts an expired set-up again, with a new key, in the same session. */
+export default function MfaStep({ mode, setup, account, submit, onDone, onEnded, onRestart, demoCode }: {
   mode: SecondStep; setup: { secret: string; uri: string } | null; account?: string;
-  submit: (code: string, recovery: boolean) => Promise<MfaResult>; onDone: (r: Extract<MfaResult, { ok: true }>) => void; onEnded: (why: string) => void;
+  submit: (code: string, recovery: boolean) => Promise<MfaResult>; onDone: (r: Extract<MfaResult, { ok: true }>) => void; onEnded: (why: string) => void; onRestart: () => Promise<void>;
   demoCode?: () => Promise<string>;
 }) {
   const [code, setCode] = useState(""); const [recovery, setRecovery] = useState(false); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState(""); const ref = useRef<HTMLInputElement>(null);
+  const [expired, setExpired] = useState(false); const [shown, setShown] = useState(""); const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); }, [recovery, mode]);
   useEffect(() => {
     if (!demoCode) return;
@@ -29,12 +30,17 @@ export default function MfaStep({ mode, setup, account, submit, onDone, onEnded,
     setBusy(true); setErr("");
     try {
       const r = await submit(c, recovery);
-      setCode("");
-      if (r.ok === false) { if (r.ended) { onEnded(r.error); return; } setErr(r.error); ref.current?.focus(); } else { onDone(r); return; }
+      setCode(unlessTyped(code, ""));
+      if (r.ok === false) { if (r.ended) { onEnded(r.error); return; } setErr(r.error); if (r.expired) setExpired(true); else ref.current?.focus(); } else { onDone(r); return; }
     } catch { setErr("Something went wrong. Please try again."); }
     setBusy(false);
   };
   const enroll = mode === "enroll";
+  const restart = async () => {
+    if (busy) return; setBusy(true); setCode("");
+    try { await onRestart(); setExpired(false); setErr(""); } catch { setErr("Something went wrong. Please try again."); }
+    setBusy(false);
+  };
   return (
     <Section narrow={620}>
       <form onSubmit={go} noValidate style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -42,17 +48,18 @@ export default function MfaStep({ mode, setup, account, submit, onDone, onEnded,
         <Lead>{enroll
           ? "Your answers and evidence are confidential, so an authenticator app is required before the questionnaire opens. Add Selvara to an app such as Microsoft Authenticator, Google Authenticator or 1Password, then enter the 6-digit code it shows. You will use it each time you return."
           : recovery ? "Enter one of your recovery codes. Each works once." : "Enter the 6-digit code from the authenticator app you added for this portal."}</Lead>
-        {enroll && setup ? <AuthenticatorSetup secret={setup.secret} uri={setup.uri} email={account} /> : null}
+        {enroll && setup && !expired ? <AuthenticatorSetup secret={setup.secret} uri={setup.uri} email={account} /> : null}
         {demoCode && shown ? <DemoCodeNotice heading="Demo only." statement="There is no phone in this demonstration. The code your authenticator app would show now:" code={shown} closing="Real vendor contacts read it from their app." /> : null}
         <div className="field">
           <label htmlFor="vp-mfa">{recovery ? "Recovery code" : "Authentication code"}</label>
-          <input ref={ref} id="vp-mfa" className="input num t-code-entry" type="text" inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} spellCheck={false}
+          <input ref={ref} id="vp-mfa" className="input num t-code-entry" type="text" disabled={expired} inputMode={recovery ? "text" : "numeric"} autoComplete="one-time-code" maxLength={recovery ? 12 : 6} spellCheck={false}
             aria-invalid={!!err} aria-describedby={err ? "vp-mfa-err" : undefined} value={code}
             onChange={(e) => { setCode(recovery ? e.target.value.toUpperCase().slice(0, 12) : e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }}
             style={{ letterSpacing: recovery ? "var(--type-tracking-code)" : undefined, height: "3rem", width: recovery ? "14rem" : "11.25rem" }} />
           <ErrLine msg={err} id="vp-mfa-err" />
         </div>
-        <button type="submit" className="btn btn-primary lg" disabled={busy || (enroll && !setup)} style={{ height: "3rem", borderRadius: 999, alignSelf: "flex-start", padding: "0 18px" }}>{busy ? "Checking…" : enroll ? "Verify and continue" : "Verify"}</button>
+        {expired ? <><p style={{ margin: 0 }}>You get a new key to scan. Remove the entry you added before from your app.</p>
+          <button type="button" className="btn btn-primary lg" disabled={busy} style={{ height: "3rem", borderRadius: 999, alignSelf: "flex-start", padding: "0 18px" }} onClick={() => void restart()}>Start again</button></> : <button type="submit" className="btn btn-primary lg" disabled={busy || (enroll && !setup)} style={{ height: "3rem", borderRadius: 999, alignSelf: "flex-start", padding: "0 18px" }}>{busy ? "Checking…" : enroll ? "Verify and continue" : "Verify"}</button>}
         {!enroll ? <button type="button" className="linkbtn" style={{ alignSelf: "flex-start" }} onClick={() => { setRecovery((v) => !v); setCode(""); setErr(""); }}>{recovery ? "Use your authenticator app" : "Use a recovery code instead"}</button> : null}
       </form>
     </Section>

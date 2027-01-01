@@ -13,7 +13,7 @@ import { bumpData, createStore } from "@/lib/store";
 import { keepDemoFile, dropDemoFile } from "@/lib/demoFiles";
 import { sizeText } from "@/lib/uploadPolicy";
 import { notifyDemo } from "@/lib/demoNotices";
-import { ER_ANSWERED_TEXT,
+import { ER_ANSWERED_TEXT, ER_STILL_TO_SHARE, erShareText, erWaitingAuditors,
   ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_JOIN_HIDDEN, ER_LIBRARY_ROLES, ER_LIVE, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES,
   erAlreadyYoursBlock, erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erOutsideScope, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf,
   erInstructionsBlock, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderNow, erRequestBlock, erReviewerBlock, erSameTarget, erStatusNow, erSubmitBlock,
@@ -23,7 +23,7 @@ import { evidenceReviewerRoleBlock, localDayOf } from "@/lib/rulesWs";
 import { demoSuspended } from "@/lib/teamRoles";
 import { effectiveZone, validZone, zoneStore } from "@/lib/timeZone";
 import { auditorVersion, fileKey, keepAccepted } from "@/lib/evidenceVersions";
-import { addSharedDemo, assertEvidenceOpen, auditorScope, auditorScopeFor, engagementLive, findAudit } from "./audits";
+import { addSharedDemo, assertEvidenceOpen, assignedTo, auditorScope, auditorScopeFor, engagementLive, findAudit, fwIdOf, sharedOf } from "./audits";
 import { evidenceStoppedDemo } from "./evidenceBacking";
 import { viaApi } from "./http";
 import { wsPost, wsUpload } from "./ws";
@@ -154,7 +154,7 @@ const auditorHears = (x: EvRequest, name: string) => erInScopeOf(auditorScopeFor
 /** Tells the person who asked: a member of the company always, an external auditor while they may open the request. */
 function tellRequester(x: EvRequest, text: string, path = reqPath(x)) { if (!x.byAuditor || auditorHears(x, x.requester)) notifyDemo(x.requester, text, path); }
 /** Tells the co-requesters still on the request who may open it now (external auditors: their page is under Evidence). */
-function tellCo(x: EvRequest, text: string) { for (const c of erCoRequesters(x)) if (auditorHears(x, c.name)) notifyDemo(c.name, text, erPathFor(x.id, "auditor")); }
+function tellCo(x: EvRequest, text: string, more: (name: string) => string = () => "") { for (const c of erCoRequesters(x)) if (auditorHears(x, c.name)) notifyDemo(c.name, text + more(c.name), erPathFor(x.id, "auditor")); }
 /** The demonstration's company zone for a set time of day (UTC when none is set, as on the server). */
 const companyZone = () => validZone(zoneStore.get().company) ?? undefined;
 /** A deadline under the company's setting as it is now: the end of the due day (in the viewer's zone, as before), or the set time of day. */
@@ -457,8 +457,22 @@ export function requestReviewBlock(e: { requestIds?: string[] }, name: string = 
   const x = (((DATA as any).evidenceRequests ?? []) as EvRequest[]).find((r) => (e.requestIds ?? []).includes(r.id) && isSamePerson(r.assignee, name));
   return x ? erReviewerBlock(x.id) : null;
 }
-/** A decision on that evidence closes (Accepted) or returns (Rejected) the request it answers, and tells the people concerned. */
-export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?: string[] }, decision: "Accepted" | "Rejected", note: string) {
+/** As the server's askToShare: the company admins are asked to share it with the engagements whose auditors asked for it. */
+function askToShareDemo(x: EvRequest, e: { id: string }) {
+  const names: string[] = []; const waiting: string[] = [];
+  for (const a of DATA.audits as any[]) {
+    if (a.auditorAccess !== "granted" || a.stage === "Complete" || sharedOf(a).evidence.includes(e.id)) continue;
+    const who = erWaitingAuditors(x, { id: a.id, frozen: !!a.populationsFrozen }, (w) => assignedTo(a, w.name)).map((w) => w.name); if (!who.length) continue;
+    const fw = fwIdOf(a.fw); if (!erInScopeOf({ controls: new Set(sharedOf(a).controls), frameworks: new Set(fw ? [fw] : []) }, x)) continue;
+    names.push(a.name); waiting.push(...who);
+    for (const r of ROLES.filter((p) => p.tenant && base(p.id) === "admin" && !isSamePerson(p.person, me().name))) notifyDemo(r.person, erShareText(e, x, who.join(", "), a.name), `/ws/audits/${a.id}`);
+  }
+  return { names, still: (name: string) => (waiting.some((w) => isSamePerson(w, name)) ? ER_STILL_TO_SHARE : "") };
+}
+/** A decision on that evidence closes (Accepted) or returns (Rejected) the request it answers, and tells the people concerned. Returns the
+ *  assignees it was returned to, and the engagements it is still to be shared with. */
+export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?: string[] }, decision: "Accepted" | "Rejected", note: string): { returned: string[]; toShare: string[] } {
+  const toShare = new Set<string>(); const returned: string[] = [];
   for (const x of ((DATA as any).evidenceRequests ?? []) as EvRequest[]) {
     if (!(e.requestIds ?? []).includes(x.id) || x.status !== "Submitted" || x.submissions[x.submissions.length - 1]?.evidenceId !== e.id) continue;
     const by = me().name; const at = isoNow();
@@ -473,22 +487,24 @@ export function onEvidenceReviewedDemo(e: { id: string; ver: number; requestIds?
         if (r !== "added" && r !== "already") {
           notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
           if (x.byAuditor) { // told to the reviewer (the demonstration's engagements keep no creator), never to the auditor
-            notifyDemo(by, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`); notShared = "";
+            notifyDemo(by, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`); notShared = r === "full" ? ER_STILL_TO_SHARE : "";
           }
         }
       }
+      const { names, still } = askToShareDemo(x, e); for (const n of names) toShare.add(n);
       wsLog("evidence.request.accepted", `${x.id}: ${e.id} v${e.ver} accepted by ${by}; request closed${shared}`, "Control");
       notifyDemo(x.assignee, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(x.id));
-      if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}`, reqPath(x));
-      tellCo(x, `${by} accepted the evidence for ${x.title}. The request is closed.`);
+      if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} accepted the evidence for ${x.title}. The request is closed.${notShared}${still(x.requester)}`, reqPath(x));
+      tellCo(x, `${by} accepted the evidence for ${x.title}. The request is closed.`, still);
     } else {
-      x.status = "Rejected"; x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
+      x.status = "Rejected"; returned.push(x.assignee); x.rejection = { reason: note, by, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by, note });
       wsLog("evidence.request.returned", `${x.id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${by}: ${note}`, "Control");
       notifyDemo(x.assignee, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(x.id));
       if (!isSamePerson(x.requester, by)) tellRequester(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`, reqPath(x));
       tellCo(x, `${by} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
+  return { returned, toShare: [...toShare] };
 }
 /** A day as the date input expects it (the viewer's own day), `days` ahead. */
 export const dayAhead = (days: number) => localDayOf(Date.now() + days * 86_400_000, tz());

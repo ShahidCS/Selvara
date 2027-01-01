@@ -18,9 +18,11 @@
    - More than `scim.bulkHold` changes in ten minutes (deactivations and role changes from the identity provider together) are held for a
      company admin. A mapping a second admin approved applies at once, and counts toward the window. Every change is audited. */
 import { randomUUID } from "node:crypto";
-import { settingsEditor, SETTINGS_WHO } from "@/lib/governance";
+import { effectiveAll, settingsEditor, SETTINGS_WHO } from "@/lib/governance";
 import { ROLE_LABEL } from "@/lib/rules";
+import { TEAM_SCIM, NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { canHoldDuties, DUTY_HELP, DUTY_LABEL, dutyChangeBlock, dutyNeedsSecondAdmin, EXTRA_DUTIES, isDuty, type Duty } from "@/lib/duties";
+import { recordedForAll } from "@/lib/dutyEffect";
 import {
   applyGroupPatch, dutyPlan, groupInput, listResponse, mappingBlock, mappingDutiesBlock, parseGroupFilter, rolesFromGroups, SCIM_GROUP, SCIM_GROUPS_MAX, SCIM_MAP_DIRECT,
   SCIM_MAP_REVIEWED, SCIM_PAGE_MAX, SCIM_WINDOW_MS, type GroupInput, type ScimUser,
@@ -28,10 +30,11 @@ import {
 import { SSO_PLAN_REFUSED } from "@/lib/ssoDomains";
 import type { Res } from "./core";
 import type { Deps } from "./types";
+import { tellDuties, tellRoleChanged } from "./memberNotices";
 import { billingAccountOf, ssoEntitled } from "./entitlement";
 import { audited, linkOf, SCIM_MAPPING_KIND, scimBase, scimRes, scimRoute, type ScimCtx, type ScimHeld } from "./scim";
-import { invalid, missing, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
-import { endLostDelegations } from "./ws/delegation";
+import { approversFor, assertApprovers, invalid, missing, modAllowed, ok, refuse, str, sweepApprovals, wsRoute, type WsHelpers } from "./ws/common";
+import { afterLoss, leadsHeld } from "./ws/afterLoss";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import type { Actor, WsTx } from "./ws/store";
 
@@ -94,7 +97,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: u, userName: link.userName, person: link.displayName, action: "grant", why: "mapping", at: t.now, tokenId: "", tokenLabel: why, to: reviewed } satisfies ScimHeld);
         await t.audit("scim.role.grant_held", `${label(reviewed)} for ${link.displayName} <${link.userName}> (${id}): a mapped group asks for it; a company admin decides (${why})`, "Access");
-        for (const x of admins) if (x !== u) await t.notify(x, `A mapped group asks for ${label(reviewed)} for ${link.displayName}. Decide it in Team & Rules, Provisioning.`);
+        for (const x of admins) if (x !== u) await t.notify(x, `A mapped group asks for ${label(reviewed)} for ${link.displayName}. Decide it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       // the direct role, only for people whose role groups manage
       let role = m.role;
@@ -134,7 +137,7 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
         const id = `H${await t.next("scim-held", 0)}`;
         await t.insert("scim-held", id, { id, userId: u, userName: link.userName, person: link.displayName, action: "duty", why: "mapping", at: t.now, tokenId: "", tokenLabel: why, to: x } satisfies ScimHeld);
         await t.audit("scim.duty.held", `${DUTY_LABEL[x]} for ${link.displayName} <${link.userName}> (${id}): a mapped group asks for it; a company admin decides (${why})`, "Access");
-        for (const y of admins) if (y !== u) await t.notify(y, `A mapped group asks for the ${DUTY_LABEL[x]} duty for ${link.displayName}. Decide it in Team & Rules, Provisioning.`);
+        for (const y of admins) if (y !== u) await t.notify(y, `A mapped group asks for the ${DUTY_LABEL[x]} duty for ${link.displayName}. Decide it in Team & Rules, Provisioning.`, TEAM_SCIM);
       }
       if (added.length || plan.remove.length) duties.push({ userId: u, person: link.displayName, from: stored, to: next, added, removed: plan.remove, managed: [...managed.filter((x) => want.includes(x) && !plan.remove.includes(x as Duty)), ...added] });
       else if (managed.some((x) => !want.includes(x))) dropped.push({ userId: u, managed: managed.filter((x) => want.includes(x)) });
@@ -143,14 +146,16 @@ export async function syncRoles(d: Deps, a: Actor, userIds: readonly string[], m
   });
   let changed = 0;
   for (const x of apply.out) {
-    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await endLostDelegations(d, a, x.userId); } // SOD_MATRIX section 9
+    const had = await leadsHeld(d, a.tenantId, x.userId);
+    if (await d.dir.setRole(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, "member.role.changed", `${x.person}: ${x.from} → ${x.to} (SCIM groups; ${why})`, d.now()))) { changed += 1; await tellRoleChanged(d, a.tenantId, x); await afterLoss(d, a, { id: x.userId, name: x.person, admin: x.from === "admin" }, "has another role now", had); }
   }
   // duties: written outside the unit of work; what groups manage is recorded only once the write held (a lost race retries at the next sync)
   const done: { userId: string; managed: string[] }[] = [...apply.dropped];
   for (const x of apply.duties) {
-    const text = [...x.added.map((y) => `+${DUTY_LABEL[y]}`), ...x.removed.map((y) => `-${DUTY_LABEL[y]}`)].join(", ");
+    const text = [...x.added.map((y) => `+${DUTY_LABEL[y]}`), ...x.removed.map((y) => `-${DUTY_LABEL[y]}`)].join(", "); const had = await leadsHeld(d, a.tenantId, x.userId);
     if (await d.dir.setDuties(a.tenantId, "", x.userId, x.from, x.to, d.now(), audited(a, x.added.length ? "member.duty.granted" : "member.duty.removed", `${x.person}: ${text} (SCIM groups; ${why})`, d.now()))) {
-      done.push({ userId: x.userId, managed: x.managed }); changed += 1;
+      done.push({ userId: x.userId, managed: x.managed }); changed += 1; await tellDuties(d, a.tenantId, x);
+      await afterLoss(d, a, { id: x.userId, name: x.person, admin: false }, "has other duties now", had);
     }
   }
   if (done.length) await d.ws.tx(a, d.now(), async (t) => {
@@ -187,13 +192,14 @@ export function scimGroupAdminRoutes(h: WsHelpers) {
   };
   const data = route(async (d, _r, c) => {
     const entitled = ssoEntitled(await billingAccountOf(d, { tenantId: c.actor.tenantId, id: c.actor.id })); const canEdit = entitled && (await editor(d, c.actor));
-    const tier = (await d.dir.governanceOf(c.actor.tenantId, c.actor.id)).platform.tier;
+    const g = await d.dir.governanceOf(c.actor.tenantId, c.actor.id); const tier = g.platform.tier;
+    const idle = recordedForAll({ tier, settings: effectiveAll(g.platform, g.company), opens: modAllowed });
     return ok(await d.ws.tx(c.actor, d.now(), async (t) => {
       await sweepApprovals(t, [SCIM_MAPPING_KIND]);
       const pend = await pendingOf(t, [SCIM_MAPPING_KIND]); const maps = await mapsOf(t);
       return {
         entitled, canEdit, tier, roles: [...SCIM_MAP_DIRECT, ...SCIM_MAP_REVIEWED].map((r) => ({ id: r, label: label(r), reviewed: (SCIM_MAP_REVIEWED as readonly string[]).includes(r) })),
-        duties: EXTRA_DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], reviewed: dutyNeedsSecondAdmin(x) })),
+        duties: EXTRA_DUTIES.map((x) => ({ id: x, label: DUTY_LABEL[x], help: DUTY_HELP[x], reviewed: dutyNeedsSecondAdmin(x), ...(idle.includes(x) ? { recordedOnly: true } : {}) })),
         groups: (entitled ? await groupsOf(t) : []).sort((x, y) => x.displayName.localeCompare(y.displayName)).map((g) => {
           const p = pend.find((x) => x.subject === g.id);
           const mp = maps.get(g.id);
@@ -211,11 +217,13 @@ export function scimGroupAdminRoutes(h: WsHelpers) {
     const duties = Array.isArray(r.body.duties) ? r.body.duties.slice(0, 20).map((x) => str(x, 40)) : [];
     const tier = (await d.dir.governanceOf(c.actor.tenantId, c.actor.id)).platform.tier;
     const badDuty = mappingDutiesBlock(role, duties, tier); if (badDuty) invalid(badDuty);
+    const able = await approversFor(d, c.actor, "team", { kind: SCIM_MAPPING_KIND, approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return d.ws.tx(c.actor, d.now(), async (t) => {
       const g = (await t.get<ScimGroup>("scim-group", str(r.path[2], 60))) ?? missing("Group"); const cur = await mapOf(t, g!.id);
       const same = (cur?.data.role ?? "") === role && [...(cur?.data.duties ?? [])].sort().join() === [...duties].sort().join();
       if (same) invalid(role || duties.length ? `This group already maps to ${mapText(role, duties)}.` : "This group is not mapped.");
       if ((await pendingOf(t, [SCIM_MAPPING_KIND])).some((x) => x.subject === g!.id)) invalid("A change to this group's mapping is already waiting for approval.");
+      assertApprovers(c.actor, able, { kind: SCIM_MAPPING_KIND, forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const title = role || duties.length ? `Map group "${g!.data.displayName.slice(0, 80)}" to ${mapText(role, duties)}` : `Remove the mapping of group "${g!.data.displayName.slice(0, 80)}"`;
       await t.request({ kind: SCIM_MAPPING_KIND, title, subject: g!.id, payload: { groupId: g!.id, role, duties }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 24 * 3600_000 });
       const reviewed = [...((SCIM_MAP_REVIEWED as readonly string[]).includes(role) ? [label(role)] : []), ...duties.filter((x) => isDuty(x) && dutyNeedsSecondAdmin(x)).map(dutyLabel)];

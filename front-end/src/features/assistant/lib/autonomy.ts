@@ -1,3 +1,5 @@
+import { CERT } from "@/lib/agentCerts";
+
 /* Autonomy ladder for custom agents (phase 5, draft for compliance review: docs/security/SOD_MATRIX.md section 11).
    Rungs, lowest first. A paused agent is off whatever its rung. An agent climbs one rung at a time, only with a track record and a second person's
    approval; it is lowered at once by any admin or owner. */
@@ -16,14 +18,7 @@ export const AUTONOMY = {
 };
 /** Certification of an acting agent (periodic recertification, as for privileged access). Every acting agent holds a certification that expires;
  *  one that lapses drops to the lowest rung before its next run. Agents that were already acting when the ladder arrived get a transition period. */
-export const CERT = {
-  /** How long a raise or a recertification lasts. */
-  VALID_DAYS: 90,
-  /** Transition for agents that were acting before the ladder existed (never certified). */
-  TRANSITION_DAYS: 30,
-  /** Shown as due from this many days before expiry. */
-  DUE_SOON_DAYS: 14,
-};
+export { CERT };
 export const DAY_MS = 86_400_000;
 export const certDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 export type CertState = "none" | "transition" | "due" | "valid" | "lapsed";

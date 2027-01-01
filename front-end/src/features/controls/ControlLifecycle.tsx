@@ -7,6 +7,7 @@ import { uiMessage } from "@/lib/grcSod";
 import { CONTROL_USE_LABELS, type ControlUse } from "@/lib/rulesWs";
 import { useApp, useData } from "@/lib/store";
 import * as svc from "./services/controls";
+import { sentence } from "@/lib/format";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const MAX = 5;
@@ -54,7 +55,7 @@ export function ArchivedNotice({ L, c }: { L: LayerApi; c: any }) {
   const withdraw = () => svc.decideRestore(c.id, "withdraw").then(() => L.toast("Request withdrawn")).catch((e) => L.toast(uiMessage(e), false));
   return (
     <div className="banner info" role="status" data-testid="control-archived" style={{ marginBottom: 12 }}>
-      <Icon name="archive" /> <strong>Archived</strong> by {c.archived.by} <When at={c.archived.at} />: {c.archived.reason}. It counts nowhere and nothing on it can change until it is restored.
+      <Icon name="archive" /> <strong>Archived</strong> by {c.archived.by} <When at={c.archived.at} />: {sentence(c.archived.reason)} It counts nowhere and nothing on it can change until it is restored.
       {a ? <div style={{ marginTop: 8 }}>
         <p style={{ margin: "0 0 6px" }}><Icon name="clock" /> {a.requestedBy} asked to restore it: {String(a.payload?.reason ?? "")}. Another admin or owner decides.</p>
         <div className="btngrp">

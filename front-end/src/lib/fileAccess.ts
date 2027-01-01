@@ -9,6 +9,7 @@
    Both rules give the same people on every surface but one: a risk analyst views a vendor's files and does not download them (BP-027).
    They are kept apart so the owner can narrow one of them (for example view-only
    documents under NDA) without touching the other (docs/security/SOD_MATRIX.md, "Attachments: view and download"). */
+import type { Duty } from "./duties";
 
 export type FileSurface = "evidence" | "kb" | "trust" | "vendor-q" | "evidence-request" | "trust-public" | "vendor-portal";
 /** The member surfaces served by GET /api/files/<surface>/<record>/<file>/<as>. */
@@ -43,13 +44,19 @@ export function fileUseBlock(surface: FileSurface, role: string, use: FileUse): 
   const rule = (ROLE_RULES as Record<string, Record<FileUse, readonly string[]>>)[surface];
   return rule && rule[use].includes(role) ? null : FILE_REFUSED;
 }
+/** What a duty in force adds on a surface its holder's role gives no right on: an Internal Auditor views evidence files (owner decision
+ *  2026-12-29), in the viewer only, stamped with their name, each view recorded. Never a download, and never another surface. */
+const DUTY_VIEWS: Partial<Record<FileSurface, readonly Duty[]>> = { evidence: ["internal_auditor"] };
+/** Whether this person views the surface's files by duty: their role itself may not. */
+export const viewsByDuty = (surface: FileSurface, role: string, duties: readonly Duty[]): boolean => !!fileUseBlock(surface, role, "view") && !!DUTY_VIEWS[surface]?.some((x) => duties.includes(x));
+export const DUTY_VIEW_ONLY = "You can view this file, but not download it.";
 /** The rights reported with each file (a hint for the browser). */
-export const fileCan = (surface: FileSurface, role: string) => ({ view: !fileUseBlock(surface, role, "view"), download: !fileUseBlock(surface, role, "download") });
+export const fileCan = (surface: FileSurface, role: string, duties: readonly Duty[] = []) => ({ view: !fileUseBlock(surface, role, "view") || viewsByDuty(surface, role, duties), download: !fileUseBlock(surface, role, "download") });
 export interface FileCan { view: boolean; download: boolean }
 
 /** Who may do what, in words, for the documents and the access matrix (the order of the surfaces in SOD_MATRIX.md). */
 export const FILE_MATRIX: Readonly<Record<FileSurface, { label: string; view: string; download: string }>> = {
-  evidence: { label: "Evidence attachments", view: "Company Admin, Owner, Risk Analyst; External Auditor for evidence shared with their live engagement", download: "The same people" },
+  evidence: { label: "Evidence attachments", view: "Company Admin, Owner, Risk Analyst; External Auditor for evidence shared with their live engagement; an Internal Auditor whose role does not open Evidence, stamped with their name", download: "The same people, but never by the Internal Auditor duty" },
   kb: { label: "Knowledge-base documents", view: "Company Admin, Owner, Member", download: "The same people" },
   trust: { label: "Trust Center documents (members)", view: "Company Admin, Owner: every document. Viewer and Vendor members: public documents, and documents under NDA granted to them once they accepted the NDA", download: "The same people" },
   "vendor-q": { label: "Vendor portal evidence (company side)", view: "Company Admin, Owner, Risk Analyst", download: "Company Admin, Owner" },
@@ -68,11 +75,21 @@ export const previewKind = (name: string): PreviewKind => KIND[extOfName(name)] 
 /** The kinds whose bytes are served inline (as=view); the others are previewed as JSON built on the server (as=preview). */
 export const BYTES_KINDS: ReadonlySet<PreviewKind> = new Set(["pdf", "image"]);
 export const JSON_KINDS: ReadonlySet<PreviewKind> = new Set(["email", "csv", "text"]);
+/** How a file whose name is not shown is offered: the type of what is served, as an extension, and whether View and Download work.
+ *  `stamped`: the copy is stamped for the person (a picture is then served as a PDF, and nothing is previewed as text); `stampedOnly`: a type
+ *  that cannot be stamped is not served at all. */
+export function servedAs(name: string, o: { stamped?: boolean; viewOnly?: boolean; stampedOnly?: boolean } = {}): { type: string; can: FileCan } {
+  const kind = previewKind(name); const refused = !!o.stampedOnly && !BYTES_KINDS.has(kind);
+  return { type: o.stamped && kind === "image" ? "pdf" : extOfName(name), can: { view: o.stamped ? BYTES_KINDS.has(kind) : kind !== "none", download: !o.viewOnly && !refused } };
+}
 export const PREVIEW_UNAVAILABLE = "Preview isn't available for this file type. Download it to open it.";
+/** The file could not be read or drawn, for somebody who may only view it. */
+export const UNREADABLE_VIEW_ONLY = "This file could not be shown, and you cannot download it. Ask the person who uploaded it to add it again, as a PDF if they can.";
+export const PREVIEW_UNAVAILABLE_VIEW_ONLY = "Preview isn't available for this file type, and you cannot download it. Ask the person who uploaded it to show it to you or to add a PDF of it.";
 /** Limits of a JSON preview (the file itself is at most 4 MB). */
 export const PREVIEW_LIMITS = { TEXT_CHARS: 200_000, EMAIL_BODY_CHARS: 100_000, HEADER_CHARS: 500, ADDRESS_CHARS: 2_000, ATTACHMENTS: 100, CSV_ROWS: 500, CSV_COLS: 50 } as const;
 
 /** A JSON preview as the server sends it. Every string is plain text: the browser shows it as text (never as HTML). */
-export type FilePreview =
+export type FilePreview = { /** the line that names the person it was opened for, when the file is stamped */ stamp?: string } & (
   | { kind: "text" | "csv"; name: string; content: { text: string; truncated: boolean } }
-  | { kind: "email"; name: string; content: { headers: { from: string; to: string; cc: string; date: string; subject: string }; body: string; bodyFrom: "text" | "html" | "none"; truncated: boolean; attachments: { name: string; size: number }[] } };
+  | { kind: "email"; name: string; content: { headers: { from: string; to: string; cc: string; date: string; subject: string }; body: string; bodyFrom: "text" | "html" | "none"; truncated: boolean; attachments: { name: string; size: number }[] } });

@@ -11,7 +11,7 @@ import { approvalBlock, reasonBlock } from "@/lib/rules";
 import { approvalRecordedText } from "@/lib/requestReason";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
-import { invalid, membersOf, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { invalid, membersOf, missing, needsOf, ok, opensRequest, refuse, str, sweepApprovals, tellAbout, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { approvalStepUp } from "./decisionGate";
 import { PENDING_APPROVALS_MAX, WsTooLarge, type WsTx } from "./store";
 import { approvalRecord } from "./structured";
@@ -61,7 +61,7 @@ export function fourEyesRoutes(h: WsHelpers) {
       if (decision === "reject") {
         await t.setApproval(a.id, "Rejected", reason); await t.audit(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
         await k.closed?.(t, a, "rejected", reason);
-        await t.notify(a.requestedBy, `${me.name} rejected: ${a.title.slice(0, 120)}`);
+        await tellAbout(t, a.requestedBy, a, `${me.name} rejected: ${a.title.slice(0, 120)}. Reason: ${reason.slice(0, 140)}`);
         return ok({ status: "Rejected" });
       }
       await t.vote(a.id, reason); const needs = needsOf(a); // a Critical vendor request can need up to four approvals (owner decision 2)
@@ -69,7 +69,7 @@ export function fourEyesRoutes(h: WsHelpers) {
       await t.setApproval(a.id, "Approved", reason); await t.audit(`approval.${a.kind}.approved`, `${a.title} (${a.id}); reason: ${reason}`, "Approval", false, rec);
       after = (await k.apply(d, t, a, [...a.votes.map((v) => v.byName), me.name].join(", "), ms)) || null;
       await t.audit(`${a.kind}.applied`, `${a.title} (${a.id})`, "Approval", false, rec);
-      await t.notify(a.requestedBy, `Approved by ${me.name}: ${a.title.slice(0, 120)}`);
+      await tellAbout(t, a.requestedBy, a, `Approved by ${me.name}: ${a.title.slice(0, 120)}`);
       return ok({ status: "Approved" });
     });
     if (after) await (after as () => Promise<unknown>)().catch(() => undefined); // once the decision has committed

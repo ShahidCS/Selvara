@@ -5,6 +5,8 @@
 import { OUTSIDE_ROLES } from "./managers";
 
 export const seatCounts = (role: string) => !(OUTSIDE_ROLES as readonly string[]).includes(role);
+/** What a seat count holds, next to every figure of it. */
+export const SEATS_CAPTION = "Members and open invitations; auditors, vendors and viewers take none";
 export interface SeatFacts { plan: string; seats: number; used: number }
 
 /** Why one more internal seat cannot be taken, or null when it can (or the role takes no seat, or there is no limit). */

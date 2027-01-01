@@ -14,10 +14,12 @@ import { getMe, wsLog } from "@/lib/audit";
 import { approvals, getApproval, requestApproval, type Approval } from "@/lib/approvals";
 import { demoPortalContact, demoResetContactMfa } from "@/features/vendorportal";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
-import { assertNotSelf, assertRole, getActor, SOD, SodError } from "@/lib/sod";
+import { assertNotSelf, assertRole, getActor, isSamePerson, SOD, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
 import { clampText, isIsoDate } from "@/lib/security";
-import { VENDOR_REQS } from "@/lib/requests";
+import { VENDOR_REQS, VENDOR_REQS_DECIDED } from "@/lib/requests";
+import { requesterOf, vendorRequestDecided } from "@/lib/vendorRequests";
+import { findingNotice, reassessedNotice, tellsFinding, vendorManagersTold, vendorPath } from "@/lib/vendorNotices";
 import { FINDING_SEVS, REASSESS_OUTCOMES, VENDOR_TIERS, parseScore, personOnly, tierWindow, vFind, vInit } from "@/features/vendors/lib/vendors";
 import { PRESET_LABEL, approvalsNeeded, presetFor, presetQuestions, type VendorPreset, type VendorQuestion } from "@/lib/vendorPolicy";
 import { customText } from "@/lib/vendorQuestions";
@@ -26,6 +28,8 @@ import { viaApi } from "@/services/http";
 import { vendorRules } from "@/services/vendorSettings";
 import { VENDOR_APPROVER_ASSESS, VENDOR_ASSESSOR_GATE, VENDOR_ASK_NOBODY, VENDOR_GATE_BLOCKED, VENDOR_GATE_NOBODY, fewApproversText, vendorActiveOnApproval, vendorAssessedBy, vendorGateRenewalNeeded, vendorGateRenewing, vendorGateStands, vendorRenewalNotice, vendorRenewalStatus, vendorRenewalTitle, vendorStatusAfterAssessment } from "@/lib/rulesWs";
 import { notifyDemo } from "@/lib/demoNotices";
+import { tellDemo } from "@/lib/demoTell";
+import { vendorBlockedText } from "@/lib/requestPath";
 import { ROLES } from "@/lib/rbac";
 import { demoSuspended } from "@/lib/teamRoles";
 import { eligibleApprovers } from "@/services/mfa";
@@ -46,6 +50,8 @@ const stillPending = (id?: string) => !!id && getApproval(id)?.status === "Pendi
 const approversOf = (a: Approval) => a.approvals.map((x) => x.by).join(", ");
 /** Who may never approve a decision about this vendor: the person who requested it or added it. */
 const ownersOf = (v: any) => [v.requestedBy, v.addedBy].filter(Boolean);
+/** Tells whoever manages the vendor (lib/vendorNotices.ts), as the server. */
+const tellManagers = (v: any, text: string) => tellDemo(vendorManagersTold(v.addedBy, [...eligibleApprovers(APPROVERS), getActor().name], getActor().name, isSamePerson), "vendors", vendorPath(String(v.id)), text);
 /** BP-027: nor the gate by whoever recorded an assessment of the vendor. */
 const gateForbid = (v: any): string[] => [...new Set<string>([...ownersOf(v), ...(v.reassessments ?? []).map((x: any) => x.recordedBy).filter(Boolean)])];
 /** Marks the gate Approved, and the vendor Active when nothing holds it in review (BP-026). The demonstration's questionnaires get no answers. */
@@ -63,9 +69,14 @@ function criticalApproval(o: { kind: string; title: string; subject: string; pay
 /** "Due in 6 months": the company's cadence for the tier. */
 const windowOf = (tier: string) => tierWindow(tier);
 
+/** The request leaves the queue; the person who asked is told and still sees it, with its state, in My Work. */
+function closeRequest(r: any, status: "Approved" | "Rejected", note = "") {
+  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix < 0) return; VENDOR_REQS.splice(ix, 1); VENDOR_REQS_DECIDED.push({ ...r, status, ...(status === "Rejected" ? { decisionReason: note } : {}) });
+  if (!isSamePerson(requesterOf(r.requester), getActor().name)) notifyDemo(requesterOf(r.requester), vendorRequestDecided(r.name, status === "Approved", note), "/ws/work");
+}
 /** Moves an approved request into the inventory (status "Needs evidence", gate Pending: the onboarding gate is a separate step). */
 function onboard(r: any, approvedBy: string) {
-  const ix = VENDOR_REQS.findIndex((x) => x.id === r.id); if (ix >= 0) VENDOR_REQS.splice(ix, 1);
+  closeRequest(r, "Approved");
   const crit = pickOf(String(r.crit), VENDOR_TIERS, "Medium"); // source copied r.crit as-is
   const v = vInit({ name: r.name, cat: r.cat, tier: crit, score: 70, status: "Needs evidence", due: windowOf(crit) });
   v.ai = !!r.data; v.requestedBy = personOnly(r.requester); v.approvedBy = approvedBy; DATA.vendors.push(v);
@@ -112,7 +123,7 @@ registerApprovalHandler("vendor.tier", {
     const people = vendorRules.get().criticalPeople;
     v.gate = "Pending"; v.gateRenewal = { at: nowStamp().slice(0, 10), from, requestedBy: a.requestedBy, approvedBy: approversOf(a) };
     wsLog("vendor.gate.renewal_required", `${v.name}: raised from ${from} to Critical, so its approved gate is pending again (${people} people); ${vendorRenewalStatus(v.status)}`, "Vendor");
-    for (const r of ROLES) if (r.tenant && /^(admin|owner)/.test(r.id) && !demoSuspended(r.person)) notifyDemo(r.person, vendorRenewalNotice(String(v.name), people, v.status), `/ws/vendors/${encodeURIComponent(v.id)}`);
+    for (const r of ROLES) if (r.tenant && /^(admin|owner)/.test(r.id) && !demoSuspended(r.person)) notifyDemo(r.person, vendorRenewalNotice(String(v.name), people, v.status), vendorPath(v.id));
   },
   closed: (a) => { const v = vFind(payloadStr(a, "vendorId")); if (v) delete v.tierPending; },
 });
@@ -150,7 +161,7 @@ export function dismissRequest(id: string, reason = "") {
     gate();
     const ix = VENDOR_REQS.findIndex((x) => x.id === id); if (ix < 0) return fail("Request not found");
     if (stillPending(VENDOR_REQS[ix].pendingApproval)) return fail("This request is awaiting approval; withdraw the approval first");
-    const r = VENDOR_REQS[ix]; VENDOR_REQS.splice(ix, 1); return { ok: true, name: r.name as string };
+    const r = VENDOR_REQS[ix]; closeRequest(r, "Rejected", reason.trim()); return { ok: true, name: r.name as string };
   }, () => post<Res<{ name: string }>>(`/vendor-requests/${enc(id)}/dismiss`, { reason }));
 }
 
@@ -178,7 +189,7 @@ export function setGate(id: string, decision: string, reason = "") {
       const why = clampText(reason, 300); if (why.length < 10) return fail("Give a reason of at least 10 characters for blocking.");
       // blocking wins, as on the server: a pending Critical gate approval is withdrawn so it can never override the block
       const ap = v.gatePending ? getApproval(v.gatePending) : undefined;
-      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); }
+      if (ap?.status === "Pending") { ap.status = "Withdrawn"; ap.decidedReason = `gate blocked by ${getActor().name}`; wsLog("approval.vendor.gate.withdrawn", `${ap.title} (${ap.id}); gate blocked`, "Approval"); approvals.set((s) => ({ list: [...s.list] })); tellDemo([ap.requestedBy], "vendors", vendorPath(v.id), vendorBlockedText(getActor().name, v.name, why)); }
       delete v.gatePending; blockGate(v, why);
       return { ok: true, name: v.name as string, pending: false };
     }
@@ -244,7 +255,8 @@ export function addFinding(id: string, input: { title: string; sev: string }) {
     const v = vFind(id); if (!v) return NOT_FOUND;
     const t = clampText(input.title, 300); if (!t) return fail("Finding description is required.");
     let fid = ""; do { fid = "VF-" + Math.floor(100 + Math.random() * 900); } while (v.findings.some((f: any) => f.id === fid));
-    v.findings.push({ id: fid, title: t, sev: pickOf(input.sev, FINDING_SEVS, "Medium"), status: "Open" });
+    const sev = pickOf(input.sev, FINDING_SEVS, "Medium"); v.findings.push({ id: fid, title: t, sev, status: "Open" });
+    if (tellsFinding(sev)) tellManagers(v, findingNotice(getActor().name, String(v.name), sev, t));
     return { ok: true, title: t, name: v.name as string };
   }, () => post<Res<{ title: string; name: string }>>(`/vendors/${enc(id)}/findings`, input));
 }
@@ -286,6 +298,7 @@ export function reassess(id: string, input: { score: string; outcome: string; by
     if (ap?.status === "Pending") assertNotSelf(VENDOR_APPROVER_ASSESS, ap.requestedBy, ...ap.approvals.map((x) => x.by));
     v.score = sc; v.status = vendorStatusAfterAssessment(v, out); v.due = windowOf(v.tier);
     v.reassessments.push({ at: nowStamp().slice(0, 10), by: clampText(input.by, 80) || getMe().name, recordedBy: getActor().name, score: sc, outcome: out });
+    tellManagers(v, reassessedNotice(getActor().name, String(v.name), sc, out));
     // as the server: from now on they may not decide the open approval of this vendor's gate
     if (ap?.status === "Pending" && !ap.forbid.includes(getActor().name)) {
       ap.forbid.push(getActor().name); approvals.set((s) => ({ list: [...s.list] }));

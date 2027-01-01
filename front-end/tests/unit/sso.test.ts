@@ -9,7 +9,8 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
-import type { Account } from "@/server/billing";
+import { REFERENCE_PRICES, type Account } from "@/server/billing";
+import type { MailMessage } from "@/server/mail";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
 import { withSetting, type SettingValue } from "@/lib/governance";
@@ -218,7 +219,7 @@ describe("signing in through the identity provider", () => {
     await ready(); const av = await member("avery@acme-sso.example", "analyst", "Avery Stone");
     expect((await sso("avery@acme-sso.example", avery)).status).toBe(200);
     dir.memberships.find((m) => m.userId === av.id)!.status = "Suspended";
-    const r = await sso("avery@acme-sso.example", avery); expect(r.status).toBe(403); expect(error(r)).toMatch(/not an active member/);
+    const r = await sso("avery@acme-sso.example", avery); expect(r.status).toBe(403); expect(error(r)).toBe("Your access to Acme Test Co is suspended. Ask a company admin to resume it.");
     expect(dir.memberships.find((m) => m.userId === av.id)!.status).toBe("Suspended");
   });
   it("refuses a forged, replayed or foreign answer", async () => {
@@ -310,7 +311,7 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     expect(await passwordSignIn("sam@auditfirm.example")).not.toBe(""); // outside the verified domains
     expect(await passwordSignIn("jordan@acme-sso.example")).not.toBe(""); // break-glass
     expect(log("sso.breakglass.used")).toHaveLength(1);
-    expect(store.notices.some((n) => n.userId === casey.id && /break-glass/.test(n.text))).toBe(true);
+    expect(store.notices.filter((n) => n.userId === casey.id && /as a break-glass admin/.test(n.text)).map((n) => [n.link, n.tenantId])).toEqual([["/ws/auditlog", ACME]]); // it opens that company's log
     // "everyone" covers the auditor too
     await setting("sso.enforce", "all");
     expect((await pwStep("sam@auditfirm.example")).status).toBe(409);
@@ -333,6 +334,7 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     const outsider = await auth.createUser("sam@auditfirm.example", PW, "Sam Auditor"); await auth.confirmUser(outsider);
     await store.insertProfile({ id: outsider, email: "sam@auditfirm.example", person: "Sam Auditor", status: "Active", requestedAt: clock }); dir.addMember(ACME, outsider, "auditor");
     const sam = await passwordSignIn("sam@auditfirm.example");
+    const outbox: MailMessage[] = []; d.mail = { provider: "resend", from: "Selvara <no-reply@mail.example.test>", send: async (m) => { outbox.push(m); } };
     const jordanSsoCookie = await ssoSession("jordan@acme-sso.example", jordanSso); const averySso = await ssoSession("avery@acme-sso.example", avery);
     await call("POST", "ws/sso/break-glass", { userIds: [jordan.id] }, jordan.cookie);
     const live = async (cookie: string) => (await call("GET", "auth/session", {}, cookie)).status === 200;
@@ -344,6 +346,8 @@ describe("requiring single sign-on (SSO phase S3)", () => {
     expect(await live(jordan.cookie)).toBe(true); // break-glass
     expect(await live(sam)).toBe(true); // outside the verified domains
     expect(log("sso.sessions.ended").at(-1)!.target).toBe("2 session(s) not through single sign-on ended: single sign-on is now required");
+    // the people whose session ended read why, once each; never the admin who decided it, and nobody whose session goes on
+    const why = outbox.filter((m) => /from now on/.test(m.subject)); expect(why.map((m) => m.to)).toEqual(["avery@acme-sso.example"]); expect(why[0].subject).toBe("Sign in to Acme Test Co with single sign-on from now on"); expect(why[0].text).not.toMatch(/Casey|Jordan|password/); // a session may have begun with a sign-in link
     // turned off, a password works again; turned on again, that session ends
     await call("POST", "ws/sso/connection/disable", { reason: "Identity provider outage drill" }, jordan.cookie);
     const again = await passwordSignIn("avery@acme-sso.example");
@@ -608,6 +612,20 @@ describe("joining at the first single sign-on (sso.jit, SSO phase S3)", () => {
     const ev = await member("evan@acme-sso.example", "analyst", "Evan Park", false);
     await dir.removeMember(ACME, "", ev.id, "Left the company", clock, { at: clock, actor: "test", action: "member.removed", target: "Evan", cat: "Access", space: "ws", ip: "test", tenantId: ACME });
     expect(error(await sso("evan@acme-sso.example", { ...dana, sub: "00u-evan", email: "evan@acme-sso.example" }))).toMatch(/removed or suspended/);
+  });
+
+  it("with every seat taken: refused, recorded with the address masked, and the company's admins and Billing admins are told at most once a day", async () => {
+    const { jordan } = await ready(); await setting("sso.jit", "on"); const bea = await member("bea@acme-sso.example", "billing", "Bea Holt", false); const avery_ = await member("avery@acme-sso.example", "analyst", "Avery Stone", false);
+    const PLANS = REFERENCE_PRICES.plans; const was = PLANS.Professional.seats; PLANS.Professional.seats = 3;
+    try {
+      const claims = (who: string) => ({ sub: `00u-${who}`, email: `${who}@acme-sso.example`, email_verified: true, name: "New Colleague", amr: ["pwd"] });
+      const told = (id: string) => store.notices.filter((n) => n.userId === id && /could not join/.test(n.text));
+      for (const who of ["dana", "dana", "noah"]) { const r = await sso(`${who}@acme-sso.example`, claims(who)); expect(r.status).toBe(403); expect(error(r)).toMatch(/no free seat for you/); }
+      expect(log("member.join.refused").map((x) => x.target)).toEqual([expect.stringMatching(/^d•+@acme-sso\.example: no free seat/), expect.stringMatching(/^n•+@/)]); expect(log("member.join.refused")[0]).toMatchObject({ tenantId: ACME, actor: "Single sign-on", space: "ws" });
+      for (const id of [jordan.id, bea.id]) { expect(told(id)).toHaveLength(1); expect(told(id)[0]).toMatchObject({ link: "/ws/billingws", tenantId: ACME }); expect(told(id)[0].text).not.toMatch(/@|dana|noah/i); }
+      expect(told(avery_.id)).toEqual([]);
+      clock += 86_400_000 + 1000; await sso("dana@acme-sso.example", claims("dana")); expect(told(jordan.id)).toHaveLength(2);
+    } finally { PLANS.Professional.seats = was; }
   });
 
   it("BP-028: someone suspended when they left does not come back through single sign-on, also after asking to join", async () => {

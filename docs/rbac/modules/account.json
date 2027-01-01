@@ -44,7 +44,7 @@
         "credential id",
         "public key",
         "sign count",
-        "label (device)",
+        "label (the name the person gave it, at most 40 characters, else the device; equal names are numbered)",
         "createdAt"
       ],
       "ownedBy": "the person (required for platform super admins; optional for everyone else, used instead of the authenticator code)"
@@ -164,7 +164,7 @@
     "**Any signed-in person** changes the password with the current one → every other session ends and the person is told.",
     "**Any signed-in person** adds, replaces or removes an authenticator app with the password and a current code (or replaces a lost app with a recovery code) → recovery codes are issued when none are left → the person is told and the change is audited.",
     "**Any signed-in person** signs out the other sessions, regenerates recovery codes (password confirmed within 5 minutes), or switches to another company they belong to.",
-    "**Signed-out person** asks for a reset link → emailed (same answer whether or not the account exists) → within 60 minutes enters a code from the authenticator or a recovery code and a new password → every session ends.",
+    "**Signed-out person** asks for a reset link → emailed (same answer whether or not the account exists) → within 15 minutes enters a code from the authenticator or a recovery code and a new password → every session ends.",
     "**Company Admin or Owner** opens Your account › Out of office & delegation, chooses another active Admin or Owner, 1–14 days and a reason, and confirms it's them (authenticator code with the password, or a passkey) → the delegate and every other admin and owner are told in the app and by email → the delegate can decide requests that name the delegator (recorded on behalf, `on_behalf_of`) → the delegator extends it (step-up, within 14 days of the start) or ends it (step-up; any Company Admin may too) → each change and the expiry are told the same way."
   ],
   "sod": [
@@ -229,7 +229,7 @@
     {
       "event": "auth.passkey.added / auth.passkey.removed",
       "when": "passkey changes",
-      "fields": "actor, device, IP <IP>"
+      "fields": "actor, the passkey's name (and, when removed, when it was added), device, IP <IP>"
     },
     {
       "event": "session.others.revoked / auth.company.switched",
@@ -270,7 +270,7 @@
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. The account, password and factors remain until the platform erases it."
+      "behaviour": "When a person is removed from a company, their session there ends at the next request ('Access removed'); with no other active company, sign-in answers that they are not a member of any company. When their company is suspended or closing, a correct password is answered with \"Access to this company's workspace is paused. Contact Selvara support.\", never why; a wrong password gets the same answer as ever. The account, password and factors remain until the platform erases it."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -291,6 +291,10 @@
     {
       "case": "Session ends while typing",
       "behaviour": "The next sign-in in the same tab within 2 hours opens the page again with the typed text, for the same person in the same company only; they check it and save it themselves. Text typed in a dialog comes back when the same dialog is opened again; a dialog that shows another record, or this one after a change, only offers it. A field the person did not change keeps what the record holds now, and a message says when the record was changed meanwhile. Passwords (also one shown as text), codes, secrets, tokens, card numbers, webhook addresses and files are never kept. Signing out in that tab, a save, or a sign-in there by somebody else or into another company removes the text."
+    },
+    {
+      "case": "Two passkeys added from the same kind of browser",
+      "behaviour": "Each has its own name: the one the person gave it, else the device's name with a number. The Remove button, the confirmation, the notice and the audit entry give the name and when it was added. When a passkey was last used is not recorded."
     }
   ],
   "specific": [
@@ -308,7 +312,7 @@
     },
     {
       "q": "How does a forgotten password work?",
-      "a": "The reset request always answers the same; the emailed link works only within 60 minutes of a request the server recorded, and the second factor (an authenticator code or a recovery code) is required; 5 wrong codes end the link; every session ends afterwards. An account without an authenticator app (for example a super admin with only passkeys) cannot be reset this way."
+      "a": "The reset request always answers the same; the emailed link works only within 15 minutes of a request the server recorded, and the second factor (an authenticator code or a recovery code) is required; 5 wrong codes end the link; every session ends afterwards. An account without an authenticator app (for example a super admin with only passkeys) cannot be reset this way."
     },
     {
       "q": "Can platform staff switch into a company?",
@@ -910,15 +914,15 @@
       },
       "notes": {
         "super": "Only if the super admin also has an authenticator app; passkey-only accounts cannot be reset this way.",
-        "support": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "admin": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "owner": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "analyst": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "employee": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "auditor": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "vendor": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "viewer": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
-        "billing": "For the account owner only: emailed link within 60 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account."
+        "support": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "admin": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "owner": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "analyst": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "employee": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "auditor": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "vendor": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "viewer": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account.",
+        "billing": "For the account owner only: emailed link within 15 minutes of a recorded request, plus an authenticator or recovery code; 3 requests per hour per address and account."
       },
       "sources": [
         {

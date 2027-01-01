@@ -232,7 +232,8 @@ describe("WS2: Trust Center documents for members", () => {
     const priya = await member("priya@acme.example", "employee", "Priya Nair");
     const data = async (c: C) => body<{ resources: { id: string; file?: { can?: unknown } }[]; requests: { id: string }[]; approvals: { id: string; kind: string; status: string }[] }>(await call("GET", "ws/data/trust", {}, c));
     const pdfDoc = onePagePdf();
-    const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate", access: "Public" }, jordan.c)).id;
+    const pub = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "ISO certificate" }, jordan.c)).id;
+    expect((await call("POST", `ws/trust/resources/${pub}/file`, { name: "iso-draft.pdf" }, jordan.c, pdfDoc)).status).toBe(200); await call("POST", `ws/trust/resources/${pub}/visibility`, {}, jordan.c);
     const ap = (await data(jordan.c)).approvals.find((x) => x.kind === "trust.publish" && x.status === "Pending")!;
     expect((await call("POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked and agreed with the team" }, casey.c)).status).toBe(200);
     const nda = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "Pen test summary" }, jordan.c)).id;
@@ -293,7 +294,7 @@ describe("WS2: vendor portal files", () => {
   it("phase 4b: without a scanner a vendor's file is refused and recorded, unless the company accepts it unscanned (Standard plan only)", async () => {
     const { jordan, vc } = await portal(); d.scanner = null;
     const r = await call("POST", "vendor-portal/files/G1", { name: "iso-cert.pdf" }, vc, PDF);
-    expect(r.status).toBe(422); expect((r.body as { error: string }).error).toMatch(/^Files cannot be accepted yet/);
+    expect(r.status).toBe(422); expect((r.body as { error: string }).error).toMatch(/^Files cannot be accepted at the moment/);
     expect(store.auditLog.filter((x) => x.action === "file.refused").at(-1)!.target).toBe("Vendor portal G1: no malware scanner is set up, and the company requires one for files from outside");
     // the company accepts the risk (a loosening, recorded through the settings registry)
     const g = await d.dir.governanceOf(ACME, jordan.id);

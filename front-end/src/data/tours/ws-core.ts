@@ -54,7 +54,7 @@ export const TOURS: Tours = {
     title: "Getting started with frameworks",
     steps: [
       { target: "main#content h1", title: "Your framework library", body: "Every standard, framework and regulation you can work towards. Everything starts out of scope." },
-      { target: "main#content .kpi-strip", title: "Library summary", body: "How many frameworks are in scope, their average readiness, open gaps (requirements not met or not assessed) and snoozed frameworks." },
+      { target: "main#content .kpi-strip", title: "Library summary", body: "How many frameworks are in scope, their average readiness, open gaps (requirements not met, partly met or not assessed) and snoozed frameworks." },
       { target: '[data-tour="frameworks-table"]', title: "Find and open a framework", body: "Search, switch kind with the tabs or filter by region. Click a row to see its requirements: each is met when every control mapped to it passes, and partly met when some do." },
       { target: '[data-tour="frameworks-table"]', title: "Compliance bands", body: "Readiness shows a band with an icon and its name: Compliant (85% and above), Largely compliant (75 to 84%), Partially compliant (65 to 74%), Non-compliant (50 to 64%) or Critically non-compliant." },
       { target: '[data-tour="frameworks-scope"]', title: "Bring it into scope", body: "Admins and owners open More actions on a framework: Bring into scope adds it to your readiness figures; Take out of scope removes it. Snooze pauses it without scoring it as due." },

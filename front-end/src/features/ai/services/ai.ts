@@ -19,6 +19,8 @@ import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligati
 import { viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
 import { nextId } from "@/services/audits";
+import { NO_AI_DECIDER } from "@/lib/requestPath";
+import { assertDeciders } from "@/services/deciders";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Res<T = object> = ({ ok: true } & T) | { ok: false; msg: string };
@@ -151,6 +153,7 @@ export function archiveSystem(id: string) {
     const a = g.a;
     if (a.status === "Archived") return fail("Already archived");
     if (stillPending(a.archivePending)) return fail("Archiving is already awaiting approval");
+    assertDeciders(APPROVERS, aiForbidden(a), NO_AI_DECIDER);
     const ap = requestApproval({ kind: "ai.archive", title: `Archive AI system ${clampText(a.name, 80)} (${a.id})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: APPROVERS, forbid: aiForbidden(a) });
     a.archivePending = ap.id; return { ok: true, name: a.name as string, pending: true };
   }, () => post<Res<{ name: string; pending: boolean }>>(`/ai/systems/${enc(id)}/archive`, {}));
@@ -163,6 +166,7 @@ export function setGuardrail(id: string, guardrail: string) {
     const a = g.a;
     if (v === a.guardrail) return fail("That is already the guardrail tier");
     if (stillPending(a.guardrailPending)) return fail("A guardrail change is already awaiting approval");
+    assertDeciders(APPROVERS, aiForbidden(a), NO_AI_DECIDER);
     const ap = requestApproval({ kind: "ai.guardrail", title: `Change guardrail of ${clampText(a.name, 80)}: ${a.guardrail} → ${v}`, subject: a.id, payload: { id: a.id, from: String(a.guardrail), to: v }, needs: 1, approverRoles: APPROVERS, forbid: aiForbidden(a) });
     a.guardrailPending = ap.id; return { ok: true, guardrail: v, pending: true };
   }, () => post<Res<{ guardrail: string; pending: boolean }>>(`/ai/systems/${enc(id)}/guardrail`, { guardrail }));

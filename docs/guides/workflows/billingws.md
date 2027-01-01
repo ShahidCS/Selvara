@@ -79,7 +79,7 @@ stateDiagram-v2
 ## 4. Step-by-step workflow
 
 1. **Company Admin** or **Billing admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.
-2. **Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.
+2. **Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice. While a change is pending they may ask to keep the current plan the same way; accepted, it cancels the change.
 3. **Company Admin** or **Billing admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer.
 
 ## 5. Permissions
@@ -129,7 +129,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Invoice issued or sent again | the billing account's contact | email (from the Admin Console, when email is set up) |
 | The billing contact's membership ended (they stay the contact, with a warning beside them, until it is changed; never for a contact who was no member) | the active Company Admins and Billing admins | in-app |
-| Plan change requested, accepted or declined | nobody | none (shown on the page) |
+| Plan change accepted or declined | the active Company Admins and Billing admins (the reason in-app only) | in-app and email |
 | Payment confirmed by the provider | nobody | none (the invoice shows as paid) |
 
 ## 9. Audit log events
@@ -151,7 +151,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | A plan request made by an admin who leaves stays waiting and can still be decided by the platform; there is no withdraw route. |
 | Role downgraded mid-workflow | A demoted admin or Billing admin loses Billing & Invoices at their next request. |
 | Record reassigned | Not applicable. |
-| Plan limit reached | Seats used are shown against the plan's seat count, but nothing enforces it: invitations, requests to join and role changes are not limited by the plan. |
+| Plan limit reached | Seats used are shown against the plan's seats, with the same count the limit uses: active members and open invitations; auditors, vendors and viewers take none. With every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes. |
 | File upload rejected | No uploads in this module. |
 
 ## Questions this module must answer

@@ -86,8 +86,8 @@
   "notifications": [
     {
       "trigger": "Release or override requested",
-      "recipients": "none (listed under Requests)",
-      "channel": "none"
+      "recipients": "every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out",
+      "channel": "in-app and email (the outcome in-app only)"
     }
   ],
   "auditEvents": [
@@ -109,7 +109,7 @@
     {
       "event": "approval.rates.release.* / approval.rates.override.*",
       "when": "four-eyes steps",
-      "fields": "actor, title, reason"
+      "fields": "actor, title, the ticket and the reason it was asked with, and the reason of each decision"
     }
   ],
   "edgeCases": [

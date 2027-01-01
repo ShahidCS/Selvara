@@ -58,7 +58,7 @@ async function member(email: string, role: string) {
 describe("EDGE-16: on the server", () => {
   it("an expiry of 'tomorrow' for someone in Los Angeles at 20:00 is accepted, and ends at the end of that day there", async () => {
     clock = Date.parse("2027-01-06T04:00:00Z"); // 20:00 on 5 January in Los Angeles; already 6 January in UTC
-    const jordan = await member("jordan@acme.example", "admin");
+    const jordan = await member("jordan@acme.example", "admin"); await member("casey@acme.example", "admin"); // an exception needs someone else who can decide it
     const cid = ((await call("POST", "ws/controls", { title: "Quarterly access review", domain: "Identity & Access" }, jordan.cookie)).body as { id: string }).id;
     const ask = (tz?: string) => call("POST", `ws/controls/${cid}/exceptions`, { reason: "Vendor patch not yet released", compensating: "WAF rule blocks the exploit path for now", expires: "2027-01-06" }, jordan.cookie, tz);
     expect(await ask()).toEqual({ status: 400, body: { error: "The expiry must be in the future." } }); // no zone: UTC, where 6 January is today

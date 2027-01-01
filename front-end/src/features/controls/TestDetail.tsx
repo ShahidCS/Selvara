@@ -28,7 +28,7 @@ export function TestDetail({ id }: { id: string }) {
   const t = scopedTests([...DATA.tests, ...DATA.archivedTests]).find((x) => x.id === id); // an auditor: only tests supporting a control in their scope
   if (!t) return <Page title="Test not found" back={back}><Empty icon="controls" title="No such test">There is no test with the ID &ldquo;{id}&rdquo;. It may have been deactivated, or the link may be wrong.</Empty></Page>;
   const runWhy = svc.testArchivedBlock(id) || svc.whyCannotRunTests(), // BP-015
-    manageWhy = svc.whyCannotManage();
+    signWhy = svc.testArchivedBlock(id) || (t.pending ? svc.whyCannotSignOff(t) : null), manageWhy = svc.whyCannotManage();
   const at = isIntegrationTest(t.id); // GAP-007: an integration test is recorded and removed only through its integration
   const dis = (why: string | null) => ({ disabled: !!why, title: why || undefined });
   const run = async () => { try { await svc.runTest(id); wsLog("test.run", t.name, "Control"); L.toast("Re-evaluated " + t.id + " from its latest result"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -53,9 +53,10 @@ export function TestDetail({ id }: { id: string }) {
               <p style={{ margin: "0 0 8px" }}>{t.pending.by} recorded a Pass <When at={t.pending.at} />: {t.pending.note}</p>
               <dl className="meta-grid">{t.pending.evidenceId ? <><dt>Evidence</dt><dd>{t.pending.evidenceId}</dd></> : null}{t.pending.population ? <><dt>Sample</dt><dd>{t.pending.sample} of {t.pending.population}</dd></> : null}</dl>
               <p className="field help">It moves the controls only once someone other than the tester, and not an owner of a covered control, signs it off.</p>
+              {signWhy ? <p className="field help">{signWhy}{iAm(t.pending.by) && !runWhy ? " Record a new result to replace this Pass." : ""}</p> : null}
               <div className="btngrp">
-                <button className="btn btn-primary" {...dis(runWhy || (iAm(t.pending.by) ? "You recorded this result, so someone else signs it off." : null))} onClick={() => L.openModal("Sign off the Pass", (close) => <SignOffForm id={t.id} decision="confirm" close={close} />)}><Icon name="check" />Sign off</button>
-                <button className="btn btn-secondary" {...dis(runWhy)} onClick={() => L.openModal("Return the Pass", (close) => <SignOffForm id={t.id} decision="return" close={close} />)}><Icon name="x" />Return</button>
+                <button className="btn btn-primary" {...dis(signWhy)} onClick={() => L.openModal("Sign off the Pass", (close) => <SignOffForm id={t.id} decision="confirm" close={close} />)}><Icon name="check" />Sign off</button>
+                <button className="btn btn-secondary" {...dis(signWhy)} onClick={() => L.openModal("Return the Pass", (close) => <SignOffForm id={t.id} decision="return" close={close} />)}><Icon name="x" />Return</button>
               </div>
             </div></div> : null}
             <div className="card"><div className="c-head"><h2>Test logic</h2></div><div className="c-body">

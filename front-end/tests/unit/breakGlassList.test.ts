@@ -60,6 +60,14 @@ describe("an admin on the break-glass list who stops being an active admin", () 
     x.dir.memberships.find((m) => m.userId === robin.id)!.status = "Removed";
     expect((await suspend(casey)).warning).toMatch(WARN); expect(await x.breakGlass(x.NORTH)).toEqual([]);
   });
+  it("the screen's list starts from the named admins who are still active, so replacing the one who left can be saved", async () => {
+    const view = async () => body<{ admins: { id: string }[]; connection: { breakGlass: { userId: string }[] } }>(await x.call("GET", "ws/data/sso", {}, jordan.cookie));
+    await x.sso(x.NORTH, ["northwind.example"], [names.casey, names.robin]);
+    x.dir.memberships.find((m) => m.userId === casey.id)!.status = "Removed"; // stored list unchanged: casey is still in it
+    const v = await view(); const picked = v.connection.breakGlass.map((b) => b.userId); expect(picked).toEqual([robin.id]); expect(v.admins.map((a) => a.id)).not.toContain(casey.id);
+    const r = await x.call("POST", "ws/sso/break-glass", { userIds: [...picked, sam.id] }, jordan.cookie); expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await view()).connection.breakGlass.map((b) => b.userId)).toEqual([robin.id, sam.id]);
+  });
   it("the warning names whoever came off the list, not a person who was just given a role", async () => {
     await x.sso(x.NORTH, ["northwind.example"], [names.casey]); await x.setting(x.NORTH, "sso.enforce", "domain");
     x.dir.memberships.find((m) => m.userId === casey.id)!.status = "Removed"; const lee = { id: await x.person("lee@northwind.example", "Lee Park", [x.NORTH, "employee"]) };

@@ -167,7 +167,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | A scheduled run had a failed job, no time for every company, or was stopped before it finished (told when the next run starts) | every active Platform Super Admin: job names and counts only, never a company or a record (BP-011) | email and in-app |
 | Address blocked or lifted | nobody is notified by the server; staff see the list and the platform log (auth.ip.blocked / auth.ip.unblocked) | none |
 | Erasure approved / completed | the person is not notified by the server; affected companies get privacy.erasure.completed in their log | in-app (audit log) |
-| Purge deletion switch-on requested | none (listed under Requests) | none |
+| An approved erasure can be completed (its 14 days have passed) | every active Platform Super Admin, on the day and weekly until it is completed or cancelled (job 30): a count and a date | in-app and email |
+| Purge deletion switch-on requested | every other active Platform Super Admin (reminded at the first scheduled run after half and after 90 percent of its time); the requester when it is decided or ran out | in-app and email (the outcome in-app only) |
 
 ## 9. Audit log events
 
@@ -176,9 +177,10 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Event | When | Fields captured |
 |---|---|---|
 | auth.ip.blocked / auth.ip.unblocked | block by Sign-in protection; lift by a super admin | address &lt;IP&gt;, level, reason, the live elevation's ticket (unblock) |
-| approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
+| approval.platform-account-erase.*; privacy.erasure.scheduled / cancelled / completed | erasure steps | pseudonym, masked email, ticket, the reasons (which never name the person or their address), requester and approver, result counts; companies get privacy.erasure.completed with the pseudonym only |
 | approval.platform-purge-delete.*; retention.purge.deletion_on / deletion_off; retention.purge.run (platform); retention.purged (company, with ids) | purge settings and runs | ticket, reason, requester and approver; per-company counts and ids |
 | platform.audit.chain.checked / .broken / .cleared; approval.platform-audit-chain-clear.* | the daily check finishes a full pass or finds a break; its repair is asked for, decided and recorded | chain, entry, reason, ticket, requester and approver |
+| privacy.erasure.reminded | the super admins were reminded of an erasure that can be completed | actor System, pseudonym, masked address, date it was due, ticket |
 
 ## 10. Edge cases
 

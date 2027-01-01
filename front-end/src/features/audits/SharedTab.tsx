@@ -12,11 +12,13 @@ import * as svc from "@/services/audits";
 import { g4Meta } from "@/services/ws";
 import { RISK_SNAPSHOTS } from "@/lib/risk";
 import { API_ON } from "@/lib/rbac";
+import { SnapshotDownload } from "./SnapshotDownload";
 import { attempt } from "./util";
 import { AuditorLogSection, LogShareSection } from "./SharedLog";
 import { VerdictChip, openVerdict } from "./EngagementForms";
 import { useApp } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const KINDS: Record<svc.ShareKind, { label: string; one: string; path: string; name: (x: any) => string }> = {
@@ -38,7 +40,7 @@ function ShareAdd({ L, a, kind, have, requestedOnly = false }: { L: LayerApi; a:
   const chosen = opts.some((x) => x.id === pick) ? pick : opts[0]?.id ?? "";
   const share = () => attempt(L, async () => {
     if (!chosen) return;
-    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(""); bumpData();
+    await svc.setShared(a.id, kind, chosen, true); L.toast(`${chosen} shared with the auditor`); setPick(unlessTyped(pick, "")); bumpData();
   });
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 10px" }}>
@@ -60,7 +62,7 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
   const all: Snap[] = API_ON ? metaSnaps ?? [] : RISK_SNAPSHOTS;
   const ids = svc.sharedSnapshotsOf(a); const opts = all.filter((s) => !ids.includes(s.id));
   const [pick, setPick] = useState(""); const chosen = opts.some((s) => s.id === pick) ? pick : opts[0]?.id ?? "";
-  const set = (sid: string, on: boolean) => attempt(L, async () => { await svc.setSnapshotShared(a.id, sid, on); L.toast(on ? `${sid} shared with the auditor` : `${sid} is no longer shared`); setPick(""); bumpData(); });
+  const set = (sid: string, on: boolean) => attempt(L, async () => { await svc.setSnapshotShared(a.id, sid, on); L.toast(on ? `${sid} shared with the auditor` : `${sid} is no longer shared`); setPick(unlessTyped(pick, "")); bumpData(); });
   const shown: Snap[] = ids.map((x) => all.find((s) => s.id === x) ?? (a.snapshots || []).find((s: Snap) => s.id === x) ?? { id: x, at: "", count: 0, scope: "", hash: "" });
   return (
     <section aria-labelledby="sh-h-snapshots" style={{ marginBottom: 18 }}>
@@ -76,10 +78,12 @@ function SnapshotShare({ L, a, editable, canManage }: { L: LayerApi; a: any; edi
         </div>
       ) : null}
       {ids.length ? (
-        <Table cols={[{ t: "ID" }, { t: "Taken" }, { t: "Risks", r: true }, { t: "Scope" }, ...(editable ? [{ t: "" }] : [])]}>
+        <Table cols={[{ t: "ID" }, { t: "Taken" }, { t: "Risks", r: true }, { t: "Scope" }, ...(editable || API_ON ? [{ t: "" }] : [])]}>
           {shown.map((s) => (
             <tr key={s.id}><td className="strong num">{s.id}</td><td>{s.at || <span style={{ color: "var(--muted)" }}>Not available</span>}</td><td className="r num">{s.count || "—"}</td><td>{s.count ? s.scope : "—"}</td>
-              {editable ? <td className="r"><button className="btn btn-ghost sm" aria-label={`Stop sharing ${s.id}`} onClick={() => set(s.id, false)}><Icon name="x" />Remove</button></td> : null}</tr>
+              {editable || API_ON ? <td className="r"><div className="btngrp" style={{ justifyContent: "flex-end" }}>
+                {API_ON && s.count ? <SnapshotDownload L={L} auditId={a.id} id={s.id} /> : null}
+                {editable ? <button className="btn btn-ghost sm" aria-label={`Stop sharing ${s.id}`} onClick={() => set(s.id, false)}><Icon name="x" />Remove</button> : null}</div></td> : null}</tr>
           ))}
         </Table>
       ) : <Empty icon="risk" title="No snapshots shared">{canManage ? "Share a register snapshot only if this engagement needs it." : "Management has not shared any yet."}</Empty>}

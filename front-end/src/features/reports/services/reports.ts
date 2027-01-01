@@ -22,6 +22,8 @@ import { COMPANY_DOMAIN_MAX, companyDomainBlock, externalRecipientsOf, heldRecip
 import { API_ON, ROLES } from "@/lib/rbac";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
+import { assertDeciders } from "@/services/deciders";
+import { NO_OTHER_ADMIN } from "@/lib/requestPath";
 import { demoPackBlock, demoPackCheck, demoPackDone, demoScheduleHold } from "@/services/exports";
 
 export interface GeneratedReport { fileName: string; type: string; content: string }
@@ -52,6 +54,8 @@ export function externalRecipients(recip: string): string[] { return externalRec
 /** The demonstration re-checks a schedule sent inside the company against the verified domains as they are now (as the server does). */
 const markHeld = () => { const v = verifiedDomains(); for (const p of SCHED_PACKS) { const h = heldRecipientsOf(p, v); if (h.length) p.held = h; else delete p.held; } };
 const upsert = (rec: SchedPack) => { const ex = SCHED_PACKS.find((p) => p.name === rec.name); if (ex) Object.assign(ex, rec); else SCHED_PACKS.unshift(rec); };
+/** Refuses a request no other company admin could decide. */
+const needsAdmin = () => assertDeciders(["admin"], [], NO_OTHER_ADMIN);
 /** Approval id of the pending external-distribution request per pack name. */
 const requestIds = new Map<string, string>();
 const pendingFor = (name: string) => { const id = requestIds.get(name); return !!id && getApproval(id)?.status === "Pending"; };
@@ -89,6 +93,7 @@ export function requestDomain(input: string) {
     if (COMPANY_DOMAINS.some((d) => d.domain === domain)) throw new SodError(`${domain} is already a verified company domain.`);
     if (COMPANY_DOMAINS.length >= COMPANY_DOMAIN_MAX) throw new SodError(`A company has at most ${COMPANY_DOMAIN_MAX} verified domains. Remove one first.`);
     const was = domainRequests.get(domain); if (was && getApproval(was)?.status === "Pending") throw new SodError(`${domain} is already awaiting verification.`);
+    needsAdmin();
     const ap = requestApproval({ kind: "report.domain", title: `Verify ${domain} as a company email domain`, subject: domain, payload: { domain }, needs: 1, approverRoles: ["admin"] });
     domainRequests.set(domain, ap.id);
     wsLog("report.domain.requested", `${domain} (a different Company Admin must approve it)`, "System");
@@ -119,6 +124,7 @@ export function saveSchedule(input: SchedPack, reason = "", stepUp?: string) {
     const pass = demoPackCheck(pack, stepUp); const confirmed = pass.stepUp ? "; step-up confirmed" : "";
     if (!ext.length) { upsert({ ...rec, external: false, held: undefined }); markHeld(); wsLog("report.scheduled", `${rec.name} · ${rec.freq}${rec.detail ? ` (${rec.detail})` : ""}${confirmed}`, "System"); return { rec, pending: false }; }
     if (pendingFor(rec.name)) throw new SodError("A schedule for this pack is already awaiting approval.");
+    needsAdmin();
     const ap = requestApproval({ kind: "report.distribution", title: `Schedule external distribution of "${clampText(rec.name, 80)}" (${rec.freq}) to ${clampText(ext.join(", "), 120)}`, subject: rec.name, payload: { name: rec.name, rec }, needs: 1, approverRoles: ["admin"] });
     requestIds.set(rec.name, ap.id); wsLog("report.schedule_requested", `${rec.name} · ${rec.freq} (external: ${ext.join(", ")})${confirmed}`, "System"); return { rec, pending: true };
   }, () => wsPost<{ rec: SchedPack; pending: boolean }>("/ws/reports/schedules", { ...input, reason, ...(stepUp ? { stepUp } : {}) }));

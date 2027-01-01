@@ -6,9 +6,10 @@ import type { ChainAnchorMiss, ChainBroken, ChainDue, ChainStep } from "./auditC
 import type { StorageRow } from "@/lib/credentialStorage";
 import { createHash } from "node:crypto";
 import { isAssistRequest, isAssisted, withdrawBlock } from "@/lib/rules";
+import { isAssistedReset } from "@/lib/assistedReset";
 import { DEFAULT_PLATFORM, platformGovernanceOf } from "@/lib/governance";
 import type { Db, Tx } from "./db";
-import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
+import { ApplyConflict, auditArgs, auditSql, loadApprovals, names, refuse, REJECT_SQL, type ApprovalRow, type Log, type MemoryDirectory, type Outcome } from "./directory";
 import { UpstreamError } from "./errors";
 import { guardStandIn, holding } from "./connGuard";
 import type { AuditRow, Store } from "./types";
@@ -55,6 +56,8 @@ const openInviteIn = (invites: { tenantId: string; role: string; email: string; 
 /** platform_reinvite_open_invite's answer (0032), or null for none (or anything else). */
 const openInviteOf = (v: unknown): ReinviteOpenInvite | null => (v === "admin-invite" || v === "address-invite" ? v : null);
 /** `forbid`: people who may never approve (the requester always excluded); a payload's `named` approver is enforced by the admin routes. */
+/** A request a sweep marked Expired. */
+export type SweptRequest = Pick<ApprovalRow, "id" | "kind" | "title" | "requestedBy">;
 export interface NewPlatformApproval { kind: PlatformKind; title: string; subject: string; payload: Record<string, unknown>; ttlMs: number; forbid?: string[] }
 /** The change an approved request of a group 8 kind makes, inside the decision's transaction (Pg) or before the in-memory decision is kept. */
 export type ApplyExtra = (q: Tx | null, a: ApprovalRow, approvers: string) => Promise<void>;
@@ -65,15 +68,24 @@ const COMPANY_KINDS = ["platform-company-create", "platform-company-suspend", "p
 /** Decision 4 (migration 0034): a company's people decision waiting for platform staff, because the company has no second admin who could
  *  decide it. Only what the decision needs: never workspace data. */
 export interface AssistRequest { id: string; tenantId: string; ref: string; company: string; kind: string; title: string; requestedBy: string; requester: string; createdAt: number; expiresAt: number;
-  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string } }
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string };
+  /** An ordinary member's MFA reset or password recovery (0052, lib/assistedReset.ts): what the request keeps, and whether the reader asked for
+   *  it, is the person or belongs to the company, so another super admin decides it. */
+  reset?: { payload: Record<string, unknown>; own: boolean } }
 /** platform_assist_decide's answer (0034). */
 export type AssistAnswer = "ok" | "not-found" | "expired" | "has-approver" | "conflict";
+/** platform_reset_decide's (0052). */
+export type ResetAnswer = AssistAnswer | "own";
 export const ASSIST_REFUSED: Record<Exclude<AssistAnswer, "ok">, { code: number; error: string }> = {
   "not-found": { code: 404, error: "Request not found, or already decided." },
   expired: { code: 409, error: "This request expired. The company asks again if it still needs it." },
   "has-approver": { code: 409, error: "The company now has a second admin who can decide this. It decides the request itself (they withdraw it and ask again)." },
   conflict: { code: 409, error: "The change can no longer be made (the person's role, membership or invitation changed, or the setting changed or was locked). Reject this request." },
 };
+const oldestFirst = (a: AssistRequest, b: AssistRequest) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
+type Asked = ApprovalRow & { tenantId: string };
+/** What platform staff read of a reset's request (0052). */
+const keep = (p: Record<string, unknown>) => Object.fromEntries(["person", "personId", "reason", "reasonText", "ticket", "checks"].filter((k) => p[k] != null).map((k) => [k, structuredClone(p[k])]));
 export interface Platform {
   /** The person's live, unexpired elevation, or null. Phase 4a (migration 0039): `session` is the keyed hash of the session asking
    *  (elevationSession); an elevation started in another session, or before 0039, is null for it. `null` asks about any session (only to
@@ -90,8 +102,9 @@ export interface Platform {
    *  what ran out (close_ran_out_elevations, the scheduled jobs' context only); rows a holder's request is closing are skipped. */
   closeAllRanOut(at: number, entry: (e: RanOutRow) => AuditRow, limit?: number): Promise<number>;
   /** GAP-081: marks pending platform requests past their expiry Expired, oldest first and at most `limit`, each with approval.<kind>.expired,
-   *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. */
-  sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<number>;
+   *  in one transaction. Rows another request is deciding or sweeping are skipped (SKIP LOCKED). `actorId` null: the daily job. Returns what it
+   *  marked, so that each requester is told (platformNotices.ts). */
+  sweepApprovals(actorId: string | null, at: number, log: Log, limit?: number): Promise<SweptRequest[]>;
   /** `pendingInvites` and `pendingAdminInvites` count invitations still open at `at` (Pg reads its own clock, as platform_companies() in 0006
    *  and 0032 does). */
   companies(userId: string, at: number): Promise<PlatformCompany[]>;
@@ -162,7 +175,8 @@ export interface Platform {
   auditChainClear(q: Tx | null, deciderId: string, scope: string, foundAt: number, at: number): Promise<boolean>;
   /** LOG-05 (0023 platform_audit_checkpoint_check): a verified checkpoint's lines against the chains now. Platform staff. */
   checkCheckpoint(userId: string, heads: CheckpointHead[]): Promise<CheckpointLineResult[]>;
-  /** Decision 4 (0034 platform_assist_requests): the people decisions waiting for platform staff in every company, oldest first. Super admins. */
+  /** What waits for platform staff in every company, oldest first: people decisions (decision 4, 0034 platform_assist_requests) and the resets of
+   *  ordinary members (0052 platform_reset_requests). Super admins. */
   assistRequests(userId: string, at: number): Promise<AssistRequest[]>;
   /** Gap G5 (0045 platform_credential_storage): how Supabase Auth stores passwords and TOTP secrets, counted by shape. Super admins. */
   credentialStorage(userId: string): Promise<StorageRow[]>;
@@ -170,6 +184,9 @@ export interface Platform {
    *  entries and `entry` in the platform log (written only when it was decided). Checks again, under a lock, that the company has no eligible
    *  approver of its own. */
   assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer>;
+  /** The same for the reset of an ordinary member (0052 platform_reset_decide). `apply` makes an approved reset before the decision commits: when it
+   *  fails, the decision is undone too and can be made again. */
+  resetDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow, apply: () => Promise<void>): Promise<ResetAnswer>;
   /** Migration 0035: the plan tier and locked settings Selvara set for a company (defaults when none). Platform staff. */
   companyGovernance(userId: string, companyId: string): Promise<import("@/lib/governance").PlatformGovernance>;
   /** Every company's admins and owners (for admin-level MFA resets, 0010): no other member. */
@@ -233,11 +250,11 @@ export class PgPlatform implements Platform {
   }
   async sweepApprovals(actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
     return this.db.tx({ tenantId: null, userId: actorId, platform: true, ...(actorId ? {} : { system: "retention-purge" as const }) }, async (q) => {
-      const r = await q.query<{ id: string; kind: string; title: string; created_ms: string }>(`update approvals a set status = 'Expired' from (
+      const r = await q.query<{ id: string; kind: string; title: string; created_ms: string; requested_by: string }>(`update approvals a set status = 'Expired' from (
           select id from approvals where tenant_id is null and domain = 'admin' and status = 'Pending' and expires_ms <= $1 order by created_ms, id limit $2 for update skip locked
-        ) x where a.id = x.id returning a.id, a.kind, a.title, a.created_ms`, [at, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)))]);
+        ) x where a.id = x.id returning a.id, a.kind, a.title, a.created_ms, a.requested_by`, [at, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit)))]);
       for (const a of r.sort((x, y) => Number(x.created_ms) - Number(y.created_ms) || x.id.localeCompare(y.id))) await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)));
-      return r.length;
+      return r.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requested_by }));
     });
   }
   async companies(userId: string) {
@@ -256,10 +273,18 @@ export class PgPlatform implements Platform {
     const r = await this.tx(userId, (q) => q.query("select * from platform_credential_storage()"));
     return r.map((x) => ({ kind: String(x.kind), shape: String(x.shape), n: Number(x.n) }));
   }
-  async assistRequests(userId: string) { // the database's clock decides what is still open
-    const r = await this.tx(userId, (q) => q.query("select * from platform_assist_requests()"));
-    return r.map((x) => ({ id: String(x.id), tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), kind: String(x.kind), title: String(x.title), requestedBy: String(x.requested_by), requester: String(x.requester),
-      createdAt: Number(x.created_ms), expiresAt: Number(x.expires_ms), detail: (x.payload ?? {}) as AssistRequest["detail"] }));
+  async assistRequests(userId: string): Promise<AssistRequest[]> { // the database's clock decides what is still open
+    const [people, resets] = await this.tx(userId, async (q) => [await q.query("select * from platform_assist_requests()"), await q.query("select * from platform_reset_requests()")]);
+    const row = (x: Record<string, unknown>) => ({ id: String(x.id), tenantId: String(x.tenant_id), ref: String(x.ref), company: String(x.company), kind: String(x.kind), title: String(x.title), requestedBy: String(x.requested_by), requester: String(x.requester),
+      createdAt: Number(x.created_ms), expiresAt: Number(x.expires_ms) });
+    return [...people.map((x) => ({ ...row(x), detail: (x.payload ?? {}) as AssistRequest["detail"] })), ...resets.map((x) => { const payload = (x.payload ?? {}) as Record<string, unknown>; return { ...row(x), detail: { name: String(payload.person ?? "") }, reset: { payload, own: x.own === true } }; })].sort(oldestFirst);
+  }
+  async resetDecide(userId: string, id: string, approve: boolean, reason: string, _at: number, entry: AuditRow, apply: () => Promise<void>) {
+    return this.tx(userId, async (q) => {
+      const r = ((await q.query<{ r: string }>("select platform_reset_decide($1, $2, $3) as r", [id, approve, reason]))[0]?.r ?? "not-found") as ResetAnswer;
+      if (r === "ok") { if (approve) await apply(); await q.query(auditSql, auditArgs(entry)); } // the platform's log is locked last: `apply` writes on other connections
+      return r;
+    });
   }
   async assistDecide(userId: string, id: string, approve: boolean, reason: string, _at: number, entry: AuditRow) {
     return this.tx(userId, async (q) => {
@@ -288,7 +313,7 @@ export class PgPlatform implements Platform {
       if (a && a.status === "Pending" && a.expiresAt <= at) { await q.query("update approvals set status = 'Expired' where id = $1", [id]); await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`))); }
       const no = refuse(a, actor, at); if (no) return no;
       if (!approve) {
-        await q.query("update approvals set status = 'Rejected', decided_reason = $2 where id = $1", [id, reason]);
+        await q.query(REJECT_SQL, [id, reason, actor.id]);
         await q.query(auditSql, auditArgs(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)));
         return { ok: true, status: "Rejected" } as Outcome;
       }
@@ -531,7 +556,7 @@ export class MemoryPlatform implements Platform {
   async sweepApprovals(_actorId: string | null, at: number, log: Log, limit = SWEEP_MAX) {
     const due = this.requests.filter((a) => a.status === "Pending" && a.expiresAt <= at).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, Math.max(1, Math.min(SWEEP_MAX, Math.floor(limit))));
     for (const a of due) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
-    return due.length;
+    return due.map(({ id, kind, title, requestedBy }) => ({ id, kind, title, requestedBy }));
   }
   async companies(_userId: string, at: number) {
     return [...this.dir.companies.values()].map((c) => {
@@ -557,8 +582,33 @@ export class MemoryPlatform implements Platform {
     if (this.dir.staff.get(userId) !== "super") throw new UpstreamError("db.platform_assist_requests", "42501", 403, "platform super admins only");
     const pick = (p: Record<string, unknown>) => Object.fromEntries(["email", "role", "name", "from", "to", "toName", "key"].filter((k) => p[k] != null).map((k) => [k, String(p[k])]));
     return this.dir.requests.filter((a) => a.status === "Pending" && a.expiresAt > at && isAssisted(a.approverRoles) && isAssistRequest(a))
-      .sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).slice(0, 200)
-      .map((a) => { const c = this.dir.companies.get(a.tenantId)!; return { id: a.id, tenantId: a.tenantId, ref: c.ref, company: c.name, kind: a.kind, title: a.title, requestedBy: a.requestedBy, requester: a.requestedByName, createdAt: a.createdAt, expiresAt: a.expiresAt, detail: pick(a.payload) }; });
+      .map((a) => ({ ...this.assistRow(a), detail: pick(a.payload) as AssistRequest["detail"] } as AssistRequest)).concat(this.resets().filter((a) => a.status === "Pending" && a.expiresAt > at)
+        .map((a) => ({ ...this.assistRow(a), detail: { name: String(a.payload.person ?? "") }, reset: { payload: keep(a.payload), own: this.resetOwn(a, userId) } })))
+      .sort(oldestFirst).slice(0, 400);
+  }
+  private assistRow(a: Asked) { const c = this.dir.companies.get(a.tenantId)!; return { id: a.id, tenantId: a.tenantId, ref: c.ref, company: c.name, kind: a.kind, title: a.title, requestedBy: a.requestedBy, requester: a.requestedByName, createdAt: a.createdAt, expiresAt: a.expiresAt }; }
+  /** The resets sent to platform staff (0052), among the companies' own requests (ws/store.ts). */
+  private resets(): Asked[] { return ((this.store as MemoryStore).workspaceRequests?.() ?? []).filter((a) => isAssisted(a.approverRoles) && isAssistedReset(a.kind)); }
+  private resetOwn(a: Asked, userId: string) { return a.requestedBy === userId || a.payload.personId === userId || a.forbid.includes(userId) || this.dir.memberships.some((m) => m.tenantId === a.tenantId && m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
+  /** As platform_reset_decide (0052). */
+  async resetDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow, apply: () => Promise<void>): Promise<ResetAnswer> {
+    if (!this.elevatedSuper(userId, at)) throw new UpstreamError("db.platform_reset_decide", "42501", 403, "an elevated platform super admin is required");
+    const a = this.resets().find((x) => x.id === id); if (!a || a.status !== "Pending") return "not-found";
+    const uid = String(a.payload.personId); const person = String(a.payload.person ?? ""); const verb = a.kind === "mfa-reset-member" ? "person.mfa.reset" : "person.password.recovery"; const why = reason.trim();
+    const both = async (actor: string, status: string, how: string, action: string, target: string) => { for (const [x, text, cat] of [[`approval.${a.kind}.${status}`, `${a.title} (${a.id})${how}`, "Approval"], [action, target, "Access"]]) await this.store.audit({ at, actor, action: x, target: text, cat, space: "ws", ip: "database", tenantId: a.tenantId }); };
+    if (a.expiresAt <= at) { a.status = "Expired"; await both("System", "expired", "", `${verb}.expired`, person); return "expired"; }
+    if (this.resetOwn(a, userId)) return "own";
+    const active = this.dir.memberships.filter((m) => m.tenantId === a.tenantId && m.status === "Active"); const how = `; by Selvara platform staff (platform-assisted); reason: ${why}`;
+    if (active.some((m) => (m.role === "admin" || m.role === "owner") && m.userId !== a.requestedBy && m.userId !== uid && !a.forbid.includes(m.userId))) return "has-approver";
+    if (!approve) { a.status = "Rejected"; a.decidedReason = why; await both("Platform", "rejected", how, `${verb}.rejected`, `${person}; reason: ${why}`); await this.store.audit(entry); return "ok"; }
+    if (!active.some((m) => m.userId === uid && m.role !== "admin" && m.role !== "owner") || !active.some((m) => m.userId === a.requestedBy && m.role === "admin") || (await this.dir.inSeveralCompanies(uid))) return "conflict";
+    if (a.status !== "Pending") return "not-found"; // decided meanwhile (the database locks the request); taken here, and given back when the reset fails
+    a.status = "Approved";
+    try { await holding({ owner: null, what: "a platform decision (d.plat.resetDecide)", tenantId: null, userId, handle: PLATFORM_DECISION, chains: new Set([a.tenantId]) }, apply); } // it wrote into the company's log
+    catch (e) { a.status = "Pending"; throw e; }
+    a.votes.push({ by: userId, byName: await this.person(userId), at, reason: why }); a.decidedReason = why;
+    await both("Platform", "approved", how, verb, `${person}; approved by Selvara platform staff (platform-assisted); reason: ${a.payload.reason}; ticket ${a.payload.ticket}; ${a.kind === "mfa-reset-member" ? "effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated" : "a single-use link goes to the person's own email address"}`);
+    await this.store.audit(entry); return "ok";
   }
   /** As platform_assist_decide (0034): the stand-in applies the change through the directory's own rules. */
   async assistDecide(userId: string, id: string, approve: boolean, reason: string, at: number, entry: AuditRow): Promise<AssistAnswer> {
@@ -592,7 +642,7 @@ export class MemoryPlatform implements Platform {
     const a = this.requests.find((x) => x.id === id);
     if (a && a.status === "Pending" && a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const no = refuse(a, actor, at); if (no || !a) return no!;
-    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
+    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; a.rejectedBy = await this.person(actor.id); await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     if (!this.elevatedSuper(actor.id, at)) return { ok: false, code: 409, error: CONFLICT["42501"] };
     const p = a.payload; const who = await this.person(actor.id); const by = `requested by ${a.requestedByName}, approved by ${names(a, who)}`;
     let after: () => Promise<void>;

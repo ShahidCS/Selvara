@@ -278,7 +278,7 @@ export function cyclePbc(id: string, pid: string) {
 export function addPbc(id: string, input: { item: string; owner: string; ownerId?: string }) {
   return viaApi(() => {
     const a = need(id); guard(whyCannotManage()); const pid = "PBC-" + (50 + a.pbc.length);
-    a.pbc.push({ id: pid, item: input.item, owner: input.owner || "Unassigned", status: "Requested" });
+    a.pbc.push({ id: pid, item: input.item, owner: input.owner || "Unassigned", by: getActor().name, status: "Requested" });
     return { id: pid };
   }, () => post<{ id: string }>(`/audits/${enc(id)}/pbc`, input));
 }
@@ -289,7 +289,7 @@ export function promoteFinding(id: string, fid: string) {
     if (!f || f.issue || f.status === "Closed" || f.status === "Rejected") return null;
     const me = getActor(); const iid = nextId("R-", 60, DATA.issues);
     const wasDraft = f.status === "Draft";
-    DATA.issues.unshift({ id: iid, title: f.title, sev: f.sev, status: "Open", owner: /^Internal/.test(a.lead) ? leadName(a) : me.name, due: "Due 14d", createdBy: me.name });
+    DATA.issues.unshift({ id: iid, title: f.title, sev: f.sev, status: "Open", owner: /^Internal/.test(a.lead) ? leadName(a) : me.name, due: "Due 14d", createdBy: me.name, source: `${a.id}/${f.id}` });
     f.issue = iid; if (wasDraft) { f.status = "Open"; f.acceptedBy = me.name; f.acceptedAt = today(); }
     wsLog("audit.finding.promoted", `${a.id} ${f.id} → ${iid}${wasDraft ? " (accepted draft by " + f.draftedBy + ")" : ""} by ${me.name}`, "Audit");
     return { iid, title: f.title as string };
@@ -413,7 +413,7 @@ const isAuditor = () => baseRole(getActor().roleId) === "auditor";
 /** The signed-in auditor's engagements whose access is live (production: the server sends an auditor only those). Empty for other roles. */
 export const myEngagements = (): any[] => (isAuditor() ? DATA.audits.filter((a) => !whyCannotAuditorAct(auditInit(a))).map(auditSeen) : []);
 /** The framework an engagement names ("ISO 27001") as the id the frameworks data uses, or null. */
-const fwIdOf = (fw: string): string | null =>
+export const fwIdOf = (fw: string): string | null =>
   Object.entries(FW_SHORT).find(([k, v]) => v === fw && DATA.frameworks.some((f) => f.id === k))?.[0] ?? DATA.frameworks.find((f) => f.name === fw)?.id ?? null;
 export interface AuditorScope { frameworks: Set<string>; controls: Set<string>; evidence: Set<string>; policies: Set<string>; /** the live engagements themselves (engagement-level evidence requests) */ engagements: Set<string> }
 /** What an external auditor may see in Frameworks, Controls, Evidence and Policies: their live engagements' frameworks and what management

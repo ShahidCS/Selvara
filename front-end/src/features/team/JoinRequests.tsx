@@ -5,6 +5,7 @@ import { sodMessage } from "@/lib/approvalFlow";
 import { JOIN } from "@/lib/session";
 import { decideJoin, listPendingJoins, type JoinRow } from "@/services/joinRequests";
 import { useData } from "@/lib/store";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
 
 /** People who asked to join from the sign-in page. A company admin approves (as Member) or rejects, with a reason; both are audited. */
 export function JoinRequests({ manage }: { manage: boolean }) {
@@ -24,10 +25,10 @@ export function JoinRequests({ manage }: { manage: boolean }) {
               <td><Chip cls="warn" icon="clock">Pending</Chip>{m.match ? <> <Chip cls="bad" icon="alert">{matchLabel(m.match)}</Chip></> : null}</td>
               <td>{m.match?.reason || <span style={{ color: "var(--muted)" }}>—</span>}</td>
               <td className="r">{manage ? (
-                <div className="btngrp" style={{ justifyContent: "flex-end" }}>
+                <WhileClosing><div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   <button className="btn btn-ghost sm" aria-label={`Approve: ${m.name}`} onClick={() => L.openModal("Approve request to join", (close) => <Decide id={m.id} name={m.name} email={m.email} decision="approve" match={m.match} close={close} />)}><Icon name="check" />Approve</button>
                   <button className="btn btn-ghost sm" aria-label={`Reject: ${m.name}`} onClick={() => L.openModal("Reject request to join", (close) => <Decide id={m.id} name={m.name} email={m.email} decision="reject" close={close} />)}><Icon name="x" />Reject</button>
-                </div>
+                </div></WhileClosing>
               ) : null}</td>
             </tr>
           ))}

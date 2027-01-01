@@ -68,7 +68,7 @@ export function makeApplicable(fwId: string, reqId: string) {
   return viaApi(() => { need(); if (clearReqNA(fwId, reqId)) { wsLog("framework.req.applicable", fwId + " " + reqId, "Control"); touchFw(); } },
     () => wsPost<void>(`/ws/frameworks/${enc(fwId)}/requirements/${enc(reqId)}/na`, { on: false }));
 }
-/** The gap assessment: the framework's requirements not Met. The server checks it, builds it from its own records within the person's scope and
+/** The gap assessment: the framework's open gaps (lib/reqGaps.ts). The server checks it, builds it from its own records within the person's scope and
  *  records it (GAP-004); the demonstration builds it from `rows`, the framework's requirements as its page computes them. */
 export const exportGapAssessment = (fwId: string, name: string, rows: readonly Record<string, unknown>[], stepUp?: string) => exportDocument("framework.gap.exported", { fw: fwId },
   () => { const file = gapFile(fwId, rows); return { file, target: `${name}, ${file.rows.length} gaps`, filter: { filters: { fw: fwId } } }; }, stepUp);

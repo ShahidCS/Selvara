@@ -13,7 +13,7 @@ import { elevationBlock, supportGrantBlock, SUPPORT_GRANT_MAX_H } from "@/lib/ru
 import { withoutSuspensionReason } from "@/lib/suspension";
 import type { Ctx, Req, Res } from "./core";
 import type { Db, Tx } from "./db";
-import { auditArgs, auditSql, type Company, type Lockout, type MemoryDirectory } from "./directory";
+import { auditArgs, auditSql, MEMBER_LIST_MAX, type Company, type Lockout, type MemoryDirectory } from "./directory";
 import { UpstreamError } from "./errors";
 import { guardStandIn } from "./connGuard";
 import { recordRanOut } from "./expiry";
@@ -26,6 +26,9 @@ export interface GrantRow { id: string; reason: string; grantedBy: string; creat
 /** A live grant as platform staff see it. */
 export interface LiveGrant { id: string; companyId: string; ref: string; name: string; reason: string; grantedBy: string; createdAt: number; expiresAt: number }
 export interface SupportSession { id: string; company: Company; ticket: string; reason: string; startedAt: number; expiresAt: number }
+/** The person's latest support session, once it is over: the company ended it (its grant revoked), the company is suspended or closed, its time
+ *  ran out, or they ended it themselves. */
+export interface EndedSession { id: string; company: { ref: string; name: string }; why: "company" | "inactive" | "time" | "self" }
 export interface LogLine { at: number; actor: string; action: string; target: string }
 export type SupportWhat = "members" | "settings" | "audit";
 export type SupportView =
@@ -47,6 +50,8 @@ export interface Support {
   /** Live grants of active companies (the database uses its own clock for `at`). */
   liveGrants(userId: string, at: number): Promise<LiveGrant[]>;
   session(userId: string, at: number): Promise<SupportSession | null>;
+  /** The person's latest support session of the last hour when it is over, and why. Null when it is still open or there was none. */
+  ended(userId: string, at: number): Promise<EndedSession | null>;
   open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult>;
   /** Ends the person's live session, if any. False when none was live. */
   close(userId: string, note: string, ip: string, at: number, entry: AuditRow): Promise<boolean>;
@@ -62,6 +67,16 @@ const n = (v: unknown) => Number(v);
 const grantRow = (r: Record<string, unknown>): GrantRow => ({ id: String(r.id), reason: String(r.reason), grantedBy: String(r.by_name), createdAt: n(r.created_ms), expiresAt: n(r.expires_ms),
   revokedAt: r.revoked_ms == null ? null : n(r.revoked_ms), revokedBy: r.revoked_name == null ? null : String(r.revoked_name) });
 const line = (r: Record<string, unknown>): LogLine => ({ at: n(r.at_ms), actor: String(r.actor), action: String(r.action), target: String(r.target) });
+
+/** How long the support page may say why a session is over; the logs keep it for good. */
+const ENDED_SHOWN_MS = 3600_000;
+/** The cause 0051 records when a company revokes the grant a session runs on. */
+const REVOKED_CAUSE = "the company revoked the support grant";
+const endedAs = (x: { id: string; ref: string; name: string; active: boolean; endedAt: number | null; expiresAt: number; revoked: boolean }, at: number): EndedSession | null => {
+  const time = x.endedAt === null ? x.expiresAt <= at : x.endedAt >= x.expiresAt;
+  const why = time ? "time" : x.revoked ? "company" : x.endedAt !== null ? "self" : x.active ? null : "inactive";
+  return why && { id: x.id, company: { ref: x.ref, name: x.name }, why };
+};
 
 export class PgSupport implements Support {
   constructor(private db: Db) {}
@@ -103,6 +118,13 @@ export class PgSupport implements Support {
     const x = r[0]; if (!x) return null;
     return { id: String(x.id), company: { id: String(x.tenant_id), ref: String(x.ref), name: String(x.name) }, ticket: String(x.ticket), reason: String(x.reason), startedAt: n(x.started_ms), expiresAt: n(x.expires_ms) };
   }
+  async ended(userId: string, at: number) {
+    // the company's grants are closed to platform staff once no session is live, so the cause is read from the entry the database wrote (0051)
+    const x = (await this.plat(userId, null, (q) => q.query(`select e.id, e.ended_ms, e.expires_ms, t.ref, t.name, t.status, exists (select 1 from audit_log l where l.tenant_id is null and l.action = 'platform.support.ended'
+        and l.actor = 'System' and l.actor_id is null and l.at_ms >= e.started_ms and starts_with(l.target, t.ref || '; ticket ' || e.ticket || '; ') and right(l.target, length($3)) = $3) as revoked
+      from elevations e join tenants t on t.id = e.tenant_id where e.user_id = $1 and e.tenant_id is not null and coalesce(e.ended_ms, e.expires_ms) > $2 order by e.started_ms desc limit 1`, [userId, at - ENDED_SHOWN_MS, REVOKED_CAUSE])))[0];
+    return x ? endedAs({ id: String(x.id), ref: String(x.ref), name: String(x.name), active: x.status === "Active", endedAt: x.ended_ms == null ? null : n(x.ended_ms), expiresAt: n(x.expires_ms), revoked: x.revoked === true }, at) : null;
+  }
   async open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult> {
     try {
       await this.plat(userId, null, async (q) => {
@@ -135,7 +157,7 @@ export class PgSupport implements Support {
         await q.query("select support_viewed($1, $2)", [what, ip]); // refuses (42501) unless the session and grant are live
         if (what === "members") {
           const r = await q.query(`select p.person, p.email, m.role, m.status, m.created_ms from memberships m join profiles p on p.id = m.user_id
-            where m.tenant_id = $1 and m.status <> 'Removed' order by p.person limit 500`, [companyId]);
+            where m.tenant_id = $1 and m.status <> 'Removed' order by p.person limit $2`, [companyId, MEMBER_LIST_MAX]);
           return { what, members: r.map((x) => ({ name: String(x.person), email: String(x.email), role: String(x.role), status: String(x.status), since: n(x.created_ms) })) };
         }
         if (what === "settings") {
@@ -185,6 +207,10 @@ export class MemorySupport implements Support {
     if (!g || g.revokedAt !== null || g.expiresAt <= at || !c || c.status !== "Active") return null;
     return { id: e.id, company: { id: c.id, ref: c.ref, name: c.name }, ticket: e.ticket, reason: e.reason, startedAt: e.startedAt, expiresAt: e.expiresAt };
   }
+  async ended(userId: string, at: number) {
+    const e = this.plat.elevations.filter((x) => x.userId === userId && x.tenantId && (x.endedAt ?? x.expiresAt) > at - ENDED_SHOWN_MS).sort((a, b) => b.startedAt - a.startedAt)[0]; const c = e && this.dir.companies.get(e.tenantId!); if (!e || !c) return null;
+    return endedAs({ id: e.id, ref: c.ref, name: c.name, active: c.status === "Active", endedAt: e.endedAt ?? null, expiresAt: e.expiresAt, revoked: this.grantsList.some((g) => g.id === e.grantId && g.revokedAt !== null && g.revokedAt <= (e.endedAt ?? at)) }, at);
+  }
   async open(userId: string, companyId: string, e: { reason: string; ticket: string; minutes: number }, ip: string, at: number, entry: AuditRow): Promise<OpenResult> {
     if (!this.dir.staff.get(userId)) return "no-grant";
     const g = this.liveGrant(companyId, at); if (!g) return "no-grant";
@@ -212,7 +238,7 @@ export class MemorySupport implements Support {
   async view(userId: string, companyId: string, what: SupportWhat, ip: string, at: number): Promise<SupportView | null> {
     const s = await this.session(userId, at); if (!s || s.company.id !== companyId) return null;
     await this.store.audit({ at, actor: `${await this.person(userId)} (Selvara platform)`, actorId: userId, tenantId: companyId, action: "support.viewed", target: what, cat: "Access", space: "ws", ip });
-    if (what === "members") return { what, members: (await this.dir.members(companyId, userId)).filter((m) => m.status !== "Removed").map((m) => ({ name: m.person, email: m.email, role: m.role, status: m.status, since: m.since })) };
+    if (what === "members") return { what, members: (await this.dir.members(companyId, userId)).filter((m) => m.status !== "Removed").slice(0, MEMBER_LIST_MAX).map((m) => ({ name: m.person, email: m.email, role: m.role, status: m.status, since: m.since })) };
     if (what === "settings") return { what, lockout: await this.dir.lockoutOf(companyId) };
     return { what, entries: this.log().filter((x) => x.tenantId === companyId).reverse().slice(0, LOG_LIMIT).map((x) => ({ at: x.at, actor: x.actor, action: x.action, target: x.target })).map(withoutSuspensionReason) };
   }
@@ -263,7 +289,10 @@ export function supportRoutes(h: SupportHelpers): Record<string, H> {
   });
 
   /* ---------- the platform's side ---------- */
-  const platformGet = staff(async (d, _r, c) => ok({ grants: await d.sup.liveGrants(c.p.id, d.now()), session: await d.sup.session(c.p.id, d.now()) }));
+  const platformGet = staff(async (d, _r, c) => {
+    const session = await d.sup.session(c.p.id, d.now());
+    return ok({ grants: await d.sup.liveGrants(c.p.id, d.now()), session, ended: session ? null : await d.sup.ended(c.p.id, d.now()) }); // the page that still shows the session says why it is over
+  });
   const open = staff(async (d, r, c) => {
     const ref = s(r.body.ref, 40).trim().toLowerCase(); const e = { reason: s(r.body.reason).trim(), ticket: s(r.body.ticket, 20).trim(), minutes: Number(r.body.minutes) };
     const why = elevationBlock(e); if (why) return err(400, why);

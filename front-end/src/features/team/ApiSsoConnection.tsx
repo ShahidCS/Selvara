@@ -3,6 +3,8 @@ import { Chip, Icon, Segmented, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import * as svc from "@/services/team";
+import { WhileClosing } from "@/components/kit/ClosingBanner";
+import { unlessTyped } from "@/lib/unlessTyped";
 
 /* SSO phases S2b and S2 (docs/architecture/SSO_SCIM_PLAN.md sections 4.2 and 4.3; SOD_MATRIX section 38): the company's single sign-on
    connection (OpenID Connect, or SAML 2.0). The Company Owner, or an admin they delegated settings to, enters the provider's details, tests the connection by signing
@@ -67,16 +69,16 @@ export function ApiSsoConnection() {
         </div></div>
       ) : <p className="field help">No connection yet.</p>}
       {noEdit ? <p className="field help"><Icon name="access" /> {noEdit}</p> : null}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <WhileClosing><div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {data.canEdit && c?.status !== "Active" ? <IconAction icon={c ? "access" : "plus"} label={c ? "Change connection" : "Set up connection"} onClick={() => setEditing(true)} /> : null}
         {data.canEdit && c && c.status !== "Disabled" ? <button type="button" className="btn btn-secondary" disabled={!!busy} onClick={() => void test()}>{busy === "test" ? "Opening the provider…" : "Test connection"}</button> : null}
         {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" ? <button type="button" className="btn btn-primary" disabled={!!busy || !!onWhy} aria-describedby={onWhy ? "sso-on-why" : undefined} onClick={() => void activate()}>Turn on single sign-on</button> : null}
         {c?.status === "Active" ? <button type="button" className="btn btn-danger" onClick={disable}>Turn off single sign-on</button> : null}
         {data.canEdit && c && c.status !== "Active" ? <button type="button" className="btn btn-secondary" onClick={remove}><Icon name="trash" />Remove connection</button> : null}
-      </div>
+      </div></WhileClosing>
       {data.canEdit && c && c.status !== "Active" && c.status !== "Disabled" && onWhy ? <p className="field help" id="sso-on-why" style={{ marginTop: 6 }}><Icon name="clock" /> {onWhy}</p> : null}
       {editing ? <Edit c={c} saml={data.samlAvailable} close={() => setEditing(false)} done={load} /> : null}
-      {c ? <Enforcement data={data} c={c} done={load} /> : null}
+      {c ? <WhileClosing><Enforcement data={data} c={c} done={load} /></WhileClosing> : null}
     </section>
   );
 }
@@ -184,7 +186,7 @@ function Enforcement({ data, c, done }: { data: svc.SsoView; c: svc.SsoConnectio
   const changed = picked.slice().sort().join() !== c.breakGlass.map((b) => b.userId).sort().join();
   const save = async () => {
     setBusy(true); setErr("");
-    try { const r = await svc.setBreakGlass(picked); setPicked(r.breakGlass.map((b) => b.userId)); L.toast(r.warning ? `Saved. ${r.warning}` : "Break-glass admins saved", r.warning ? "bad" : undefined); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
+    try { const r = await svc.setBreakGlass(picked); setPicked(unlessTyped(picked, r.breakGlass.map((b) => b.userId))); L.toast(r.warning ? `Saved. ${r.warning}` : "Break-glass admins saved", r.warning ? "bad" : undefined); await done(); } catch (x) { setErr(apiMessage(x, "Could not save the break-glass admins")); } finally { setBusy(false); }
   };
   const ready = [
     { ok: c.status === "Active", text: "Single sign-on is on" },

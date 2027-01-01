@@ -11,6 +11,8 @@
    second company admin (never the requester). Deny by default: an unknown or invalid stored value reads as the strictest value. Phase 1 holds
    the risk settings; later phases add the rest of the catalogue (review section 13.2). Draft for compliance review. */
 
+import { isAssistedSetting, NEED_SECOND_ADMIN_SETTING } from "./rules";
+
 export type Tier = "standard" | "regulated";
 export const TIERS: Tier[] = ["standard", "regulated"];
 export const TIER_LABEL: Record<Tier, string> = { standard: "Standard", regulated: "Regulated" };
@@ -159,6 +161,13 @@ export const withinLimit = (def: SettingDef, tier: Tier, v: SettingValue): boole
 export type Change = "tighten" | "loosen" | "same";
 /** Whether a change waits for a second admin: every loosening, and any change of a `fourEyes` setting. */
 export const needsSecondAdmin = (def: SettingDef, from: SettingValue, to: SettingValue): boolean => changeOf(def, from, to) === "loosen" || (def.kind === "enum" && !!def.fourEyes);
+/** What the form says before a change is sent: whether a second person decides it, and what happens next. `alone`: the company has no second admin. */
+export function changeHelp(def: SettingDef, from: SettingValue, to: SettingValue, alone: boolean): { second: boolean; text: string } {
+  const change = changeOf(def, from, to); if (change === "same") return { second: false, text: "Choose a different value." };
+  if (!needsSecondAdmin(def, from, to)) return { second: false, text: "Stricter: applies at once." };
+  if (isAssistedSetting(def.key)) return { second: true, text: `${change === "loosen" ? "Looser" : "Stricter"}: a second admin approves it (never you). Selvara platform staff decide it while you have no second admin.` };
+  return { second: true, text: alone ? NEED_SECOND_ADMIN_SETTING : "Looser: a second admin approves it (never you). Selvara staff never decide it." };
+}
 export function changeOf(def: SettingDef, from: SettingValue, to: SettingValue): Change {
   const a = strictRank(def, from), b = strictRank(def, to);
   return a === b ? "same" : b < a ? "tighten" : "loosen";
@@ -217,6 +226,14 @@ export function locksBlock(locks: unknown): string | null {
     if (typeof why !== "string" || why.trim().length < 10 || why.length > 300) return `Give the reason for locking ${settingDef(k)!.label} (10 to 300 characters).`;
   }
   return null;
+}
+/** What a request about a company's tier and locks changes, in words, for the person who approves it and the form that asks (SOD_MATRIX
+ *  section 24): each lock with its setting, where it is and its reason. */
+export interface GovernanceDiff { from: Tier; to: Tier; locks: { label: string; area: string; reason: string; isNew: boolean }[]; released: string[] }
+export function governanceDiff(now: PlatformGovernance, next: PlatformGovernance): GovernanceDiff {
+  const name = (k: string) => settingDef(k)?.label ?? k;
+  return { from: now.tier, to: next.tier, locks: Object.entries(next.locks).map(([k, reason]) => ({ label: name(k), area: settingDef(k)?.area ?? "", reason, isNew: now.locks[k] === undefined })),
+    released: Object.keys(now.locks).filter((k) => next.locks[k] === undefined).map(name) };
 }
 /** The company's settings with `key` set to `v`, as a new version (who, when, why). */
 export function withSetting(c: CompanyGovernance, key: string, v: SettingValue, who: { by: string; byId: string }, at: number, reason?: string): CompanyGovernance {

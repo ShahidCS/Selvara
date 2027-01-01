@@ -5,6 +5,7 @@
 import { assertRole, hasRole } from "@/lib/sod";
 import seed from "@/features/integrations/data/integrationsSeed.json";
 import { apiFetch, viaApi } from "@/services/http";
+import { readAgain } from "@/services/readAgain";
 import { wsPost } from "@/services/ws";
 
 export interface Integration { name: string; type: string; cat: string; status: string; order: number; scope: string; lastSync: string; records: string; health: string }
@@ -50,7 +51,7 @@ export function syncAllIntegrations() {
 /* ---- production only (server/ws/integrations.ts): the server re-checks every rule and writes the audit entries ---- */
 const ws = <T,>(path: string, body: unknown = {}) => wsPost<T>(`/ws/integrations${path}`, body);
 export const startConnection = (provider: string) => ws<{ id: string }>(`/${enc(provider)}/start`);
-export const connectConnection = (id: string, fields: Record<string, string>) => ws<{ id: string; label: string; pending: boolean }>(`/${enc(id)}/connect`, { fields });
+export const connectConnection = (id: string, fields: Record<string, string>) => ws<{ id: string; label: string; pending: boolean }>(`/${enc(id)}/connect`, { fields }).catch(readAgain);
 export const syncConnection = (id: string) => ws<{ ok: boolean; error?: string; health: string }>(`/${enc(id)}/sync`);
 export const syncAllConnections = () => ws<{ synced: number; of: number }>("/sync-all");
 export const syncDueConnections = () => ws<{ synced: number }>("/sync-due");

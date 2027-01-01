@@ -22,9 +22,11 @@ import type { Rec, WsTx } from "./ws/store";
 import type { Grant } from "./ws/people";
 import { adminSystems } from "./ws/access";
 import { ndaUnsettled, settleNda, settings as trustSettings, personAccess, type Account } from "./ws/trust";
-import { live as auditLive, sweepAudits, type Audit } from "./ws/audits";
+import { assignedIds, live as auditLive, sweepAudits, type Audit } from "./ws/audits";
+import { modAllowed, recordPath } from "./ws/common";
 import { OPEN_Q, type Vendor } from "./ws/vendors";
 import type { PortalQuestionnaire } from "./vendorportal";
+import { adminsChanged } from "./adminsLeft";
 import { afterLeaving, tellContactLeft } from "./billingContact";
 import { breakGlassDaily } from "./sso/breakGlass";
 import { settleRequirement } from "./sso/planPause";
@@ -65,6 +67,11 @@ export function mail(c: ExpiryCtx, to: string, m: Template | ((origin: string) =
 }
 const admins = (c: ExpiryCtx) => c.members.filter((m) => m.role === "admin");
 
+/** The holder of a grant hears about their own access while they are an active member, with the page they ask on (Access, else My Work); one
+ *  whose role opens neither (an External Auditor) is told without a link. */
+async function tellHolder(t: WsTx, id: string | undefined, text: string): Promise<void> {
+  const role = id ? (await t.activeRoles([id])).get(id) : undefined; if (id && role) await t.notify(id, text, recordPath(role, "access", "/ws/access"));
+}
 /** Job 16: a privileged access grant ends after access.privilegedDays; the holder is told 7 days before, and the admins when it ends. */
 export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   const days = settingOf<number>(c.settings, "access.privilegedDays"); const admin = await adminSystems(t); let n = 0;
@@ -82,12 +89,12 @@ export async function accessGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> 
     } else if (g.until <= t.now) {
       await t.remove("grant", rec.id, rec.version);
       await t.audit("access.grant.expired", `${what}: privileged access ran out on ${day(g.until)}; follow-up: confirm removal in the source system`, "Access", true);
-      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`);
+      await tellHolder(t, g.userId, `Your privileged access to ${g.system} (${g.level}) ended on ${day(g.until)}. Ask for it again if you still need it.`);
       for (const m of admins(c)) await t.notify(m.id, `Privileged access ran out: ${what}. Confirm it is removed in ${g.system}.`, "/ws/access");
       n++;
     } else if (g.until - t.now <= WARN_DAYS.grant * DAY && g.warnedFor !== g.until) {
       g.warnedFor = g.until; await t.update("grant", rec.id, g, rec.version);
-      if (g.userId) await t.notify(g.userId, `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`, "/ws/access");
+      await tellHolder(t, g.userId, `Your privileged access to ${g.system} (${g.level}) ends on ${day(g.until)}. Ask for it again if you still need it.`);
       n++;
     }
   }
@@ -163,8 +170,8 @@ function auditorEnds(audits: Audit[], now: number) {
  *  the company after auditor.idleDays (they and the admins are told 7 days before). */
 export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
   await sweepAudits(t);
-  const days = settingOf<number>(c.settings, "auditor.idleDays"); let n = 0;
-  const { liveIds, last } = auditorEnds((await t.list<Audit>("audit")).map((r) => r.data), t.now);
+  const audits = (await t.list<Audit>("audit")).map((r) => r.data); const days = settingOf<number>(c.settings, "auditor.idleDays"); let n = await engagementEnds(t, c, audits);
+  const { liveIds, last } = auditorEnds(audits, t.now);
   for (const m of c.members.filter((x) => x.role === "auditor" && !liveIds.has(x.id))) {
     const idleFrom = Math.max(last.get(m.id) ?? 0, m.decidedAt ?? m.since); const ends = idleFrom + days * DAY;
     if (t.now >= ends) {
@@ -185,6 +192,28 @@ export async function auditorAccess(t: WsTx, c: ExpiryCtx): Promise<number> {
   return n;
 }
 
+/** Job 32: a new Company Owner nobody was told about, and API keys whose creator is no longer an admin, for a change that could not do it then. */
+export async function adminsLeftCheck(_t: WsTx, c: ExpiryCtx): Promise<number> { c.after.push(async (d) => { await adminsChanged(d, { tenantId: c.tenantId, id: "" }); }); return 0; }
+
+/** Engagement access that ends within 7 days: its lead, the auditors assigned to it and the person who gave it are told once per end date. That
+ *  person is told again when it has ended (sweepAudits tells the auditors), the company admins for one who may not open Audits any more or whom
+ *  an older record does not name. Access a person ended, or that ended longer ago than the warning period, is not announced. */
+async function engagementEnds(t: WsTx, c: ExpiryCtx, audits: readonly Audit[]): Promise<number> {
+  let n = 0; const near = WARN_DAYS.auditor * DAY;
+  for (const a of audits) {
+    const x = a.access; if (!x.until || a.stage === "Complete") continue;
+    const ends = x.untilAt ?? Date.parse(`${x.until}T00:00:00Z`) + DAY; const live = auditLive(a, isoDayOf(t.now), t.now);
+    if (live ? ends - t.now > near : x.status !== "ended" || x.endedBy !== "System" || t.now - ends > near) continue;
+    if (!(await once(t, `audit-${live ? "ending" : "ended"}:${a.id}:${x.fromAt ?? x.from}:${x.until}`))) continue;
+    const link = `/ws/audits/${a.id}`; const giver = c.members.find((m) => m.id === x.grantedById && modAllowed(m.role, "audits") && m.role !== "auditor"); n++;
+    if (live) for (const id of assignedIds(a)) await t.notify(id, `Your auditor access to ${a.name} ends on ${x.until}. Record what you still have to before then; if you need more time, ask the company to give access again after that day.`, link);
+    const what = `The auditor access ${giver ? "you gave " : ""}to ${a.name} (${x.auditor})`;
+    for (const m of giver ? [giver] : admins(c)) await t.notify(m.id, live ? `${what} ends on ${x.until}. If the auditors need more time, give access again after that day.`
+      : `${what} ended on ${x.until}. Complete the engagement, or give access again if the auditors need more time.`, link);
+  }
+  return n;
+}
+
 /** Job 28: the billing contact who left, for one that could not be told when their membership ended. */
 export async function billingContactLeft(t: WsTx, c: ExpiryCtx): Promise<number> { const a = t.actor; c.after.push((d) => tellContactLeft(d, a)); return 0; }
 
@@ -198,7 +227,7 @@ export async function ssoRequirementPause(_t: WsTx, c: ExpiryCtx): Promise<numbe
  *  when it ends (a member in the app, a visitor by email). */
 export async function trustGrantExpiry(t: WsTx, c: ExpiryCtx): Promise<number> {
   const days = settingOf<number>(c.settings, "trust.grantDays"); let n = 0;
-  const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page ? `${origin}/trust/${page.ref}` : "");
+  const page = (await trustSettings(t)).data.publicPage; const link = (origin: string) => (page?.on ? `${origin}/trust/${page.ref}` : "");
   const tell = (account: string, key: string, email: string, stage: "warning" | "ended", until: number) => {
     const text = stage === "warning" ? `Your access to ${c.company}'s Trust Center documents under NDA ends on ${day(until)}. Ask again before then to keep it.` : `Your access to ${c.company}'s Trust Center documents under NDA ended on ${day(until)}.`;
     if (key.startsWith("u:")) return t.notify(key.slice(2), text, "/ws/trust");

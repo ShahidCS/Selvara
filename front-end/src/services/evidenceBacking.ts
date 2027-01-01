@@ -4,7 +4,12 @@
  * tests are affected here. A control held frozen for an engagement is decided when that engagement completes (GAP-025). */
 import { DATA, testsForControl } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
-import { independentEvidence } from "@/lib/rulesWs";
+import { independentEvidence, controlsLostAdminText, controlsLostText } from "@/lib/rulesWs";
+import { notifyDemo } from "@/lib/demoNotices";
+import { eligiblePeople, iAm } from "@/lib/grcSod";
+import { modAllowed, ROLES } from "@/lib/rbac";
+import { isSamePerson } from "@/lib/sod";
+import { demoSuspended } from "@/lib/teamRoles";
 import { frozenReason } from "./audits";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -19,9 +24,24 @@ export function backingLost(id: string, why: string): boolean {
 }
 /** Called after the change. `controls`: the item's links before it; `counted`: whether it was accepted before it. */
 export function evidenceStoppedDemo(e: { id: string; controls?: string[] }, x: { why: string; counted: boolean; controls?: string[] }) {
-  if (x.counted) for (const id of new Set([...(x.controls ?? []), ...(e.controls ?? [])])) backingLost(id, `evidence ${e.id} ${x.why}`);
+  const why = `evidence ${e.id} ${x.why}`; if (x.counted) tellLost([...new Set([...(x.controls ?? []), ...(e.controls ?? [])])].filter((id) => backingLost(id, why)).map((id) => ({ id, why })));
 }
 /** An engagement completed: the controls it held frozen are decided now. */
 export function controlsReleasedDemo(ids: readonly string[]) {
-  for (const id of ids) { const c: any = DATA.controls.find((x) => x.id === id); const why = c?.backingLost; if (why) { delete c.backingLost; backingLost(id, why); } }
+  const fell: { id: string; why: string }[] = [];
+  for (const id of ids) { const c: any = DATA.controls.find((x) => x.id === id); const why = c?.backingLost; if (why) { delete c.backingLost; if (backingLost(id, why)) fell.push({ id, why }); } }
+  tellLost(fell);
 }
+/** One notice an owner for all of these controls of theirs, never to the person acting (who reads it on the page). */
+export function tellOwners(list: any[], text: (mine: any[], opens: boolean) => string, adminText: (mine: any[], owner: string) => string): void {
+  for (const owner of new Set(list.filter((c) => c.owner && !iAm(c.owner)).map((c) => String(c.owner)))) {
+    const mine = list.filter((c) => c.owner === owner); const link = mine.length === 1 ? `/ws/controls/${encodeURIComponent(mine[0].id)}` : "/ws/controls";
+    const role = ROLES.find((p) => isSamePerson(p.person, owner))?.id; const opens = !role || modAllowed(role, "ws", "controls");
+    if (!demoSuspended(owner)) { notifyDemo(owner, text(mine, opens), opens ? link : null); continue; }
+    // BP-028, as the server: the admins are told while the owner is suspended; the one acting too when there is no other
+    const admins = eligiblePeople("admin").map((p) => p.name).filter((p) => !demoSuspended(p)); const others = admins.filter((p) => !iAm(p));
+    for (const p of others.length ? others : admins) notifyDemo(p, adminText(mine, owner), link);
+  }
+}
+/** As the server's tellLost: the owners of the controls that left Pass because evidence stopped counting. */
+const tellLost = (fell: { id: string; why: string }[]) => tellOwners(fell.map((x) => ({ ...DATA.controls.find((c) => c.id === x.id)!, why: x.why })), controlsLostText, controlsLostAdminText);

@@ -22,6 +22,7 @@ import { brandAttr } from "@/lib/brand";
 import { TEAM_SETTINGS } from "@/services/team";
 import { ROLES, TITLE, allowedSpaces, landingPath, modAllowed } from "@/lib/rbac";
 import { parseRoute, useGo } from "@/lib/route";
+import { useRecordName } from "@/lib/recordName";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
 import { TabBar } from "./TabBar";
@@ -35,6 +36,9 @@ import { useLargeText } from "@/hooks/useLargeText";
 import { useOnline } from "@/hooks/useOnline";
 import { PageBoundary } from "./PageBoundary";
 import { CompanyChanged } from "./CompanyChanged";
+import { CompanyLink } from "./CompanyLink";
+import { KeepFresh } from "./KeepFresh";
+import { companyOfLink } from "@/lib/companyLink";
 import { canUseAi } from "@/lib/aiUse";
 
 /** Demo: the browser checks its session (expiry, ended elsewhere) when the frame mounts and every 30 seconds. A8: the page and any open form
@@ -57,7 +61,7 @@ function Frame({ children }: { children: ReactNode }) {
   const loadError = useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().error, () => "");
   const wsLoading = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().loading, () => false);
   const wsReady = useSyncExternalStore(wsMeta.subscribe, () => !!wsMeta.get().ready, () => false);
-  const route = parseRoute(router.asPath);
+  const route = parseRoute(router.asPath); const recordName = useRecordName(route.mod, route.param);
   // production: only the first load of a company and role replaces the page with its skeleton. A refresh after a change keeps the page as it is
   // (an answer, what is typed, the tab and the scroll position stay), but nothing in it can be used until the records are the new ones. A page
   // opened while a refresh runs waits for it, so it never starts from the old records.
@@ -194,9 +198,11 @@ function Frame({ children }: { children: ReactNode }) {
   }, [router.asPath]);
   // whether the person may open this page now: by their role, or by a duty while it lasts
   const allowed = route.space === "auth" || (allowedSpaces(s.role).includes(route.space) && modAllowed(s.role, route.space, route.mod));
+  // a link that names another company: the page offers the switch, or is not found (lib/companyLink.ts)
+  const linked = API_MODE === "http" && confirmed ? companyOfLink(router.asPath, companyRef, s.companies) : null; const elsewhere = !!linked;
   // RBAC guard: redirect disallowed space/module to the role's landing page
   useEffect(() => {
-    if (!confirmed || !s.hydrated || !s.signedIn || route.space === "auth") return;
+    if (!confirmed || !s.hydrated || !s.signedIn || route.space === "auth" || elsewhere) return;
     if (!TITLE[route.mod] && route.mod !== "billing") return; // renders Not Found
     if (!allowed) {
       const land = landingPath(s.role, route.space);
@@ -207,7 +213,7 @@ function Frame({ children }: { children: ReactNode }) {
         router.replace(land);
       }
     }
-  }, [confirmed, s.hydrated, s.signedIn, s.role, allowed, route.space, route.mod, router, L]);
+  }, [confirmed, s.hydrated, s.signedIn, s.role, allowed, elsewhere, route.space, route.mod, router, L]);
   // global shortcuts: Cmd/Ctrl+K palette, +J AI Assistant, +B collapse, +/ shortcut list, Escape closes mobile sidebar
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -222,13 +228,13 @@ function Frame({ children }: { children: ReactNode }) {
   }, [L, go]);
 
   if (!s.hydrated || !s.signedIn) return null;
-  const known = !!TITLE[route.mod] || route.mod === "billing" || route.space === "auth";
+  const known = linked ? !!linked.company : !!TITLE[route.mod] || route.mod === "billing" || route.space === "auth";
   // "Page not found" goes back to the role's own landing page (an Admin Console role cannot open the workspace overview)
   const home = landingPath(s.role, route.space);
   const homeLabel = (TITLE[home.split("/")[2] ?? ""] || ["your start page"])[0];
   // C2 (A2-6): every page has its own browser title, so tabs can be told apart and a screen reader announces the change
   const pageName = !known ? "Page not found" : route.mod === "auth" ? "Your account" : route.mod === "help" ? "Help centre" : (TITLE[route.mod] || [route.mod])[0];
-  const paramName = route.mod === "auth" ? accountLabel(route.param) : route.param; // WS1: Your account's section by its name
+  const paramName = route.mod === "auth" ? accountLabel(route.param) : recordName; // WS1: Your account's section by its name
   const docTitle = `${paramName && known ? `${paramName} – ` : ""}${pageName} – Selvara`;
   return (
     <div id="app" className={`${s.collapsed ? "collapsed" : ""}${s.mobOpen ? " mobonly-open" : ""}`}>
@@ -253,7 +259,8 @@ function Frame({ children }: { children: ReactNode }) {
         ) : null}
         {!known ? (
           <div className="page"><Empty icon="alert" title="Page not found" action={<button className="btn btn-primary" onClick={() => go(home)}>Back to {homeLabel}</button>}>That route doesn&apos;t exist or has moved.</Empty></div>
-        ) : !confirmed || (s.hydrated && !allowed) ? null
+        ) : linked?.company ? <CompanyLink company={linked.company} here={s.company?.name ?? "this company"} path={linked.path} home={() => go(home)} />
+          : !confirmed || (s.hydrated && !allowed) ? null
           : waiting ? <PageSkeleton kind={route.param ? "record" : "register"} label="Loading your records" />
           : <PageBoundary resetKey={route.space + "/" + route.mod + "/" + (route.param || "")}>{(route.space === "ws" && SETTINGS_KEYS.includes(route.mod)) || route.mod === "auth" ? <SettingsFrame mod={route.mod} section={route.mod === "auth" ? route.param : null}>{children}</SettingsFrame> : children}</PageBoundary>}
       </main>
@@ -287,5 +294,5 @@ export function AppShell({ children }: { children: ReactNode }) {
     // body is overflow:hidden in the portal CSS, so the standalone container scrolls itself (#standalone in portal.css)
     return <LayerProvider><StandaloneTheme pathname={pathname} /><div id="standalone">{client ? children : null}</div></LayerProvider>;
   }
-  return <LayerProvider><Frame>{children}</Frame><IdentityHost />{API_MODE === "http" ? <><StepUpHost /><CompanyChanged /></> : null}</LayerProvider>;
+  return <LayerProvider><Frame>{children}</Frame><IdentityHost />{API_MODE === "http" ? <><StepUpHost /><CompanyChanged /><KeepFresh /></> : null}</LayerProvider>;
 }

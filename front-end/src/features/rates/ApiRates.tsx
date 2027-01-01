@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, StatusChip, type DTColumn, SelectList, Skeleton } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { ReasonTicket, reasonTicketOk } from "@/components/kit/admin/ReasonTicket";
-import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, ServerElevationBanner, useServerElevation } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, RequestsTable, utcMin } from "@/components/kit/serverRequests";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useData, useModState } from "@/lib/store";
@@ -26,7 +26,7 @@ export function ApiRates() {
   const [d, setD] = useState<Data | null>(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const [view, setView] = useModState<string>("rates.api.view", "rates");
   useEffect(() => { let on = true; apiFetch<Data>("/admin/rates").then((x) => { if (on) { setD(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the rates")); }); return () => { on = false; }; }, [v]);
-  const lock = s.locked ? (s.canElevate ? ELEVATE_TEXT : "Support accounts read only") : undefined;
+  const lock = elevationLock(s);
   const refresh = async () => {
     if (busy) return; setBusy(true);
     try { const r = await post<{ applied: number; held: number; errors: string[] }>("/admin/rates/refresh", {}); bumpData(); L.toast(`${r.applied} applied, ${r.held} held for review${r.errors.length ? `. ${r.errors.join(" ")}` : ""}`, !r.errors.length); }
@@ -62,7 +62,7 @@ export function ApiRates() {
         <div className="c-body flush scroll" style={{ padding: view === "rates" ? 0 : undefined }}>
           {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ padding: 12 }}><Icon name="alert" /><span>{err}</span></p> : !d ? <Skeleton />
             : view === "requests" ? <div style={{ padding: 16 }}><RatesRequests /></div>
-            : <DataTable<Rate> id="rates-api" label="Exchange rates and tax" rows={d.rates} rowKey={(r) => r.code} columns={cols} searchText={(r) => `${r.country} ${r.currency} ${r.code}`}
+            : <DataTable<Rate> id="rates-api" label="Exchange rates and tax" rows={d.rates} rowKey={(r) => r.code} rowLabel={(r) => `${r.country} ${r.code}`} columns={cols} searchText={(r) => `${r.country} ${r.currency} ${r.code}`}
               rowActions={s.loaded && !s.canElevate ? undefined : (r) => r.status === "Held" ? [
                 { label: "Release (needs approval)", whyNot: lock ?? null, run: () => L.openModal("Release held rate", (close) => <HeldForm r={r} release close={close} />) },
                 { label: "Reject, keep the rate in force", whyNot: lock ?? null, run: () => L.openModal("Reject held rate", (close) => <HeldForm r={r} release={false} close={close} />) },

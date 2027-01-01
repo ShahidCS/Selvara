@@ -1,5 +1,5 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
-import { Empty, Facts, FormMessage, SelectList, Icon, Skeleton, Switch, Table } from "@/components/ui";
+import { Empty, Facts, FormMessage, Icon, Skeleton, Switch, Table } from "@/components/ui";
 import { useEffect, useState } from "react";
 import { EMPTY_IDENTITY, IdentityFields, PrivacyNotice } from "@/components/kit/IdentityFields";
 import { diffCounts, lineDiff } from "@/lib/textDiff";
@@ -64,27 +64,23 @@ export function BlockDomainForm({ L }: { L: LayerApi }) {
 }
 
 /* ---- admin: publish resource (source trustPublish / trustDoPublish) ---- */
-const VIS = ["Public", "On request, NDA"];
 export function PublishForm({ L }: { L: LayerApi }) {
-  const [name, setName] = useState(""); const [access, setAccess] = useState("Public"); const [err, setErr] = useState(false);
+  const [name, setName] = useState(""); const [err, setErr] = useState(false);
   const submit = () => attempt(L, async () => {
     const n = clampText(name, 160);
     if (!n) { setErr(true); document.getElementById("tp-name")?.focus(); return; }
-    const a = VIS.includes(access) ? access : "On request, NDA"; // enum check, deny by default
-    const r = await svc.publishResource(n, a);
-    if (r.pending) { wsLog("trust.resource.publish_requested", n + " (public)", "Policy"); L.closeLayer(); L.toast("Public publishing needs approval from a different admin or owner"); bumpData(); return; }
+    await svc.publishResource(n);
     wsLog("trust.resource.published", n, "Policy");
-    L.closeLayer(); L.toast("Resource published to Trust Center"); bumpData();
+    L.closeLayer(); L.toast("Listed as On request, NDA. Attach its file next."); bumpData();
   });
   return (
     <>
       <div>
         <div className="field"><label htmlFor="tp-name">Resource name <Req /></label><input className="input" id="tp-name" data-focus maxLength={RECORD_TITLE_MAX} placeholder="e.g. CAIQ self-assessment 2026" value={name} onChange={(e) => { setName(e.target.value); setErr(false); }} aria-invalid={err} aria-describedby={err ? "tp-err" : undefined} />
           {err ? <FormMessage id="tp-err">Resource name is required.</FormMessage> : null}</div>
-        <div className="field"><label htmlFor="tp-access">Visibility</label><SelectList className="select" id="tp-access" value={access} onChange={(e) => setAccess(e.target.value)}><option>Public</option><option>On request, NDA</option></SelectList></div>
-        <p className="field help">Publishing as Public is a four-eyes step: it is listed only after a different admin or owner approves it. On-request resources are listed at once.</p>
+        <p className="field help">It is added as On request, NDA. Attach its file from the document&rsquo;s menu. Once it has a file, you can ask to make it public: a different admin or owner approves that.</p>
       </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>{access === "Public" ? "Request publishing" : "Publish"}</button></LayerFoot>
+      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-primary" onClick={submit}>Publish</button></LayerFoot>
     </>
   );
 }
@@ -113,7 +109,7 @@ export function SubscribeForm({ L }: { L: LayerApi }) {
 }
 
 /* ---- public: request documents under NDA (source trustRequest / trustDoRequest). F1-02: their names are not shown before they are
-   granted, so the request names none; the security team chooses which to grant. ---- */
+   granted, so the request names none; an admin or owner chooses which to grant. ---- */
 export function RequestAccessForm({ L, privacyUrl }: { L: LayerApi; privacyUrl?: string }) {
   const [who, setWho] = useState(EMPTY_IDENTITY); const [whoErr, setWhoErr] = useState(""); // BP-038: the demonstration's visitor is not signed in
   const [email, setEmail] = useState(""); const [note, setNote] = useState(""); const [err, setErr] = useState(""); const [reasonErr, setReasonErr] = useState(false);
@@ -129,7 +125,7 @@ export function RequestAccessForm({ L, privacyUrl }: { L: LayerApi; privacyUrl?:
   return (
     <>
       <div>
-        <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; the security team decides which documents to share with you. You accept the NDA yourself before you open them.</p>
+        <p style={{ margin: "0 0 8px" }}>Documents under NDA are shared on request. Say why you need them; an admin or owner decides which documents to share with you. You accept the NDA yourself before you open them.</p>
         {API_ON ? null : <div className="field"><label htmlFor="tr-email">Your work email <Req /></label><input className="input" id="tr-email" data-focus type="email" maxLength={254} placeholder="name@company.example" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "tr-err" : undefined} /></div>}
         <p className="field help errmsg" id="tr-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
         {API_ON ? null : <><IdentityFields id="tr" value={who} onChange={(v) => { setWho(v); setWhoErr(""); }} err={whoErr} errId="tr-werr" />

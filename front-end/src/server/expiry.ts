@@ -12,11 +12,15 @@
    - GAP-065: a company's Team requests and invitations past their expiry are marked Expired, with approval.team-*.expired and
      member.invitation.expired, when Team & Rules reads them (the workspace modules' sweeps do the same for their requests).
    The entries are written by "System" (no person did it), as the workspace's sweeps write theirs. */
-import type { ElevationRow, Platform } from "./platform";
+import { POLICY } from "@/lib/credentials";
+import { elevationSession, type ElevationRow, type Platform } from "./platform";
 import type { Log } from "./directory";
 import type { AuditRow, Deps } from "./types";
 import { isoUtc } from "./ws/store";
 import { logFailure } from "./errors";
+import { tellOutcome } from "./platformNotices";
+import { TEAM_KINDS } from "./directory";
+import { sweepApprovals } from "./ws/common";
 
 /** GAP-081: the most platform requests one sweep marks; the rest wait for the next one. */
 export const SWEEP_MAX = 50;
@@ -49,6 +53,20 @@ export async function recordRanOut(d: Deps, p: { id: string; person: string }, r
   catch (e) { logFailure("expiry (elevation)", e); return 0; }
 }
 
+/** SOD_MATRIX section 2: an elevation ends with the session that started it. Called when a session of the person ended other than by signing
+ *  out here, and before an elevation is shown or started: closes and records the live one when no session that still works holds it. It only
+ *  ever ends one. Best effort (without its session it allows nothing either way). */
+export async function endLostElevation(d: Deps, userId: string): Promise<void> {
+  try {
+    const now = d.now(); const e = await d.plat.elevation(userId, now, null); if (!e) return;
+    for (const s of await d.store.sessionsOf(userId)) {
+      if (!s.revokedAt && s.expiresAt > now && now - s.lastSeen <= POLICY.idleMinutesPrivileged * 60_000 && await d.plat.elevation(userId, now, elevationSession(s.idHash))) return;
+    }
+    const person = (await d.store.profileById(userId))?.person ?? "A platform super admin";
+    await d.plat.endElevation(userId, now, systemEntry(now, "platform.elevation.ended", `${person}: the session that started it ended (started ${isoUtc(e.startedAt)}; ticket ${e.ticket})`, "Access"));
+  } catch (e) { logFailure("expiry (elevation of an ended session)", e); }
+}
+
 /** GAP-086 follow-up: the daily job closes and records the elevations of holders who never came back, 50 a round and at most 20 rounds (1,000);
  *  the rest wait for the next run or their holder. The entry is the one the holder's own request writes. Best effort, as above. */
 export async function recordAllRanOut(d: Deps): Promise<number> {
@@ -72,7 +90,11 @@ export async function sweepPlatform(d: Deps, actorId: string | null, force = fal
   const at = d.now(); const last = lastSweep.get(d.plat);
   if (!force && last !== undefined && at - last < SWEEP_EVERY_MS && at >= last) return 0;
   lastSweep.set(d.plat, at);
-  try { return await d.plat.sweepApprovals(actorId, at, systemLog(at, "Approval")); }
+  try {
+    const swept = await d.plat.sweepApprovals(actorId, at, systemLog(at, "Approval"));
+    for (const a of swept) await tellOutcome(d, a, "expired");
+    return swept.length;
+  }
   catch (e) { logFailure("expiry (platform requests)", e); return 0; }
 }
 /** The daily job: sweeps until none is left, at most 20 rounds (1,000 requests); the rest wait for the next run or a staff request. */
@@ -82,9 +104,14 @@ export async function sweepPlatformAll(d: Deps): Promise<number> {
   return n;
 }
 
-/** GAP-065: the company's Team requests and invitations that ran out. Best effort, as above (neither can be used once it has run out). */
+/** GAP-065: the company's Team requests and invitations that ran out, when Team & Rules reads them and by the hourly job. A
+ *  request is marked, and whoever asked is told that nobody decided in time, in one unit of work (ws/common.ts sweepApprovals, as every other
+ *  request of the workspace); the invitations follow. Best effort, as above (neither can be used once it has run out). */
 export async function sweepTeam(d: Deps, tenantId: string, actorId: string) {
   const at = d.now();
-  try { return await d.dir.sweepTeam(tenantId, actorId, at, systemLog(at, "Access", tenantId)); }
+  try {
+    const { length } = await d.ws.tx({ id: "", name: "System", role: "system", tenantId, ip: "system" }, at, (t) => sweepApprovals(t, TEAM_KINDS));
+    return { requests: length, invitations: await d.dir.sweepInvitations(tenantId, actorId, at, systemLog(at, "Access", tenantId)) };
+  }
   catch (e) { logFailure("expiry (team)", e); return { requests: 0, invitations: 0 }; }
 }

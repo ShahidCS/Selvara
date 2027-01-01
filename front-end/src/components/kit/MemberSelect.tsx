@@ -11,9 +11,9 @@ export function myMemberId(members: WsMember[]): string { const me = appStore.ge
 /** The signed-in person's member id, or "" until the members are loaded (never a guess): for hiding actions the server refuses on oneself. */
 export function useMyMemberId(): string { return useMembers().find((m) => m.self)?.id ?? ""; }
 
-/** `exclude`: a member id left out of the choices (GAP-042: the signed-in person, where the server refuses acting on oneself). */
-export function MemberSelect({ id, value, onChange, label = "Owner", help, exclude }: { id: string; value: string; onChange: (id: string) => void; label?: string; help?: string; exclude?: string }) {
-  const all = useMembers(); const ms = all.filter((m) => !exclude || m.id !== exclude);
+/** `noAuditors`: External Auditors are left out, for work the company does itself. `exclude`: a member id left out of the choices (GAP-042: the signed-in person, where the server refuses acting on oneself). */
+export function MemberSelect({ id, value, onChange, label = "Owner", help, exclude, noAuditors }: { id: string; value: string; onChange: (id: string) => void; label?: string; help?: string; exclude?: string; noAuditors?: boolean }) {
+  const all = useMembers(); const ms = all.filter((m) => (!exclude || m.id !== exclude) && !(noAuditors && m.role === "auditor"));
   return (
     <div className="field"><label htmlFor={id}>{label}</label>
       <SelectList className="select" id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={help ? id + "-help" : undefined}>

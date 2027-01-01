@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type ConsoleMessage } from "@playwright/test";
 import { ApiServer, settle } from "./apiServer";
+import { onePagePdf } from "../../tests/unit/pdfFixture";
 
 /* Low findings, batch 7a, in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins
    (apiServer.ts). GAP-062 (owner decision): a member who subscribes on the Trust Center page gets an in-app notice when a document is made
@@ -48,7 +49,8 @@ test("GAP-062: a member subscribes on the Trust Center page, is told in the app 
   await expect(v.page.getByText("Subscribed to Trust Center updates")).toBeVisible({ timeout: 30_000 });
   await expect(v.page.getByText("Subscribed to updates", { exact: true })).toBeVisible({ timeout: 30_000 });
   // Jordan publishes a document publicly and Casey approves it: Val is told in the app
-  expect(((await ok(api, "POST", "ws/trust/resources", { name: "SOC 2 report", access: "Public" }, jordan.cookie)) as { pending: boolean }).pending).toBe(true);
+  const { id } = (await ok(api, "POST", "ws/trust/resources", { name: "SOC 2 report" }, jordan.cookie)) as { id: string };
+  expect((await api.upload(`ws/trust/resources/${id}/file`, "soc2.pdf", onePagePdf(), jordan.cookie)).status).toBe(200); expect(((await ok(api, "POST", `ws/trust/resources/${id}/visibility`, {}, jordan.cookie)) as { pending: boolean }).pending).toBe(true);
   const ap = ((await api.call("GET", "ws/data/trust", {}, jordan.cookie)).body as { approvals: { id: string; kind: string }[] }).approvals.find((a) => a.kind === "trust.publish")!;
   await ok(api, "POST", `ws/four-eyes/${ap.id}/approve`, { reason: "Checked the report is the final one" }, casey.cookie);
   expect(api.store.notices.filter((n) => n.userId === val.id).map((n) => n.text)).toContain('The Trust Center published "SOC 2 report". Open it to read the document.');

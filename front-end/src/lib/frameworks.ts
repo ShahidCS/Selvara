@@ -2,6 +2,7 @@
 import { DATA, FRAMEWORK_REQS } from "./data";
 import { appStore, createStore, useModState } from "./store";
 import { fwCanAdmin as canAdmin } from "./rbac";
+import { gapsOf, type Gaps } from "./reqGaps";
 
 export const REQ_ST = ["Met", "Partially met", "Not met", "Not assessed", "Not applicable"] as const;
 export type ReqStatus = (typeof REQ_ST)[number];
@@ -72,6 +73,8 @@ export function fwScore(fwId: string) {
   const total = cat.r.length - cnt["Not applicable"];
   return { cnt, total, impl: cnt.Met, pct: total ? Math.round((cnt.Met / total) * 100) : 0 };
 }
+/** The framework's open gaps (lib/reqGaps.ts), or null without a requirement catalogue. */
+export const fwGaps = (fwId: string): Gaps | null => { const sc = fwScore(fwId); return sc && gapsOf(sc.cnt); };
 export function fwReadiness(fwId: string): number {
   const sc = fwScore(fwId); return sc ? sc.pct : (DATA.frameworks.find((x) => x.id === fwId) || ({} as { pct?: number })).pct || 0;
 }
@@ -121,6 +124,9 @@ export function fwGroupStat(fwId: string, gid: string) {
   return { met, tot };
 }
 export const fwScopeIn = (fwId: string) => fwEdits.get().SCOPE[fwId] !== false;
+/** The frameworks a readiness or compliance figure counts and lists: those in scope, a snoozed one included. Overview, Reports and the board
+ *  pack read this list; one nobody has assessed stays in the list as "Not assessed" and out of the percentage (lib/metrics.ts). */
+export const frameworksInScope = () => DATA.frameworks.filter((f) => fwScopeIn(f.id));
 export const fwSnoozed = (fwId: string) => !!fwEdits.get().SNOOZE[fwId];
 export function fwLegend(fwId: string): string {
   const sc = fwScore(fwId); if (!sc) return "";

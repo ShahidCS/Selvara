@@ -5,6 +5,8 @@ import { appStore, createStore } from "@/lib/store";
 import { getMe, wsLog } from "@/lib/audit";
 import { API_ON, roleOf } from "@/lib/rbac";
 import { apiFetch } from "./http";
+import { notifyDemo } from "@/lib/demoNotices";
+import { askerText, questionPath, type AskerEvent, inboxOrder, REPLY_UNSEEN, unseenReply } from "@/lib/helpRules";
 
 export type QStatus = "Open" | "Answered" | "Closed";
 export interface HelpMsg { at: number; by: string; staff: boolean; text: string }
@@ -72,25 +74,31 @@ export async function closeMine(id: string): Promise<HelpQ> {
 }
 
 /* ---------- Selvara support (platform staff, Admin Console) ---------- */
-export async function inbox(): Promise<{ questions: HelpQ[]; mail: boolean }> {
-  if (API_ON) return apiFetch<{ questions: HelpQ[]; mail: boolean }>("/admin/help");
+/** Every open question first, then `pages` pages of the answered and closed ones; `more`: older ones exist (lib/helpRules.ts). */
+export async function inbox(pages = 1): Promise<{ questions: HelpQ[]; more: boolean; mail: boolean }> {
+  if (API_ON) return apiFetch<{ questions: HelpQ[]; more: boolean; mail: boolean }>(`/admin/help?pages=${pages}`);
   if (!isStaff()) fail("Not permitted.");
-  return { questions: [...demoHelp.get().list].sort((a, b) => b.updatedAt - a.updatedAt).map(strip), mail: false };
+  const x = inboxOrder(demoHelp.get().list, pages); return { questions: x.questions.map(strip), more: x.more, mail: false };
 }
-export async function answer(id: string, text: string): Promise<HelpQ> {
-  if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/answer`, { text })).question;
+/** Staff answer, close or reopen only what they have read: `seen` is the `updatedAt` of the question on their screen. */
+const readFirst = (id: string, seen: number, to?: QStatus) => { const q = demoHelp.get().list.find((x) => x.id === id); if (q && q.status !== to && unseenReply(q.messages, seen)) fail(REPLY_UNSEEN); };
+const tellAsker = (q: HelpQ, event: AskerEvent) => notifyDemo(q.asker, askerText(event, q.ref, q.subject), questionPath(q.id));
+export async function answer(id: string, text: string, seen: number): Promise<HelpQ> {
+  if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/answer`, { text, seen })).question;
   if (!isStaff()) fail("Not permitted.");
   const t = text.trim(); if (!t) fail("Write the answer."); if (t.length > BODY_MAX) fail(`Keep it under ${BODY_MAX} characters.`);
+  readFirst(id, seen);
   let out: HelpQ | null = null; const me = getMe();
   set((l) => { const q = l.find((x) => x.id === id); if (!q) return; q.status = "Answered"; q.updatedAt = now(); q.messages.push({ at: now(), by: me.name, staff: true, text: t }); out = strip(q); });
   if (!out) fail("Question not found.");
-  wsLog("platform.help.answered", out!.ref, "Access"); return out!;
+  tellAsker(out!, "answered"); wsLog("platform.help.answered", out!.ref, "Access"); return out!;
 }
-export async function setStatus(id: string, to: "Open" | "Closed"): Promise<HelpQ> {
-  if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/${to === "Closed" ? "close" : "reopen"}`, {})).question;
+export async function setStatus(id: string, to: "Open" | "Closed", seen: number): Promise<HelpQ> {
+  if (API_ON) return (await post<{ question: HelpQ }>(`/admin/help/${encodeURIComponent(id)}/${to === "Closed" ? "close" : "reopen"}`, { seen })).question;
   if (!isStaff()) fail("Not permitted.");
+  readFirst(id, seen, to);
   let out: HelpQ | null = null;
   set((l) => { const q = l.find((x) => x.id === id && x.status !== to); if (!q) return; q.status = to; q.updatedAt = now(); out = strip(q); });
   if (!out) fail(`This question is already ${to.toLowerCase()}.`);
-  wsLog(to === "Closed" ? "platform.help.closed" : "platform.help.reopened", out!.ref, "Access"); return out!;
+  tellAsker(out!, to === "Closed" ? "closed" : "reopened"); wsLog(to === "Closed" ? "platform.help.closed" : "platform.help.reopened", out!.ref, "Access"); return out!;
 }

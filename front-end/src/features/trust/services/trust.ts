@@ -10,10 +10,15 @@ import { approvals, getApproval, requestApproval } from "@/lib/approvals";
 import { payloadStr, registerApprovalHandler } from "@/lib/approvalKit";
 import { assertNotSelf, assertRole, getActor, SodError } from "@/lib/sod";
 import { nowStamp } from "@/lib/format";
+import { fmtDay, parseDay } from "@/lib/grcSod";
+import { isoDayOf } from "@/lib/rulesWs";
+import { settingOf } from "@/lib/governance";
 import { clampText, isEmail } from "@/lib/security";
-import { ANSWER_LIB, TRUST, TRUST_FAQ, viewersOf, type TrustViewer } from "@/lib/trustData";
-import { isNdaDoc, NDA_DOCS, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
+import { ANSWER_LIB, TRUST, TRUST_FAQ, TRUST_UPDATES, viewersOf, type TrustViewer } from "@/lib/trustData";
+import { NO_PUBLISH_APPROVER } from "@/lib/requestPath";
+import { canAskDocs, isNdaDoc, NDA_DOCS, NEEDS_FILE, noAnswerText, publishBlock, recentUpdates, sectionLabel, statedIdentity, type TrustSection } from "@/lib/trustSections";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { isPublicAnswer } from "@/lib/answerLibrary";
 import { notifyDemo } from "@/lib/demoNotices";
 import { API_ON } from "@/lib/rbac";
@@ -24,6 +29,8 @@ const today = () => nowStamp().slice(0, 10);
 
 /** BP-039: what the public page's FAQ holds: its own entries and the library answers made public (production: the server sends the list). */
 export const faqEntries = (): { q: string; a: string }[] => (API_ON ? TRUST_FAQ : [...TRUST_FAQ, ...ANSWER_LIB.filter(isPublicAnswer).map((a) => ({ q: a.q, a: a.a }))]);
+/** What the page lists under Updates (production: the server sends the list). The demonstration adds its own publications to the seeded ones. */
+export const publicUpdates = (): { at: string; title: string }[] => (API_ON ? TRUST_UPDATES : [...recentUpdates(DATA.trust.filter((t) => t.publishedAt)).map((u) => ({ ...u, at: fmtDay(parseDay(u.at)!) })), ...TRUST_UPDATES].slice(0, 5));
 /** source trustBotAnswer: best keyword overlap among the public FAQ, none while that section is hidden; null when nothing scores. Pure text matching, no generation. */
 export function botAnswer(q: string): string | null {
   const ql = q.toLowerCase();
@@ -47,14 +54,10 @@ const APPROVERS = ["admin", "owner"];
 registerApprovalHandler("trust.publish", {
   apply: (ap) => {
     const name = payloadStr(ap, "name"); const by = ap.approvals.map((x) => x.by).join(", ");
-    if (payloadStr(ap, "mode") === "new") {
-      DATA.trust.push({ name, access: "Public", status: "Active", editedBy: ap.requestedBy, approvedBy: by });
-      wsLog("trust.resource.published", `${name} (public; approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
-    } else {
-      const t = DATA.trust.find((x) => x.name === name); if (!t) throw new SodError("Resource not found.");
-      t.access = "Public"; t.approvedBy = by; delete t.publishPending;
-      wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
-    }
+    const t = DATA.trust.find((x) => x.name === name); if (!t) throw new SodError("Resource not found.");
+    if (t.needsFile) throw new SodError(NEEDS_FILE);
+    t.access = "Public"; t.approvedBy = by; t.publishedAt = new Date().toISOString(); delete t.publishPending;
+    wsLog("trust.visibility.changed", `${name} → Public (approved by ${by}; requested by ${ap.requestedBy})`, "Policy");
     tellSubscribers(name);
   },
   closed: (ap) => { const t = DATA.trust.find((x) => x.name === payloadStr(ap, "name")); if (t) delete t.publishPending; },
@@ -77,6 +80,7 @@ export function setSection(section: TrustSection, on: boolean) {
     if (section === "controls" && on && sectionsPendingDemo()) throw new SodError("Showing the live control status is already awaiting approval.");
     if (TRUST.sections[section] === on) throw new SodError(`${label} is already ${on ? "shown" : "hidden"}.`);
     if (section === "controls" && on) {
+      assertDeciders(APPROVERS, [], NO_PUBLISH_APPROVER);
       requestApproval({ kind: "trust.section-controls", title: "Show the live control status on the Trust Center", subject: "section-controls", payload: { section: "controls" }, needs: 1, approverRoles: APPROVERS, forbid: [getActor().name] });
       TRUST.modeHist.unshift({ at: today(), who: getActor().name, change: `Asked to show ${label.toLowerCase()} to visitors (needs a second admin or owner)` });
       return { section, on: false, pending: true };
@@ -107,7 +111,7 @@ export function approveRequest(id: string, docs: number[]) {
     assertNotSelf("you raised this request, so another admin or owner must approve it", r.who, r.enteredBy);
     const names = [...new Set(docs)].map((i) => DATA.trust[i]).filter((t) => t && isNdaDoc(t.access)).map((t) => String(t.name));
     if (!names.length) throw new SodError(NO_GRANT);
-    const actor = getActor().name;
+    const actor = getActor().name; const until = isoDayOf(Date.now() + settingOf<number>(null, "trust.grantDays") * 86_400_000);
     TRUST.requests = TRUST.requests.filter((x) => x.id !== id);
     TRUST.decisions.unshift({ at: today(), who: r.who, resource: `${r.resource}: ${names.join(", ")}`, decision: "Approved", by: actor, note: "" });
     const acc = TRUST.accounts.find((a) => domainOf(r.who) === a.domain.toLowerCase());
@@ -116,9 +120,9 @@ export function approveRequest(id: string, docs: number[]) {
       const revoked = acc.status !== "Active";
       const people = revoked ? [] : viewersOf(acc);
       const me = people.find((p) => p.email === r.who);
-      if (me) { me.access = [...new Set([...(me.access ?? []), ...names])]; if (r.stated) me.stated = r.stated; } else people.push({ email: r.who, nda: "Pending", access: names, stated: r.stated });
+      if (me) { me.access = [...new Set([...(me.access ?? []), ...names])]; me.until = until; if (r.stated) me.stated = r.stated; } else people.push({ email: r.who, nda: "Pending", access: names, until, stated: r.stated });
       acc.people = people; acc.viewers = people.map((p) => p.email); acc.access = [...new Set(people.flatMap((p) => p.access ?? []))]; acc.status = "Active";
-    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names, stated: r.stated }], access: names, status: "Active" });
+    } else TRUST.accounts.push({ company: r.company, domain: domainOf(r.who) || "—", nda: "Pending", viewers: [r.who], people: [{ email: r.who, nda: "Pending", access: names, until, stated: r.stated }], access: names, status: "Active" });
     return { ...r, resource: names.join(", ") };
   }, async () => {
     const r = TRUST.requests.find((x) => x.id === id) ?? null;
@@ -141,7 +145,9 @@ export function revokeAccount(i: number, reason = "") {
     gate("revoking Trust Center access");
     const a = TRUST.accounts[i];
     if (!a) return null;
-    a.status = "Revoked"; a.viewers = [];
+    if (a.status === "Revoked") throw new SodError("Access is already revoked.");
+    if (clampText(reason, 300).length < 10) throw new SodError("Give a reason of at least 10 characters.");
+    a.status = "Revoked"; a.viewers = []; a.people = []; a.access = [];
     return a;
   }, () => wsPost<(typeof TRUST.accounts)[number] | null>(`/ws/trust/accounts/${enc(TRUST.accounts[i]?.id ?? "")}/revoke`, { reason }));
 }
@@ -184,32 +190,30 @@ export function toggleVisibility(i: number) {
   return viaApi<{ name: string; access: string; pending: boolean }>(() => {
     gate("changing resource visibility");
     const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
-    if (t.access === "Public") { t.access = "On request, NDA"; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
+    if (t.access === "Public") { t.access = "On request, NDA"; delete t.publishedAt; t.editedBy = getActor().name; return { name: t.name, access: t.access, pending: false }; }
     if (stillPending(t.publishPending)) throw new SodError("Publishing is already awaiting approval.");
-    const ap = requestApproval({ kind: "trust.publish", title: `Make "${clampText(t.name, 100)}" public`, subject: t.name, payload: { name: t.name, mode: "toggle" }, needs: 1, approverRoles: APPROVERS, forbid: [t.editedBy].filter(Boolean) });
+    { const bad = publishBlock(!t.needsFile); if (bad) throw new SodError(bad); }
+    assertDeciders(APPROVERS, [t.editedBy], NO_PUBLISH_APPROVER);
+    const ap = requestApproval({ kind: "trust.publish", title: `Make "${clampText(t.name, 100)}" public`, subject: t.name, payload: { name: t.name }, needs: 1, approverRoles: APPROVERS, forbid: [t.editedBy].filter(Boolean) });
     t.publishPending = ap.id; return { name: t.name, access: t.access, pending: true };
   }, () => wsPost<{ name: string; access: string; pending: boolean }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/visibility`, {}));
 }
 /** Phase 3b (production): marks a document highly sensitive (view-only for outside people on the Regulated plan) or not. */
 export const setSensitivity = (id: string, sensitive: boolean) => wsPost<{ name: string; sensitive: boolean }>(`/ws/trust/resources/${enc(id)}/sensitivity`, { sensitive });
-/** Publishing as "On request, NDA" is immediate; publishing as Public is a four-eyes approval and the resource is not listed until approved. */
-export function publishResource(name: string, access: string) {
-  return viaApi<{ name: string; pending: boolean }>(() => {
+/** A new document is listed as "On request, NDA" at once. It is made public once it has a file (toggleVisibility). */
+export function publishResource(name: string, access = "On request, NDA") {
+  return viaApi<{ name: string }>(() => {
     gate("publishing a Trust Center resource");
-    if (access === "Public") {
-      if (approvalsPendingFor(name)) throw new SodError("Publishing is already awaiting approval.");
-      requestApproval({ kind: "trust.publish", title: `Publish "${clampText(name, 100)}" publicly`, subject: name, payload: { name, mode: "new" }, needs: 1, approverRoles: APPROVERS });
-      return { name, pending: true };
-    }
-    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name }); return { name, pending: false };
-  }, () => wsPost<{ name: string; pending: boolean }>("/ws/trust/resources", { name, access }));
+    if (access === "Public") throw new SodError(NEEDS_FILE);
+    if (DATA.trust.some((t) => String(t.name).toLowerCase() === name.toLowerCase())) throw new SodError("A document with this name is already listed.");
+    DATA.trust.push({ name, access: "On request, NDA", status: "Active", editedBy: getActor().name, at: today(), needsFile: true }); return { name };
+  }, () => wsPost<{ name: string }>("/ws/trust/resources", { name, access }));
 }
-const approvalsPendingFor = (name: string) => DATA.trust.some((t) => t.name === name && stillPending(t.publishPending));
 /** Public-side actions (a real API must authenticate/rate-limit these; they are anonymous in the prototype). */
 export function askQuestion(q: string, domain: string) {
   return viaApi(() => {
     const ans = TRUST.chatbot ? botAnswer(q) : null;
-    const reply = ans || "Thanks — this one needs a person. Your question has been sent to the security team, who will reply by email.";
+    const reply = ans || noAnswerText({ documents: canAskDocs({ shown: TRUST.sections.documents, nda: DATA.trust.some((t) => isNdaDoc(t.access)), known: true, mail: false }), known: true });
     TRUST.chats.unshift({ at: today(), who: domain, q, a: reply });
     return { ans, reply };
   }, () => wsPost<{ ans: string | null; reply: string }>("/ws/trust/questions", { q }));
@@ -242,7 +246,7 @@ function tellSubscribers(name: string) {
  * address is blocked or already queued (no enumeration). Limits follow docs/architecture/SPEC_BOARDS.md 9.G2 (sign-up style: 3 per hour per email). The real API must
  * rate limit by IP/device too, add bot protection and verify the email address before notifying anyone. */
 export const REQUEST_RATE = { windowMs: 3600_000, perEmail: 3, overall: 30, maxQueue: 200 } as const;
-export const REQUEST_ACCESS_COPY = "You can send up to 3 requests per hour from one email address. Our security team reviews every request and will reply by email.";
+export const REQUEST_ACCESS_COPY = "You can send up to 3 requests per hour from one email address. You are told when it is decided.";
 const HITS = new Map<string, number[]>();
 function rateOk(key: string, max: number, now: number): boolean { const arr = (HITS.get(key) || []).filter((t) => now - t < REQUEST_RATE.windowMs); HITS.set(key, arr); return arr.length < max; }
 /** A request for documents under NDA, naming none (their names are not shown before they are granted); a reason is required, and in the
@@ -263,8 +267,21 @@ export function requestAccess(email: string, reason: string, who: { name?: strin
   }, () => wsPost<{ queued: boolean }>("/ws/trust/access-requests", { reason }));
 }
 
-/* ---- production only: document files, links and the NDA (server/ws/trust.ts) ---- */
-export const uploadResourceFile = (i: number, file: File) => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file);
+/** The document's file. A new file sends a public document back to on request until its publication is approved again. The demonstration
+ *  keeps the file in this browser tab only. */
+export function uploadResourceFile(i: number, file: File) {
+  return viaApi<{ name: string }>(() => {
+    gate("attaching a Trust Center document");
+    const t = DATA.trust[i]; if (!t) throw new SodError("Resource not found.");
+    if (stillPending(t.publishPending)) throw new SodError("Publishing is awaiting approval. Withdraw it before changing the file.");
+    const wasPublic = t.access === "Public"; if (wasPublic) { t.access = "On request, NDA"; delete t.approvedBy; delete t.publishedAt; }
+    t.file = { name: file.name }; t.local = file; t.editedBy = getActor().name; delete t.needsFile;
+    wsLog("trust.resource.file", `${t.name}: ${file.name}${wasPublic ? "; back to on request until its publication is approved again" : ""}`, "Policy");
+    return { name: file.name };
+  }, () => wsUpload<{ name: string }>(`/ws/trust/resources/${enc(DATA.trust[i]?.id ?? "")}/file`, file));
+}
+
+/* ---- production only: the NDA, its records and the privacy link (server/ws/trust.ts) ---- */
 /** Phase 3c: accepts the NDA version the person read (a newer one in force is refused, 409). */
 export const acceptNda = (version: number) => wsPost<{ ok: boolean; /** BP-037: a copy of the terms was emailed to them */ copied?: boolean }>("/ws/trust/nda", { version });
 /** BP-035: asks for a new version of the company's NDA (admins and owners); a different admin or owner approves it. */

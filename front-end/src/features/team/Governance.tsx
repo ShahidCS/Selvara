@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { Chip, Empty, Listbox, Skeleton, Switch, IconAction, Icon } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
-import { changeOf, labelOf, SETTING_LOOSEN_REASON_MIN, SETTINGS_WHO, settingDef, TIER_LABEL, validValue } from "@/lib/governance";
+import { changeHelp, labelOf, SETTING_LOOSEN_REASON_MIN, SETTINGS_WHO, settingDef, TIER_LABEL, validValue } from "@/lib/governance";
 import { bumpData, useData } from "@/lib/store";
 import * as svc from "@/services/team";
 
 /* Team & Rules › Governance (migration 0035; SOD_MATRIX section 24). Company settings that change how controls work, under the plan's limits
    and any lock Selvara set. The Company Owner, or an admin they delegated to, changes them: a stricter value applies at once, a looser one
-   waits for a second admin. Selvara staff never decide a company's settings. Every rule is the server's; this screen only carries the choice. */
+   waits for a second admin (lib/governance.ts changeHelp). Selvara staff never decide a company's settings, except "Single sign-on required" while it has one admin. Every rule is the server's; this screen only carries the choice. */
 
 export function Governance({ members }: { members: svc.MemberRow[] | null }) {
   const v = useData(); const L = useLayer();
@@ -19,13 +19,13 @@ export function Governance({ members }: { members: svc.MemberRow[] | null }) {
   const areas = Array.from(new Set(g.settings.map((s) => s.area)));
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <p className="field help" style={{ margin: 0 }}>Plan: <strong>{TIER_LABEL[g.tier]}</strong>. {SETTINGS_WHO} A stricter value applies at once; a looser one needs a second admin&apos;s approval (Requests). Every change is in the audit log.</p>
+      <p className="field help" style={{ margin: 0 }}>Plan: <strong>{TIER_LABEL[g.tier]}</strong>. {SETTINGS_WHO} A stricter value applies at once; a looser one, and any change of &quot;Single sign-on required&quot;, needs a second admin&apos;s approval (Requests). Every change is in the audit log.</p>
       {!g.canEdit ? <p style={{ margin: 0 }}><Chip cls="info" icon="lock">View only</Chip> You can see these settings but not change them.</p> : null}
       {areas.map((a) => (
         <section key={a} aria-labelledby={`gov-${a}`}>
           <h3 id={`gov-${a}`} style={{ margin: "0 0 6px" }}>{a}</h3>
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-            {g.settings.filter((s) => s.area === a).map((s) => <SettingRow key={s.key} s={s} canEdit={g.canEdit} onEdit={() => L.openModal(s.label, (close) => <SettingForm s={s} close={close} />)} />)}
+            {g.settings.filter((s) => s.area === a).map((s) => <SettingRow key={s.key} s={s} canEdit={g.canEdit} onEdit={() => L.openModal(s.label, (close) => <SettingForm s={s} alone={g.alone} close={close} />)} />)}
           </ul>
         </section>
       ))}
@@ -54,16 +54,15 @@ function SettingRow({ s, canEdit, onEdit }: { s: svc.GovernanceSetting; canEdit:
   );
 }
 
-function SettingForm({ s, close }: { s: svc.GovernanceSetting; close: () => void }) {
+function SettingForm({ s, alone, close }: { s: svc.GovernanceSetting; /** The company has no second admin. */ alone: boolean; close: () => void }) {
   const L = useLayer(); const def = settingDef(s.key);
   const [val, setVal] = useState(String(s.value)); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const to: string | number = s.kind === "int" ? Number(val) : val;
   const valid = !!def && val.trim() !== "" && validValue(def, to);
-  const change = def && valid ? changeOf(def, s.value, to) : "same";
-  const loosen = change === "loosen";
+  const { second, text } = def && valid ? changeHelp(def, s.value, to, alone) : { second: false, text: "Not an allowed value." };
   const go = async () => {
     if (busy) return;
-    if (loosen && reason.trim().length < SETTING_LOOSEN_REASON_MIN) { setErr(`Give a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.`); return; }
+    if (second && reason.trim().length < SETTING_LOOSEN_REASON_MIN) { setErr(`Give a reason of at least ${SETTING_LOOSEN_REASON_MIN} characters.`); return; }
     setBusy(true);
     try {
       const r = await svc.setGovernanceSetting(s.key, to, reason.trim()); close(); bumpData();
@@ -78,16 +77,16 @@ function SettingForm({ s, close }: { s: svc.GovernanceSetting; close: () => void
           ? <Listbox id="gov-val" label="Value" value={val} onChange={(x) => { setVal(x); setErr(""); }} describedBy="gov-help gov-err" options={(s.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
           : <input className="input" id="gov-val" type="number" inputMode="numeric" min={s.min} max={s.max} value={val} onChange={(e) => { setVal(e.target.value); setErr(""); }} aria-describedby="gov-help gov-err" />}
       </div>
-      <div className="field"><label htmlFor="gov-reason">Reason{loosen ? ` (at least ${SETTING_LOOSEN_REASON_MIN} characters)` : " (optional)"}</label>
+      <div className="field"><label htmlFor="gov-reason">Reason{second ? ` (at least ${SETTING_LOOSEN_REASON_MIN} characters)` : " (optional)"}</label>
         <textarea className="input" id="gov-reason" rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="gov-help gov-err" /></div>
       <p className="field help" id="gov-help">
         {s.kind === "int" ? `From ${s.min} to ${s.max} ${s.unit}; your plan allows up to ${def ? labelOf(def, s.limit) : s.limit}. ` : ""}
-        {!valid ? "Not an allowed value." : change === "tighten" ? "Stricter: applies at once." : loosen ? "Looser: a second admin approves it (never you). Selvara staff never decide it." : "Choose a different value."}
+        {text}
       </p>
       <p className="field help errmsg" id="gov-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <LayerFoot>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
-        <button className="btn btn-primary" disabled={busy || change === "same"} onClick={go}>{loosen ? "Request change" : "Apply"}</button>
+        <button className="btn btn-primary" disabled={busy || !valid || to === s.value} onClick={go}>{second ? "Request change" : "Apply"}</button>
       </LayerFoot>
     </>
   );

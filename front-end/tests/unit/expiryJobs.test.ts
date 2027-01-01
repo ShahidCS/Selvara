@@ -53,6 +53,19 @@ describe("the settings (review section 13.5)", () => {
 });
 
 describe("privileged access grants (job 16)", () => {
+  it("tells the holder where to ask again: Access, or My Work for a role that does not open it", async () => {
+    const ana = "u-ana"; await store.insertProfile({ id: ana, email: "ana@acme.example.test", person: "Ana Analyst", status: "Active", requestedAt: clock }); dir.addMember(ACME, ana, "analyst");
+    for (const [k, id] of [["G-8", ids.member], ["G-9", ana]]) await put("grant", k, { id: k, userId: id, user: "Synthetic holder", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0).toISOString().slice(0, 10), until: T0 + 5 * DAY });
+    await runTick(d, ["access-grant-expiry"]); const link = (id: string) => store.notices.filter((n) => n.userId === id && /ends on/.test(n.text)).map((n) => n.link);
+    expect(link(ids.member)).toEqual(["/ws/access"]); expect(link(ana)).toEqual(["/ws/work"]);
+  });
+  it("tells a holder whose role opens neither page, without a link, and nobody whose membership ended", async () => {
+    const gone = "u-gone"; await store.insertProfile({ id: gone, email: "gone@acme.example.test", person: "Gil Gone", status: "Active", requestedAt: clock }); dir.addMember(ACME, gone, "employee"); dir.memberships.find((m) => m.userId === gone)!.status = "Suspended";
+    for (const [k, id] of [["G-8", ids.auditor], ["G-9", gone]]) await put("grant", k, { id: k, userId: id, user: "Synthetic holder", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0).toISOString().slice(0, 10), until: T0 + 5 * DAY });
+    await runTick(d, ["access-grant-expiry"]); at(5); await runTick(d, ["access-grant-expiry"]);
+    const of = (id: string) => store.notices.filter((n) => n.userId === id && /privileged access/.test(n.text)).map((n) => [/(ends|ended) on/.exec(n.text)?.[1], n.link ?? null]);
+    expect(of(ids.auditor)).toEqual([["ends", null], ["ended", null]]); expect(of(gone)).toEqual([]);
+  });
   it("gives an old grant an end at least 7 days ahead, warns the holder once, then ends it and tells the admins", async () => {
     await put("grant", "G-1", { id: "G-1", userId: ids.member, user: "Eve Member", system: "Billing", level: "Admin", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
     await put("grant", "G-2", { id: "G-2", userId: ids.member, user: "Eve Member", system: "Wiki", level: "Read", status: "Active", granted: new Date(T0 - 200 * DAY).toISOString() });
@@ -84,10 +97,33 @@ describe("dormant accounts (job 17)", () => {
 });
 
 describe("auditor access and membership (job 18)", () => {
+  const audit = (id: string, access: object, stage = "Fieldwork") => put("audit", id, { id, name: `Synthetic ${id}`, fw: "SOC 2", auditor: "Ola Auditor", lead: "", stage, scope: "", period: "", progress: 0, opened: "2027-01-01", pbc: [], tests: [], findings: [], irs: [], populationsFrozen: false, createdBy: "Ada Admin", createdById: ids.admin, access });
+  const window = { status: "granted", auditorId: ids.auditor, auditor: "Ola Auditor", from: "2027-01-01", fromAt: "2027-01-01 09:00", until: "2027-02-04", untilAt: T0 + 20 * DAY, grantedBy: "Ben Admin", grantedById: ids.admin2 };
+  const run = async (day: number) => { at(day); for (const u of [ids.admin, ids.admin2]) await dir.touchMember(ACME, u, clock); await runTick(d, ["auditor-access"]); await runTick(d, ["auditor-access"]); };
+  const about = (u: string) => store.notices.filter((n) => n.userId === u && n.text.includes("Synthetic AU-")).map((n) => [n.text, n.link]);
+  it("seven days before an engagement's access ends, its auditors and the person who gave it are told once; that person again when it ended", async () => {
+    const kim = "66666666-6666-4666-8666-666666666666", lee = "77777777-7777-4777-8777-777777777777";
+    for (const [id, name] of [[kim, "Kim Park"], [lee, "Lee Ward"]]) { await store.insertProfile({ id, email: `${name.slice(0, 3).toLowerCase()}@auditfirm.example.test`, person: name, status: "Active", requestedAt: clock }); dir.addMember(ACME, id, "auditor"); }
+    await audit("AU-1", { ...window, team: [{ auditorId: kim, auditor: "Kim Park", at: "2027-01-02 09:00", by: "Ben Admin" }, { auditorId: lee, auditor: "Lee Ward", at: "2027-01-02 09:00", by: "Ben Admin", endedAt: "2027-01-05 09:00", endedBy: "Ben Admin", ended: "removed" }] });
+    await run(12); for (const u of [ids.auditor, kim, lee, ids.admin, ids.admin2]) expect(about(u)).toEqual([]);
+    await run(13); await run(14); await run(19);
+    const warned = ["Your auditor access to Synthetic AU-1 ends on 2027-02-04. Record what you still have to before then; if you need more time, ask the company to give access again after that day.", "/ws/audits/AU-1"];
+    expect(about(ids.auditor)).toEqual([warned]); expect(about(kim)).toEqual([warned]); expect(about(lee)).toEqual([]); expect(about(ids.admin)).toEqual([]);
+    expect(about(ids.admin2)).toEqual([["The auditor access you gave to Synthetic AU-1 (Ola Auditor) ends on 2027-02-04. If the auditors need more time, give access again after that day.", "/ws/audits/AU-1"]]);
+    await run(21); await run(22);
+    expect(about(ids.admin2).slice(1)).toEqual([["The auditor access you gave to Synthetic AU-1 (Ola Auditor) ended on 2027-02-04. Complete the engagement, or give access again if the auditors need more time.", "/ws/audits/AU-1"]]);
+    expect(about(kim).slice(1)).toEqual([["Your auditor access to Synthetic AU-1 ended on 2027-02-04.", null]]);
+  });
+  it("an access that names nobody as its giver goes to the company admins; one ended long ago or by a person is not announced", async () => {
+    const { grantedById: _g, ...old } = window; void _g; await audit("AU-2", old);
+    await audit("AU-3", { ...window, status: "ended", endedBy: "System", endedAt: "2026-06-02", until: "2026-06-01", untilAt: T0 - 220 * DAY }); await audit("AU-4", { ...window, status: "ended", endedBy: "Ada Admin", endedAt: "2027-01-27", until: "2027-02-04" });
+    await run(13); for (const u of [ids.admin, ids.admin2]) expect(about(u)).toEqual([["The auditor access to Synthetic AU-2 (Ola Auditor) ends on 2027-02-04. If the auditors need more time, give access again after that day.", "/ws/audits/AU-2"]]);
+    await run(20); for (const u of [ids.admin, ids.admin2]) expect(about(u)).toHaveLength(2);
+  });
   it("ends engagement access that ran out, warns 7 days before the membership ends, then ends it", async () => {
     await put("audit", "AU-1", { id: "AU-1", name: "Synthetic SOC 2", fw: "SOC 2", auditor: "Ola Auditor", lead: "", stage: "Fieldwork", scope: "", period: "", progress: 0, opened: "2027-01-01", pbc: [], tests: [], findings: [], irs: [], populationsFrozen: false, createdBy: "Ada Admin", createdById: ids.admin,
       access: { status: "granted", auditorId: ids.auditor, auditor: "Ola Auditor", from: "2027-01-01", until: "2027-01-20", untilAt: T0 + 5 * DAY, grantedBy: "Ada Admin", team: [] } });
-    at(4); await runTick(d, ["auditor-access"]); expect(told(ids.auditor)).toEqual([]); // live engagement
+    at(4); await runTick(d, ["auditor-access"]); expect(told(ids.auditor).filter((x) => x.includes("membership"))).toEqual([]); // live engagement
     at(6); await runTick(d, ["auditor-access"]);
     expect(actions("audit.auditor.access.expired")).toHaveLength(1);
     at(29); await runTick(d, ["auditor-access"]); await runTick(d, ["auditor-access"]); // 30 days after the access ended: day 35

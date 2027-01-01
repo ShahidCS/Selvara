@@ -21,7 +21,7 @@ export function EvidenceView({ onGenerate, can }: { onGenerate: () => void; can:
                 <tr key={e.id}><td className="strong num">{e.id}</td><td className="num" style={{ color: "var(--muted)" }}>{e.at}</td><td>{e.by}</td><td className="num">{e.entries}</td><td className="num" style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)" }}>{e.sha}</td></tr>
               ))}
             </Table>
-          ) : <Empty icon="download" title="No packages yet">Generate a package to seal the current log and RoPA register for an auditor.</Empty>}
+          ) : <Empty icon="download" title="No packages yet">{API_ON ? "Generate a package to seal the current log for an auditor." : "Generate a package to seal the current log and RoPA register for an auditor."}</Empty>}
         </div></div>
     </div>
   );

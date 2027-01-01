@@ -248,10 +248,10 @@ export function accountView(): Promise<AccountView | null> {
   }, () => call(() => apiFetch<AccountView>("/me/security")));
 }
 /** Add a passkey from the account page (password confirmed within 5 minutes). Production: POST /me/passkeys/options then POST /me/passkeys. */
-export async function addPasskey(): Promise<void> {
-  return mode(async () => { const o = local.startAddPasskey(); local.finishAddPasskey(await createPasskey(o)); }, async () => {
+export async function addPasskey(label = ""): Promise<void> {
+  return mode(async () => { const o = local.startAddPasskey(); local.finishAddPasskey({ ...await createPasskey(o), label }); }, async () => {
     const o = await call(() => post<{ challenge: string; rpId: string; exclude: string[]; email: string; name: string }>("/me/passkeys/options", {}));
-    const reg = await createPasskey(o); await call(() => post<void>("/me/passkeys", reg));
+    const reg = await createPasskey(o); await call(() => post<void>("/me/passkeys", { ...reg, label }));
   });
 }
 export const removePasskey = (id: string) => mode(() => local.removePasskey(id), () => call(() => apiFetch<void>(`/me/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" })));

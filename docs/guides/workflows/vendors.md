@@ -144,7 +144,7 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.
+1. **Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → every other active Admin and Owner is told in-app and finds it in My Work → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.
 2. For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.
 3. An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.
 4. An **Admin or Owner** who did not request, add or assess the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason, and reopen a blocked one with a reason: it goes back to Pending and still needs approval (BP-023).
@@ -214,17 +214,22 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| A vendor request is approved or dismissed | the requester | in-app |
+| A new vendor is requested | the active admins and owners who may decide it, never the requester | in-app (also a My Work task) |
+| A vendor request is approved or dismissed | the requester (not when they dismiss their own) | in-app (opens My Work, where the state stays listed) |
 | A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected | its requester | in-app |
 | A vendor whose gate was approved is raised to Critical, so the gate needs approval again | every active Company Admin and Owner | in-app (opens the vendor's page) |
 | A four-eyes request is raised | admins and owners who may decide it | none (it appears in the Vendor approvals panel and the bell's approvals list; no message is sent) |
 | A questionnaire is sent to a Vendor-role member, or reopened for clarification | that member | in-app |
 | A questionnaire is sent by email, a new link is sent, or a clarification is asked (portal) | the vendor contact's work email | email |
 | The vendor submits a questionnaire or a clarification | the admin or owner who sent it | in-app |
-| A vendor's reassessment is due, then late (BP-025) | company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors | in-app (also a My Work task) |
+| A vendor's reassessment is due, then late (BP-025) | company admins, and the vendor's requester when their role opens this module (never a Member): before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors | in-app (also a My Work task) |
 | An open questionnaire sent to a Vendor-role member is cancelled, or given to another member | the member contact (cancelled); the new contact and the earlier one (another contact) | in-app |
 | An open questionnaire sent by email is given another address | the new address (a new link) | email |
+| An emailed questionnaire is cancelled, or given another contact | the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name | email |
+| A High finding (the highest severity) is recorded on a vendor, or its reassessment is recorded | the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it | in-app (opens the vendor's page) |
 | The answer date of an emailed questionnaire has passed without a submission (BP-025) | the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor | email |
+| A vendor is blocked while a request about it waits | the requester of each request the block withdrew | in-app |
+| A four-eyes request runs out before it is decided | its requester, once | in-app |
 
 ## 9. Audit log events
 
@@ -256,6 +261,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | A vendor has no owner or assignee. An open questionnaire (Sent, or Reopened for a clarification) can be given another contact by an Admin or Owner before it is submitted: another Vendor-role member (the earlier contact no longer sees it), or by email a new work address (a new link; the earlier link and any open portal session stop working, for the earlier contact and every colleague they added; the answers saved so far stay). How it was sent stays (GAP-047). |
 | Plan limit reached | No plan limit applies to Third Parties. Fixed caps: 20 pending vendor requests per requester, one pending request per vendor name, one open questionnaire per vendor, one pending tier change, waiver and gate approval per vendor; a list reads at most 5,000 records of a kind (store.ts). |
 | File upload rejected | The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 "The logo must be a PNG image of at most 64 KB." and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal. |
+| The link would end before the answer date | The answer date is from 3 days up to the last day of the link: the company's setting for vendor links (up to 30 days; at most 14 on the Regulated plan). The form offers only dates that fit and the server refuses a later one. When a new link ends earlier than the answer date, the answer date moves to the link's last day, and the audit entry says so. |
 
 ## Questions this module must answer
 

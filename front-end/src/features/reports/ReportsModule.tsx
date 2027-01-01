@@ -1,9 +1,9 @@
-import { CardGrid, DonutChart, HBarList, Icon, KpiStrip, KpiTile, LineChart, PairBarChart, Page, Segmented, Table, type Tone, Empty } from "@/components/ui";
+import { CardGrid, DonutChart, HBarList, Icon, KpiStrip, KpiTile, LineChart, PairBarChart, Page, Segmented, Table, Empty } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
 import { DATA } from "@/lib/data";
 import { wsLog } from "@/lib/audit";
 import { downloadText } from "@/lib/format";
-import { metrics } from "@/lib/metrics";
+import { metrics, openIssuesBySeverity, pctText } from "@/lib/metrics";
 import { safeFileName } from "@/lib/security";
 import { bumpData, useApp, useData } from "@/lib/store";
 import { hasRole } from "@/lib/sod";
@@ -13,7 +13,7 @@ import { ApprovalsPanel, attempt } from "@/components/kit/sodKit";
 import { runPack } from "@/components/kit/TableExport";
 import { packOf } from "@/lib/reportPacks";
 import { AskPanel } from "@/components/kit/AskPanel";
-import { fwAssessed, fwBandLabel, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
+import { frameworksInScope, fwAssessed, fwBandLabel, fwReadiness, NOT_ASSESSED, readinessRows } from "@/lib/frameworks";
 import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
 import { ConfirmRemoveSchedule, DomainRemoveForm, DomainRequestForm, RemoveScheduleForm, ScheduleForm } from "./ReportLayers";
 import { API_ON } from "@/lib/rbac";
@@ -22,15 +22,13 @@ import { DEMO_RISE, PERIODS, demoIssueFlow, demoSeries, periodRange, periodTicks
 /** The readiness target the charts draw. The compliance status bands are separate (lib/frameworks FW_BANDS: 80% is Largely compliant); the
  *  board's target of 85 is not decided (docs/architecture/SPEC_BOARDS.md 1.3). */
 const TARGET = 80;
-/** The same tones as the Overview's severity bars (Critical in ink, so no two neighbours look alike). */
-const SEV_TONE: Record<string, Tone> = { Critical: "ink", High: "bad", Medium: "warn", Low: "muted" };
 /** Framework readiness shows the frameworks furthest from target; the rest are on Frameworks. */
 const FW_SHOWN = 8;
 /** The figures behind this page, as plain sentences for "Ask about this report" (R36). */
 function reportFacts(M: ReturnType<typeof metrics>): string[] {
-  const fws = [...DATA.frameworks].map((f) => ({ name: f.name, pct: fwReadiness(f.id), ok: fwAssessed(f.id), audit: f.audit })).sort((a, b) => a.pct - b.pct);
+  const fws = frameworksInScope().map((f) => ({ name: f.name, pct: fwReadiness(f.id), ok: fwAssessed(f.id), audit: f.audit })).sort((a, b) => a.pct - b.pct);
   return [
-    `Weighted compliance is ${M.compliance}% across frameworks in scope`,
+    M.compliance === null ? `Weighted compliance has no figure: ${M.complianceAbout.toLowerCase()}` : `Weighted compliance is ${M.compliance}% (${M.complianceAbout.toLowerCase()})`,
     ...fws.map((f) => `Framework ${f.name} readiness is ${f.ok ? `${f.pct}% (${fwBandLabel(f.pct)})` : NOT_ASSESSED.toLowerCase()}${f.audit ? `; audit: ${f.audit}` : ""}`),
     `${M.overdueControls} controls failing and ${M.needsEvidence} controls waiting for evidence`,
     `${M.openIssues} open issues`, `${M.openRisks} open risks, ${M.aboveAppetite} above appetite (watch level)`,
@@ -58,13 +56,12 @@ export default function ReportsModule() {
   // yet, so it shows today's figures and the charts that need history say so (nothing is invented).
   const period = usePeriod(); const range = periodRange(period); const rise = DEMO_RISE[period];
   const ticksP = periodTicks(period);
-  const trend = demoSeries(M.compliance, ticksP.length, rise.compliance);
+  const trend = demoSeries(M.compliance ?? 0, ticksP.length, rise.compliance);
   const flow = demoIssueFlow(period);
   const closedIn = flow.reduce((a, f) => a + f.closed, 0);
-  const fws = readinessRows(DATA.frameworks);
-  const anyAssessed = fws.some((f) => f.assessed);
-  const open = DATA.issues.filter((i) => i.status !== "Closed");
-  const sevs = ["Critical", "High", "Medium", "Low"].map((s) => ({ label: s, value: open.filter((i) => i.sev === s).length, tone: SEV_TONE[s] })).filter((x) => x.value);
+  const fws = readinessRows(frameworksInScope());
+  const anyAssessed = M.compliance !== null;
+  const sevs = openIssuesBySeverity().filter((x) => x.value);
   const noHistory = (what: string) => <p className="field help" style={{ margin: 0 }}>{what} The trend for {range} appears here once daily figures have been recorded.</p>;
   const schedule = (initial?: string) => L.openModal("Schedule a report", <ScheduleForm L={L} initial={initial} />);
 
@@ -89,7 +86,7 @@ export default function ReportsModule() {
     </>}>
       <div className="scroll">
         <KpiStrip label={`Figures for ${range}`}>
-          <KpiTile label="Weighted compliance" value={anyAssessed ? M.compliance + "%" : "—"} delta={API_ON || !anyAssessed ? undefined : { tone: "good", text: `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}` }} caption={`Target ${TARGET}%`} />
+          <KpiTile label="Weighted compliance" value={pctText(M.compliance)} delta={API_ON || !anyAssessed ? undefined : { tone: "good", text: `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}` }} caption={anyAssessed ? `Target ${TARGET}%` : M.complianceAbout} />
           {API_ON ? null : <KpiTile label="Issues closed" value={closedIn} caption={periodVs(period)} />}
           <KpiTile label="Open issues" value={M.openIssues} caption="Not yet closed" />
           <KpiTile label="Controls failing" value={M.overdueControls} caption="Need remediation" />
@@ -97,14 +94,14 @@ export default function ReportsModule() {
           <KpiTile label="Stored reports" value={DATA.reports.length} caption="Generate now, on demand" />
         </KpiStrip>
         <CardGrid cols={3} tour="reports-charts">
-          <div className="card" style={WIDE}><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : "Not assessed"}</span></div>
-            <div className="c-body cap-dup">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `Nothing has been assessed yet; the target is ${TARGET}%.`)
+          <div className="card" style={WIDE}><div className="c-head"><h2>Weighted compliance</h2><span className="tag" style={{ marginLeft: "auto" }}>{anyAssessed ? `${M.compliance}% now` : M.complianceAbout}</span></div>
+            <div className="c-body cap-dup">{API_ON ? noHistory(anyAssessed ? `Weighted compliance today is ${M.compliance}%, against a target of ${TARGET}%.` : `${M.complianceAbout}. The target is ${TARGET}%.`)
               : <LineChart title={`Weighted compliance, ${range}`} data={trend.map((v, i) => ({ label: ticksP[i].label, value: v }))} unit="%" target={TARGET} />}</div></div>
           <div className="card" style={NARROW}><div className="c-head"><h2>Issues closed and opened</h2></div>
             <div className="c-body cap-dup">{API_ON ? noHistory(`${M.openIssues} issue${M.openIssues === 1 ? " is" : "s are"} open today.`)
               : <PairBarChart title={`Issues closed and opened, ${range}`} data={flow.map((f) => ({ label: f.label, a: f.closed, b: f.opened }))} aLabel="Closed" bLabel="Opened" aTone="ok" />}</div></div>
           <div className="card" style={NARROW}><div className="c-head"><h2>Open issues by severity</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
-            <div className="c-body cap-dup">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(open.length)} centerSub="open" />
+            <div className="c-body cap-dup">{sevs.length ? <DonutChart title="Open issues by severity" segments={sevs} center={String(M.openIssues)} centerSub="open" />
               : <Empty compact icon="check" title="No open issues" />}</div></div>
           <div className="card"><div className="c-head"><h2>Framework readiness</h2><span className="tag" style={{ marginLeft: "auto" }}>Today</span></div>
             <div className="c-body">{fws.length ? <HBarList title="Furthest from target first" rows={fws.slice(0, FW_SHOWN)} max={100} unit="%" target={TARGET} legend={anyAssessed ? <ComplianceBandLegend /> : undefined} />

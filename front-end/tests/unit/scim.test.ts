@@ -8,7 +8,7 @@ import { MemorySupport } from "@/server/support";
 import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import { MemoryPlatStore } from "@/server/platstore";
-import type { Account } from "@/server/billing";
+import { REFERENCE_PRICES, type Account } from "@/server/billing";
 import type { Deps } from "@/server/types";
 import { audited } from "@/server/scim";
 import { totpAt } from "@/lib/totp";
@@ -489,7 +489,7 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect(held.map((x) => x.userId)).toEqual([a]);
     const ask = await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, riley.cookie);
     expect(ask.status).toBe(202);
-    const req = body<{ id: string; title: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Grant admin to Avery Stone")!;
+    const req = body<{ id: string; title: string; status: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Grant Company Admin to Avery Stone")!;
     expect(req.status).toBe("Pending");
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the admin group" }, riley.cookie)).status).toBe(403); // the requester never approves
     // a group of admins does not take admin away
@@ -574,6 +574,8 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await call("POST", `ws/four-eyes/${ap.approvalId}/approve`, { reason: "Approved: committee members per the charter" }, casey.cookie)).status).toBe(200);
     expect(await roleOf(a)).toBe("employee"); // duties only: the role is not the group's
     expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer"]);
+    const told = () => store.notices.filter((n) => n.userId === a && /duty/.test(n.text)).map((n) => n.text); // the member, once for each change, without a name
+    expect(told()).toEqual([expect.stringMatching(/^You were given the Privacy Officer duty in /)]);
     // Risk Committee member decides risks: held for an admin, who asks a second admin
     const held = body<{ held: { id: string; action: string; to?: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "duty");
     expect(held.map((x) => x.to)).toEqual(["risk_committee"]); expect(log("scim.duty.held")).toHaveLength(1);
@@ -582,12 +584,15 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, riley.cookie)).status).toBe(403); // the requester never approves
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, jordan.cookie)).status).toBe(200);
     expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer", "risk_committee"]);
+    expect(told()).toHaveLength(2); expect(told()[1]).toMatch(/^You were given the Risk Committee member duty in /);
+    expect(store.notices.filter((n) => n.userId === casey.id && /Riley Park asked to give Risk Committee member to Avery Stone/.test(n.text)).map((n) => n.link)).toEqual(["/ws/team/requests"]);
     // a later group change asks for nothing again
     await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { displayName: "Risk Committee" } }] });
     expect(log("scim.duty.held")).toHaveLength(1);
     // leaving the group takes away what groups gave, and only that
     await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] });
     expect((await memberOf(a))?.duties).toEqual(["policy_owner"]);
+    expect(told().slice(2).sort()).toEqual([expect.stringMatching(/^The Privacy Officer duty was taken away from you in /), expect.stringMatching(/^The Risk Committee member duty was taken away from you in /)]);
   });
   it("never gives a toxic combination on the Regulated plan, and withdraws a held duty no group asks for", async () => {
     const { jordan, casey, token } = await ready();
@@ -752,5 +757,16 @@ describe("conformance: both", () => {
       await scim("PATCH", "Users/x", token, { schemas: [SCIM_PATCH], Operations: [{ op: "move", path: "active", value: false }] })]) {
       expect(scimErr(r).schemas).toEqual(["urn:ietf:params:scim:api:messages:2.0:Error"]); expect(Number(scimErr(r).status)).toBe(r.status);
     }
+  });
+});
+
+describe("no free seat (SOD_MATRIX section 39)", () => {
+  it("answers the identity provider 409, records it once with the address masked, and tells the company's admins once a day", async () => {
+    const { jordan, token } = await ready(); const P = REFERENCE_PRICES.plans.Professional; const was = P.seats; P.seats = 2;
+    try {
+      for (let k = 0; k < 3; k++) { const r = await scim("POST", "Users", token, newUser("avery@acme-sso.example")); expect(r.status).toBe(409); expect(JSON.stringify(r.body)).toMatch(/2 seats/); }
+      expect(log("member.join.refused")).toHaveLength(1); expect(log("member.join.refused")[0].target).toMatch(/^a•+@acme-sso\.example: no free seat \(SCIM provisioning\)$/);
+      expect(store.notices.filter((n) => n.userId === jordan.id && /could not join/.test(n.text))).toHaveLength(1);
+    } finally { P.seats = was; }
   });
 });

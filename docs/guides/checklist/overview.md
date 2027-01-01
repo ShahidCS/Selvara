@@ -16,3 +16,5 @@
 
 ## Open questions
 1. Several delta strings ("+3 pts this month", "next in 136 days", "2 overdue") are static text in the source, not computed. Ported as-is.
+
+**Figures (owner decision of 2026-12-29)**: compliance here, in Reports and in the board pack is one calculation: the frameworks in scope, snoozed ones included, weighted by their number of requirements; one that is not assessed yet is left out and shown as "Not assessed". Open issues are counted once for every place, every open Critical issue is listed, and a list that is cut says how many of the total it shows.

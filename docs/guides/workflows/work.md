@@ -50,7 +50,7 @@ Records here have no lifecycle of their own: nothing moves between states.
 
 1. **Admin, Owner, Risk Analyst or Member** opens My Work → the server computes their issues, actions and the decisions approvalBlock lets them take → each decision links to its module, where it is decided through that module's route.
 2. **Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.
-3. **Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → decided in Vendors.
+3. **Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → every other active Admin and Owner is told in-app and has the decision in My tasks → decided in Vendors. The person who asked follows their own requests, for access and for a new vendor, under **My requests**, whichever modules their role opens: waiting, approved, or declined with the reason; every waiting one and the 5 newest decided ones of each kind.
 4. WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures
 5. **The owner of an issue, treatment action or AI system whose role cannot open its module** clicks Update in My tasks → adds a progress note, proposes the issue's closure (verified in Issues by someone else) or withdraws the proposal, marks the action done, or edits the AI system's description and triages its signals → each change is audited with "by the owner from My Work".
 
@@ -99,9 +99,14 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Vendor request; acknowledgement | — | none |
-| A vendor's reassessment is overdue (BP-025) | the company admins and the member who requested the vendor | a My Work task (and a weekly notice, see Third Parties) |
+| A new vendor is requested | every active admin and owner who may decide it, never the person who asked | in-app (opens Vendors) and a My Work task until it is decided |
+| A policy is acknowledged | — | none |
+| A vendor's reassessment is overdue (BP-025) | the company admins, and whoever requested the vendor when their role opens Third Parties | a My Work task (and a weekly notice, see Third Parties) |
 | An emergency policy change is in force without an approval (rejected, or not approved in time) | the company admins, until one of them decides (again when the normal approval they started goes back to draft or no longer has the text in force); the policy owner, while the draft of that approval waits to be submitted | a My Work task that opens the policy |
+| A person asks to join the company | the active Company Admins, until one of them decides | a My Work task (and a notice) |
+| A request the person made is decided, or ran out | the person who asked, once, in the module that holds the request | in-app |
+| A test Pass waits for sign-off | listed as a decision for everyone who may sign it off | My Work task |
+| An open item of an engagement's request list (PBC) names the person | listed as a task until it is received | My Work task |
 
 ## 9. Audit log events
 
@@ -128,7 +133,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **What appears in My Work?**
 
-Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. WS1: no Account security or Delegation tab any more: both are in Settings › Your account (Security, and Out of office & delegation for admins and owners), and the old links open them. Not listed: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI/API/assistant/integration approvals and second access approvals (see gap). On the Regulated plan a Compliance Lead also sees, in My tasks, every programme request they decide by that duty, including evidence deletion, control exceptions and emergency policy changes, with only the facts of the record it concerns (BP-003). A Risk Committee member sees, on either plan and whatever their role, the committee's risk acceptances: the risk, its scores, the rationale, the measures and any Board evidence, of that risk only.
+Tasks tab (server, GET ws/data/work): issues the person owns that are not closed; risk treatment actions assigned to them; for risk owners, risks with changes requested or expired acceptances; decisions they may take now: requests for a new vendor raised by others (admins and owners), risk reviews submitted by others (admins), Board evidence and risk imports, issue closures, external report distribution, vendor/trust/questionnaire four-eyes requests, policies where they are the named approver, and (admins/owners) a count of pending access requests. Plus My tasks from GET ws/data/me (policies to acknowledge, and policies to approve or publish as named approver or live delegate). Policies tab: published policies with acknowledgement. WS1: no Account security or Delegation tab any more: both are in Settings › Your account (Security, and Out of office & delegation for admins and owners), and the old links open them. Every other four-eyes request the person may decide is listed too: MFA reset and offboarding requests, evidence deletion, control exceptions, emergency policy changes, AI, API, assistant and integration approvals and second access approvals. Also listed, with who gets them: a request to join the company (company admins); a test Pass that waits for sign-off (everyone who may give it); an AI classification to confirm, an impact assessment to decide and an AI review to complete (an admin or owner who had no part in it); library answers to verify (one task with their number, for a second person); a questionnaire given to the person that is not answered yet; an open item of an audit's request list asked from them; a policy version returned to them; evidence they collected that was rejected; a commitment whose review is due; a risk they own whose periodic review is due. They follow the decision's own rule (lib/workItems.ts, shared with the demonstration), so nobody is shown a decision the server would refuse. On the Regulated plan a Compliance Lead also sees, in My tasks, every programme request they decide by that duty, including evidence deletion, control exceptions and emergency policy changes, with only the facts of the record it concerns (BP-003). A Risk Committee member sees, on either plan and whatever their role, the committee's risk acceptances: the risk, its scores, the rationale, the measures and any Board evidence, of that risk only.
 
 **Who decides approvals?**
 
@@ -154,6 +159,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - WS6: in the demonstration the record of what was shown to whom, the remarks and concerns and the private decision drafts live in browser memory and compare people by name; production stores them on the server (ws_records) and compares user ids.
 - Demo vendor requests live in browser memory and compare people by name; production stores them and compares user ids.
 - The owner path (Low batch 4b) works in the demonstration too (owner decision 2026-12-06): the same dialogs and the server's rules on the demo data in browser memory, with the owner matched by name; production compares user ids. A closure the owner proposes is listed in the verifier's My Work as in production; the demonstration lists only the issue.close four-eyes requests there, not the other four-eyes kinds production lists (risk Board evidence, risk import, report distribution, evidence deletion, control exceptions).
+- The demonstration has no review of a commitment, so My Work lists none there.
 
 ## Known gaps
 

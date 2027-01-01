@@ -17,7 +17,7 @@ import { GOVERNANCE, tierDefault, tierLimit } from "@/lib/governance";
 const DAY = 86_400_000;
 const T0 = Date.UTC(2027, 0, 15, DAILY_HOUR_UTC, 7);
 let clock = T0; let d: Deps; let store: MemoryStore; let dir: MemoryDirectory; let ACME = ""; let sent: MailMessage[] = [];
-const ids = { admin: "22222222-2222-4222-8222-222222222222", admin2: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444", auditor: "55555555-5555-4555-8555-555555555555" };
+const ids = { admin: "22222222-2222-4222-8222-222222222222", admin2: "33333333-3333-4333-8333-333333333333", member: "44444444-4444-4444-8444-444444444444", analyst: "66666666-6666-4666-8666-666666666666", auditor: "55555555-5555-4555-8555-555555555555" };
 
 beforeEach(async () => {
   clock = T0; sent = [];
@@ -27,7 +27,7 @@ beforeEach(async () => {
   d = { auth: new MemoryAuth(() => clock), store, dir, plat, sup: new MemorySupport(store, dir, plat), ws: new MemoryWsStore(store), files: new MemoryFileStore(),
     site: { origin: "https://app.example.test", rpId: "app.example.test" }, secret: "x".repeat(40), now: () => clock,
     mail: { provider: "resend", from: "noreply@example.test", send: async (m) => { sent.push(m); } } };
-  for (const [id, role, name] of [[ids.admin, "admin", "Ada Admin"], [ids.admin2, "admin", "Ben Admin"], [ids.member, "employee", "Eve Member"], [ids.auditor, "auditor", "Ola Auditor"]] as const) {
+  for (const [id, role, name] of [[ids.admin, "admin", "Ada Admin"], [ids.admin2, "admin", "Ben Admin"], [ids.member, "employee", "Eve Member"], [ids.analyst, "analyst", "Ana Analyst"], [ids.auditor, "auditor", "Ola Auditor"]] as const) {
     await store.insertProfile({ id, email: `${name.split(" ")[0].toLowerCase()}@acme.example.test`, person: name, status: "Active", requestedAt: clock });
     dir.addMember(ACME, id, role); await dir.touchMember(ACME, id, clock);
   }
@@ -56,18 +56,25 @@ describe("the dates", () => {
   });
 });
 
-const vendor = (id: string, over: object = {}) => ({ id, name: `Vendor ${id}`, cat: "Cloud", tier: "High", score: 70, status: "Active", gate: "Approved", nextReview: iso(T0 + 100 * DAY), certs: [], findings: [], monitoring: [], apps: [], reassessments: [], requestedById: ids.member, ...over });
+const vendor = (id: string, over: object = {}) => ({ id, name: `Vendor ${id}`, cat: "Cloud", tier: "High", score: 70, status: "Active", gate: "Approved", nextReview: iso(T0 + 100 * DAY), certs: [], findings: [], monitoring: [], apps: [], reassessments: [], requestedById: ids.analyst, ...over });
 
 describe("vendor reassessment (job 12)", () => {
-  it("announces the date 30 days ahead and on the day, once each, to the admins and the requester; a blocked vendor is not announced", async () => {
+  it("announces the date 30 days ahead and on the day, once each, to the admins and to who asked for the vendor when their role opens Vendors; a blocked vendor is not announced", async () => {
     await put("vendor", "V-1", vendor("V-1", { nextReview: iso(T0 + 30 * DAY) }));
     await put("vendor", "V-2", vendor("V-2", { nextReview: iso(T0 + 30 * DAY), gate: "Blocked" }));
+    await put("vendor", "V-3", vendor("V-3", { nextReview: iso(T0 + 90 * DAY), requestedById: ids.member }));
     await runTick(d, ["vendor-reassessment"]); await runTick(d, ["vendor-reassessment"]);
     expect(actions("vendor.reassessment.due").map((e) => e.target)).toEqual([`V-1 Vendor V-1 (High): reassessment is due in 30 days (${iso(T0 + 30 * DAY)})`]);
-    for (const id of [ids.admin, ids.admin2, ids.member]) expect(told(id)).toHaveLength(1);
+    for (const id of [ids.admin, ids.admin2, ids.analyst]) expect(told(id)).toHaveLength(1);
     at(30); await runTick(d, ["vendor-reassessment"]);
     expect(actions("vendor.reassessment.due").at(-1)!.target).toMatch(/is due \(/);
     expect(actions("vendor.reassessment.due")).toHaveLength(2);
+    expect(told(ids.member)).toEqual([]);
+  });
+  it("tells a Member who asked for a vendor nothing about its reviews and documents: they are the admins' work", async () => {
+    await put("vendor", "V-1", vendor("V-1", { nextReview: iso(T0 - 20 * DAY), requestedById: ids.member, certs: [{ id: "C-1", type: "SOC 2 Type II", expires: iso(T0 + 30 * DAY), recordedBy: "Ada Admin" }] }));
+    await runTick(d, ["vendor-reassessment", "vendor-document-expiry"]);
+    expect(told(ids.admin)).toHaveLength(2); expect(told(ids.analyst)).toEqual([]); expect(told(ids.member)).toEqual([]);
   });
   it("BP-025: once a week while it is late, escalated to all company admins from 14 days, and quiet again once an assessment moves the date", async () => {
     await put("vendor", "V-1", vendor("V-1", { nextReview: iso(T0) }));
@@ -76,7 +83,7 @@ describe("vendor reassessment (job 12)", () => {
     expect(actions("vendor.reassessment.due")).toHaveLength(1);
     expect(actions("vendor.reassessment.overdue").map((e) => e.target)).toEqual([`V-1 Vendor V-1 (High): reassessment 7 days overdue (due ${iso(T0)})`]);
     expect(actions("vendor.reassessment.escalated").map((e) => e.target)).toEqual([14, 21].map((n) => `V-1 Vendor V-1 (High): reassessment ${n} days overdue (due ${iso(T0)})`));
-    for (const id of [ids.admin, ids.admin2, ids.member]) {
+    for (const id of [ids.admin, ids.admin2, ids.analyst]) {
       expect(told(id)).toHaveLength(4);
       expect(told(id).filter((x) => x.startsWith("Escalated to all company admins:"))).toHaveLength(2);
     }
@@ -93,11 +100,11 @@ describe("vendor reassessment (job 12)", () => {
 
 describe("many vendors late at once (job 12)", () => {
   it("each person gets one notice for them all, a requester only for their own; one vendor keeps its own text", async () => {
-    for (let i = 0; i < 6; i++) await put("vendor", `V-${i}`, vendor(`V-${i}`, { nextReview: iso(T0 - (i < 5 ? 60 : 8) * DAY), requestedById: i < 2 ? ids.member : undefined }));
+    for (let i = 0; i < 6; i++) await put("vendor", `V-${i}`, vendor(`V-${i}`, { nextReview: iso(T0 - (i < 5 ? 60 : 8) * DAY), requestedById: i < 2 ? ids.analyst : undefined }));
     await runTick(d, ["vendor-reassessment"]); await runTick(d, ["vendor-reassessment"]);
     for (const id of [ids.admin, ids.admin2]) expect(told(id)).toEqual(["Escalated to all company admins: 5 vendor reassessments 14 or more days overdue: Vendor V-0, Vendor V-1, Vendor V-2 and 2 more. Record a reassessment for each in Vendors.",
       `Vendor reassessment 8 days overdue: Vendor V-5 (High tier, due ${iso(T0 - 8 * DAY)}). Record a reassessment in Vendors.`]);
-    expect(told(ids.member)).toEqual([expect.stringContaining("2 vendor reassessments 14 or more days overdue: Vendor V-0, Vendor V-1.")]);
+    expect(told(ids.analyst)).toEqual([expect.stringContaining("2 vendor reassessments 14 or more days overdue: Vendor V-0, Vendor V-1.")]);
     expect(actions("vendor.reassessment.escalated")).toHaveLength(5);
   });
   it("goes on in units of work that commit, and stops between two when the time is up, stamping only what it announced", async () => {
@@ -133,7 +140,15 @@ describe("vendor document expiry (job 13)", () => {
 });
 
 describe("AI system review (job 14)", () => {
+  it("an owner whose role does not open AI Governance is told to ask an admin, from My Work, and the admins hear of it at the same stage", async () => {
+    const due = iso(T0 + 30 * DAY); await put("ai-system", "AI-01", { id: "AI-01", name: "Support triage model", status: "Approved", ownerId: ids.member, lastReview: iso(T0 - 335 * DAY), nextReview: due }); await runTick(d, ["ai-system-review"]);
+    const to = (id: string) => store.notices.filter((n) => n.userId === id).map((n) => [n.text, n.link]);
+    expect(to(ids.member)).toEqual([[`AI system review is due in 30 days (${due}): Support triage model. Ask a company admin to start its review.`, "/ws/work"]]);
+    for (const id of [ids.admin, ids.admin2]) expect(to(id)).toEqual([[`AI system review is due in 30 days (${due}): Support triage model. Start its review in AI Governance.`, "/ws/ai/AI-01"]]);
+    await runTick(d, ["ai-system-review"]); expect(to(ids.admin)).toHaveLength(1);
+  });
   it("announces an approved system's review to its owner 30 days ahead, and to the admins on the day; others are not announced", async () => {
+    dir.memberships.find((m) => m.userId === ids.member)!.role = "owner"; // a role that opens AI Governance
     await put("ai-system", "AI-01", { id: "AI-01", name: "Support triage model", status: "Approved", ownerId: ids.member, lastReview: iso(T0 - 335 * DAY), nextReview: iso(T0 + 30 * DAY) });
     await put("ai-system", "AI-02", { id: "AI-02", name: "Draft model", status: "In review", ownerId: ids.member, lastReview: "", nextReview: "" });
     await runTick(d, ["ai-system-review"]);

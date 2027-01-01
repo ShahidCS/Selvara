@@ -7,7 +7,7 @@ import { downloadText } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
 import { useGo } from "@/lib/route";
 import { useLayer } from "@/hooks/useLayer";
-import { API_ON } from "@/lib/rbac";
+import { API_ON, modAllowed } from "@/lib/rbac";
 import { askReason } from "@/components/kit/ReasonDialog";
 import { runPack } from "@/components/kit/TableExport";
 import { ENGAGEMENT_REPORT } from "@/lib/reportPacks";
@@ -17,8 +17,9 @@ import { AddPbcForm, AuditReportBody, openDraftFinding, openEndAccess, openRaise
 import { hasRole } from "@/lib/sod";
 import { attempt } from "./util";
 import { SharedTab } from "./SharedTab";
+import { SnapshotDownload } from "./SnapshotDownload";
 import { AssignedAuditors } from "./AssignedAuditors";
-import { TestResultChip, engagementText, itemsText, openEngagementPeriod, openDrawSample, openGrantAccess, openRedrawSample, openTestResult } from "./EngagementForms";
+import { TestResultChip, engagementText, itemsText, openEngagementPeriod, openDrawSample, openGrantAccess, openRedrawSample, openTestFacts, openTestResult } from "./EngagementForms";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
 import { RecordStamps } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
@@ -72,7 +73,7 @@ export function AuditDetail({ id }: { id: string }) {
   const freeze = () => askReason(L, { title: `Freeze populations for ${a.name}?`, label: "", confirm: "Freeze populations",
     intro: <p style={{ margin: 0 }}>The {sh.controls.length} control(s), {sh.evidence.length} evidence item(s) and {sh.policies.length} polic{sh.policies.length === 1 ? "y" : "ies"} shared with this engagement are locked: nobody can change or delete them until the engagement is complete. What is shared, risk register snapshots included, is closed too: nothing can be withdrawn, and only evidence an auditor asks for through an evidence request can still be added. There is no unfreeze.</p>,
     run: async () => { await svc.freezePopulations(id); wsLog("audit.populations.frozen", a.name, "Audit"); bumpData(); return "Populations frozen for " + a.name; } });
-  const next = svc.nextStage(a); const nextIsComplete = next === "Complete";
+  const next = svc.nextStage(a); const nextIsComplete = next === "Complete"; const endsAccess = nextIsComplete && a.auditorAccess === "granted"; // completing also ends live access
   /* Completing locks the engagement, so it is confirmed first. Any other move happens at once and the toast offers Undo (the service checks
      and audits the undo as it does the move). */
   const undo = (from: string, to: string) => attempt(L, async () => {
@@ -103,8 +104,9 @@ export function AuditDetail({ id }: { id: string }) {
       })}><Icon name="download" />Export</button>
     </>);
 
+  const opensIssues = modAllowed(role, "ws", "issues"); // an External Auditor reads the issue number, no more (owner decision 2026-12-29)
   // findings: a column only for a field some finding has
-  const fDrafted = a.findings.some((f: any) => f.status === "Draft" && f.draftedBy), fRejected = a.findings.some((f: any) => f.status === "Rejected" && f.rejectedReason), fClosed = a.findings.some((f: any) => f.status === "Closed" && f.closedHow);
+  const fDrafted = a.findings.some((f: any) => f.draftedBy), fRejected = a.findings.some((f: any) => f.status === "Rejected" && f.rejectedReason), fClosed = a.findings.some((f: any) => f.status === "Closed" && f.closedHow);
   let body;
   if (tab === "over") {
     body = (
@@ -134,8 +136,7 @@ export function AuditDetail({ id }: { id: string }) {
           {API_ON && a.access?.auditor ? <p className="field help" style={{ margin: "0 0 8px" }}>{a.access.auditor}, {a.access.from} to {a.access.until}{a.access.endedAt ? ` (${a.access.revokeReason ? "revoked" : "ended"} ${a.access.endedAt} by ${a.access.endedBy}${a.access.revokeReason ? `: ${a.access.revokeReason}` : ""})` : ""}.{a.frozenAt ? ` Populations frozen ${String(a.frozenAt).slice(0, 10)} by ${a.frozenBy}.` : ""}</p> : null}
           <AssignedAuditors L={L} a={a} canManage={canManage} manageWhy={manageWhy} />
           {API_ON && a.snapshots?.length ? <div style={{ margin: "0 0 10px" }}><div className="sectitle" style={{ margin: "0 0 6px" }}>Risk register snapshots shared with the auditor</div>
-            {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash}
-              <button className="btn btn-ghost sm" {...dis(svc.whyCannotReadSnapshot())} onClick={() => attempt(L, async () => { downloadText(safeFileName(`${s.id}.json`), await svc.sharedSnapshot(id, s.id)); })}>Download</button></div>)}</div> : null}
+            {a.snapshots.map((s: any) => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", fontSize: "var(--type-body-sm-size)" }}><span className="num strong">{s.id}</span> {s.at} · {s.count} risks · SHA-256 {s.hash} <SnapshotDownload L={L} auditId={id} id={s.id} /></div>)}</div> : null}
           {canManage ? (
             <>
               <div className="btngrp">
@@ -146,7 +147,7 @@ export function AuditDetail({ id }: { id: string }) {
                 {a.auditorAccess === "ended" && a.stage === "Complete" && a.populationsFrozen ? <span className="field help" style={{ margin: 0, alignSelf: "center" }}>Engagement closed and locked.</span> : null}
               </div>
               {a.auditorAccess === "granted" && a.stage !== "Complete" && completeWhy ? <p className="field help" style={{ margin: "8px 0 0" }}>Cannot complete yet: {completeWhy}</p> : null}
-              <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed, deleted or withdrawn until it is complete, and only evidence an auditor asked for can still be added. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Complete & end auditor access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Complete & end auditor access completes the engagement and revokes the external auditor’s read access, including the items shared with them."} Revoke auditor access ends it now without completing the engagement.</p>
+              {a.stage !== "Complete" ? <p className="field help" style={{ margin: "8px 0 0" }}>{a.populationsFrozen ? "Populations are frozen: the controls, evidence and policies shared with this engagement cannot be changed, deleted or withdrawn until it is complete, and only evidence an auditor asked for can still be added. " : "Freezing populations locks the controls, evidence and policies shared with this engagement until it is complete, so the sampled records cannot change mid-audit. "}{API_ON ? "Complete & end auditor access completes the engagement and ends the auditor's access to it, including its framework and the items shared with them." : "Complete & end auditor access completes the engagement and revokes the external auditor’s read access, including the items shared with them."} Revoke auditor access ends it now without completing the engagement.</p> : null}
             </>
           ) : <p className="field help" style={{ margin: 0 }}>Read-only for your role. Management (admin/owner) manages auditor access, populations, stages and requests. Assigned auditors may raise information requests and draft findings; the lead auditor also closes requests and generates the report.</p>}
         </div></div>
@@ -203,7 +204,7 @@ export function AuditDetail({ id }: { id: string }) {
             {a.tests.map((t: any) => (
               <tr key={t.id}><td className="strong num">{t.id}</td><td className="num">{t.ctrl}</td><td>{t.procedure ?? ""}</td>
                 <td className="num">{t.population ? `${t.sample} of ${t.population}` : ""}{t.redraws?.length ? <div className="field help" style={{ margin: 0 }}>Drawn again {t.redraws.length === 1 ? "once" : `${t.redraws.length} times`}: {t.redraws.at(-1).reason}</div> : null}</td>
-                <td className="num" style={{ whiteSpace: "normal", minWidth: 120 }} title={t.seed ? `Seed ${t.seed}` : undefined}>{t.picked ? itemsText(t.picked) : ""}</td>
+                <td className="num" style={{ whiteSpace: "normal", minWidth: 120 }} >{t.picked ? <>{itemsText(t.picked)} <button className="btn btn-ghost sm" aria-label={`Details: ${t.id}`} onClick={() => openTestFacts(L, t)}><Icon name="eye" />Details</button></> : ""}</td>
                 <td><TestResultChip result={t.result} /></td><td>{t.note}</td>
                 {steps ? <td className="r">{svc.myTestStep(a, t) ? <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                   <button className="btn btn-secondary sm" {...dis(testingWhy)} aria-label={`Record result: ${t.id}`} onClick={() => openTestResult(L, a, t)}><Icon name="check" />Record result</button>
@@ -232,10 +233,10 @@ export function AuditDetail({ id }: { id: string }) {
                 <td className="strong num">{f.id}</td>
                 <td>{f.title}</td><td style={{ whiteSpace: "normal", minWidth: 200 }}>{f.rec || <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td><SeverityBars level={f.sev} /></td><td><StatusChip s={f.status} /></td>
-                {fDrafted ? <td>{f.status === "Draft" && f.draftedBy ? f.draftedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
+                {fDrafted ? <td>{f.draftedBy ? f.draftedBy : <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
                 {fRejected ? <td style={{ whiteSpace: "normal", minWidth: 180 }}>{f.status === "Rejected" && f.rejectedReason ? f.rejectedReason : <span style={{ color: "var(--muted)" }}>—</span>}</td> : null}
                 {fClosed ? (f.status === "Closed" && f.closedHow ? <><td style={{ whiteSpace: "nowrap" }}>{f.closedAt || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{f.closedBy || <span style={{ color: "var(--muted)" }}>—</span>}</td><td>{f.closedHow}</td></> : <><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td><td>{<span style={{ color: "var(--muted)" }}>—</span>}</td></>) : null}
-                <td className="num">{f.issue ? <Link href={`/ws/issues/${encodeURIComponent(f.issue)}`} onClick={(e) => { e.preventDefault(); go(`/ws/issues/${encodeURIComponent(f.issue)}`); }}>{f.issue}</Link> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
+                <td className="num">{f.issue ? !opensIssues ? f.issue : <Link href={`/ws/issues/${encodeURIComponent(f.issue)}`} onClick={(e) => { e.preventDefault(); go(`/ws/issues/${encodeURIComponent(f.issue)}`); }}>{f.issue}</Link> : <span style={{ color: "var(--muted)" }}>—</span>}</td>
                 <td className="r">{f.issue || f.status === "Closed" || f.status === "Rejected" ? null : (
                   <div className="btngrp" style={{ justifyContent: "flex-end" }}>
                     <button className="btn btn-ghost sm" {...dis(manageWhy)} onClick={() => promote(f.id)}><Icon name="plus" />{f.status === "Draft" ? "Accept into issue" : "Create issue"}</button>
@@ -255,7 +256,7 @@ export function AuditDetail({ id }: { id: string }) {
         <StageChip st={a.stage} />
         {!askWhy ? <IconAction icon="evidence" label="Request evidence" onClick={askEvidence} /> : null}
         <IconAction icon="reports" label="Generate report" {...dis(reportWhy)} onClick={report} />
-        {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy)} onClick={advance}><Icon name="check" />{nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
+        {a.stage !== "Complete" && next ? <button className="btn btn-primary" {...dis(manageWhy || (nextIsComplete ? completeWhy : null))} onClick={endsAccess ? end : advance}><Icon name="check" />{endsAccess ? "Complete & end auditor access" : nextIsComplete ? "Complete engagement" : `Move to ${next}`}</button> : null}
       </>}>
       <div className="card">
         <div className="c-head" style={{ padding: "0 8px" }}>

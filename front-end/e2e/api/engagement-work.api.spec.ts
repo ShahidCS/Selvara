@@ -66,7 +66,9 @@ test("a new lead gets earlier work only when it is handed over; a control test i
   await again.getByRole("button", { name: "Draw again" }).click(); await expect(again).toBeHidden({ timeout: 30_000 }); await expect(row.getByText("4 of 14")).toBeVisible({ timeout: 30_000 });
   await row.getByRole("button", { name: /^Record result/ }).click(); const res = p.getByRole("dialog", { name: /^Result of ET-\d+$/ });
   await expect(res.getByText(/^Sample of 4 from 14, items/)).toBeVisible(); await res.getByRole("button", { name: "Record result" }).click(); await expect(res).toBeHidden({ timeout: 30_000 });
-  await expect(row.getByText("Pass", { exact: true })).toBeVisible({ timeout: 30_000 }); await expect(row.getByRole("button")).toHaveCount(0);
+  await expect(row.getByText("Pass", { exact: true })).toBeVisible({ timeout: 30_000 }); await expect(row.getByRole("button", { name: /^(Record result|Draw again)/ })).toHaveCount(0);
+  await row.getByRole("button", { name: /^Details: ET-\d+$/ }).click(); const facts = p.getByRole("dialog", { name: /^Details of ET-\d+$/ }); // the sampled items, the seed, who drew it and who recorded the result
+  for (const x of ["Items", "Seed", "Sample drawn by", "Result recorded by"]) await expect(facts.getByText(x, { exact: true })).toBeVisible(); await p.keyboard.press("Escape"); await expect(facts).toBeHidden();
   expect(log(api, "audit.test.sample.redrawn")[0]).toContain("reason: Two meetings were left out of the population");
   await p.getByRole("button", { name: "Generate report" }).click(); const rep = p.getByRole("dialog", { name: "View audit report" });
   await expect(rep.getByRole("region", { name: "Control tests" })).toContainText("Sample 4 of 14"); await expect(rep.getByText("Draft findings left out of this report: 0")).toBeVisible();

@@ -153,7 +153,7 @@ describe("BP-037: each NDA acceptance is kept as its own record", () => {
     const { records, jordan, acc, ask, grant, accept, newNda, approve } = await customers(); const before = (await records()).map((x) => JSON.stringify(x));
     const kept = async () => { const now = (await records()).map((x) => JSON.stringify(x)); for (const x of before) expect(now).toContain(x); return now.length; };
     expect((await call("POST", `ws/trust/accounts/${(await acc()).id}/revoke`, { reason: "The contract has ended" }, jordan.c)).status).toBe(200); expect(await kept()).toBe(2);
-    const { c } = await ask("ana@customer.example"); await grant(); expect(await accept(c)).toBe(200); expect(await kept()).toBe(3);
+    clock += 1000; const { c } = await ask("ana@customer.example"); await grant(); expect(await accept(c)).toBe(200); expect(await kept()).toBe(3); // revoking signed them out
     await newNda({}); await approve("trust.nda"); expect(await accept(c, 1)).toBe(200); expect(await kept()).toBe(4);
   });
   it("cannot be changed or removed through the store", async () => {

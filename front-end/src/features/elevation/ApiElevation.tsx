@@ -6,6 +6,7 @@ import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { ELEVATION_REASON_MIN, elevationBlock } from "@/lib/rules";
 import { getAssertion, passkeysSupported } from "@/lib/webauthn";
 import { bumpData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/platform";
 
 /* Elevated Access in production (slice 3a): a platform super admin starts a time-boxed elevation with a reason and a ticket (60 minutes at
@@ -28,11 +29,12 @@ export function ApiElevation() {
     try {
       const ch = await svc.elevationChallenge();
       const assertion = await getAssertion({ challenge: ch.challenge, rpId: ch.rpId, allow: ch.allow });
-      await svc.startElevation(reason, t, Number(minutes), assertion); setReason(""); setTicket(""); bumpData(); L.toast(`Elevated for ${minutes} minutes`);
+      await svc.startElevation(reason, t, Number(minutes), assertion); setReason(unlessTyped(reason, "")); setTicket(unlessTyped(ticket, "")); bumpData(); L.toast(`Elevated for ${minutes} minutes`);
     }
     catch (x) { setErr(x instanceof DOMException ? "The passkey request was cancelled or timed out. Try again." : apiMessage(x, "Could not start the elevation")); }
     setBusy(false);
   };
+  const endOther = async () => { setBusy(true); try { await svc.endElevation(); bumpData(); L.toast("The other elevation ended. You can elevate here now."); } catch (x) { L.toast(apiMessage(x, "Could not end the elevation"), false); } setBusy(false); };
   const end = async () => { try { await svc.endElevation(); bumpData(); L.toast("Elevation ended"); } catch (x) { L.toast(apiMessage(x, "Could not end the elevation"), false); } };
   if (s.loaded && !s.canElevate) return <Page mod="elevation"><Empty icon="access" title="Support accounts do not elevate">You can browse the Admin Console. Changes are made by platform super admins, each with an elevated session.</Empty></Page>;
   return (
@@ -49,6 +51,8 @@ export function ApiElevation() {
             </dl>
             <button className="btn btn-secondary" onClick={end}>End now</button>
           </>
+        ) : s.elsewhere ? (
+          <div className="advisory" role="status"><Icon name="shieldcheck" /><span>You are elevated in another session (another tab, browser or device). An elevation works only in the session that started it. End it to elevate here; the end is recorded in the platform audit log. <button type="button" className="btn btn-secondary sm" style={{ marginInlineStart: 8 }} disabled={busy} onClick={() => void endOther()}>End the other elevation</button></span></div>
         ) : s.loaded ? (
           <form onSubmit={start} noValidate className="fields-cap">
             <p className="field help" style={{ marginTop: 0 }}>Changes in the Admin Console need an elevated session: one at a time, 60 minutes at most, with the reason and ticket recorded in the platform audit log. You confirm it with your passkey. Signing out ends it.</p>

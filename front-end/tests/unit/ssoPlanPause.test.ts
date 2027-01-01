@@ -21,6 +21,8 @@ const outsider = (name = "Sam Auditor", email = "sam@auditfirm.example") => x.pe
 const status = (id: string, to: "Active" | "Suspended") => { x.dir.memberships.find((m) => m.userId === id)!.status = to; };
 const invite = (email: string) => x.call("POST", "team/invitations", { email, role: "auditor" }, jordan.cookie);
 const count = () => ["paused", "held", "returned"].map((k) => x.log(`sso.requirement.${k}`).length);
+/** The emails saying that a session ended because single sign-on is required. */
+const mailed = () => x.outbox.filter((m) => /with single sign-on from now on/.test(m.subject)).map((m) => [m.to].flat().join());
 /** Nobody is on the break-glass list, as stored. */
 const nobodyListed = () => x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { const r = (await t.get<Record<string, unknown>>("sso-connection", "main"))!; await t.update("sso-connection", "main", { ...r.data, breakGlass: [] }, r.version); });
 const PAUSED = /requirement is paused/; const HELD = /requirement stays paused/; const BACK = /required again/;
@@ -65,13 +67,14 @@ describe("when the plan includes single sign-on again", () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const open = await x.signIn("casey@north.example"); await plan("Enterprise");
     expect(count()).toEqual([1, 0, 1]); for (const a of [jordan, casey]) expect(x.told(a.id, BACK)).toHaveLength(1);
     expect((await byPassword("casey@north.example")).status).toBe(409); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401);
+    expect(mailed()).toEqual(["casey@north.example"]); // once; a break-glass admin keeps their session
     expect((await byPassword("jordan@north.example")).status).toBe(200); expect((await view()).requirement).toBeNull();
   });
   it("the open password sessions end with the next daily job when that was interrupted; the return is recorded and told once", async () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const open = await x.signIn("casey@north.example"); const read = vi.spyOn(x.store, "sessionsOf").mockRejectedValueOnce(new Error("interrupted"));
     await plan("Enterprise"); expect(count()).toEqual([1, 0, 1]); expect(read).toHaveBeenCalled(); expect((await byPassword("casey@north.example")).status).toBe(409); expect(x.told(casey.id, BACK)[0].text).toMatch(/their other sessions are ended/);
-    await runTick(x.d, ["sso-requirement"]); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401); expect(x.log("sso.sessions.ended")).toHaveLength(1);
-    read.mockClear(); await runTick(x.d, ["sso-requirement"]); expect(read).not.toHaveBeenCalled(); expect(count()).toEqual([1, 0, 1]); expect(x.told(casey.id, BACK)).toHaveLength(1); // finished: nothing is read again
+    await runTick(x.d, ["sso-requirement"]); expect((await x.call("GET", "auth/session", {}, open)).status).toBe(401); expect(x.log("sso.sessions.ended")).toHaveLength(1); expect(mailed()).toEqual(["casey@north.example"]);
+    read.mockClear(); await runTick(x.d, ["sso-requirement"]); expect(read).not.toHaveBeenCalled(); expect(mailed()).toHaveLength(1); expect(count()).toEqual([1, 0, 1]); expect(x.told(casey.id, BACK)).toHaveLength(1); // finished: nothing is read again
   });
   it("covers every active member and tells every admin, also those the member list leaves out for its length", async () => {
     await x.setting(x.NORTH, "sso.enforce", "all"); await plan("Starter"); const open = await x.signIn("casey@north.example"); 

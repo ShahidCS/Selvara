@@ -5,7 +5,7 @@ export function DeadState({ onRestart }: { onRestart: () => void }) {
   return (
     <Section narrow={560} gap={10}>
       <H1>This link can&apos;t be used</H1>
-      <Lead>Ask your contact at {INVITE.customerName} to send a new request.</Lead>
+      <Lead>Open the link in your email again. If it still does not work, ask your contact at {INVITE.customerName} to send a new request.</Lead>
       <button type="button" className="btn btn-secondary sm" style={{ alignSelf: "flex-start", borderRadius: 999 }} onClick={onRestart}>Restart demo</button>
     </Section>
   );

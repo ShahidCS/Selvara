@@ -6,6 +6,7 @@ import { bumpData, useModState } from "@/lib/store";
 import { clampText } from "@/lib/security";
 import * as svc from "@/features/assistant/services/assistant";
 import { API_ON } from "@/lib/rbac";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { AskServer } from "./AskServer";
 
 const SUGG = ["Summarise open risks", "Draft a board summary", "What is failing for SOC 2?", "Explain our MFA and access posture", "Draft a policy review update"];
@@ -27,7 +28,7 @@ function AskDemo({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | nu
     try {
       await svc.ask(t);
       wsLog("assistant.draft.generated", t.slice(0, 60), "System");
-      setText(""); bumpData();
+      setText(unlessTyped(text, "")); bumpData();
     } catch { L.toast("Could not draft an answer", false); }
   };
   const copy = async (i: number) => {

@@ -86,3 +86,22 @@ export const presetQuestions = (tier: unknown): VendorQuestion[] => (presetFor(t
 export const PRESET_LABEL: Record<VendorPreset, string> = { full: `Full assessment (${FULL_QUESTIONS.length} questions)`, short: `Short assessment (${SHORT_QUESTIONS.length} questions)` };
 /** "Full assessment (40 questions), for Critical and High vendors" */
 export const presetText = (tier: unknown) => `${PRESET_LABEL[presetFor(tier)]}, for ${presetFor(tier) === "full" ? "Critical and High" : "Medium and Low"} vendors`;
+
+/* ---------- sending the questionnaire ---------- */
+/** The shortest time a contact gets to answer, and the usual one (days). */
+export const ANSWER_DAYS_MIN = 3; const ANSWER_DAYS_USUAL = 14;
+/** The answer date an emailed questionnaire is sent with, in days from now: never after the link stops working (`linkDays`, the company's
+ *  setting). Nothing given: the usual time, or the link's lifetime when that is shorter. */
+export function answerDaysInput(raw: unknown, linkDays: number): { days: number } | { error: string } {
+  const days = raw === undefined || raw === null || raw === "" ? Math.min(ANSWER_DAYS_USUAL, linkDays) : Math.round(Number(raw));
+  return days >= ANSWER_DAYS_MIN && days <= linkDays ? { days } : { error: `Choose an answer date ${ANSWER_DAYS_MIN} to ${linkDays} days ahead: the link in the email works for ${linkDays} days.` };
+}
+/** The answer dates offered: the usual steps the link lasts for, and its last day. */
+export const answerDayChoices = (linkDays: number): number[] => [...new Set([7, 14, 21, 30].filter((x) => x <= linkDays).concat(linkDays))];
+/** Whom a questionnaire goes to when no member has the Vendor role: that role is not given to new members. */
+export const SEND_BY_EMAIL = "Send the questionnaire by email to the vendor's contact.";
+/** What cancelling a questionnaire does for its contact: one sent by email ends with an email, while email is set up. */
+export const cancelledEffect = (byEmail: boolean, mail: boolean): string => !byEmail ? "The contact no longer sees it."
+  : `Its link stops working at once${mail ? ", and the contact is told by email without the reason." : ". Email is not set up, so tell the contact yourself."}`;
+export const MAIL_FIRST = "Email is not set up for this platform yet, so the questionnaire cannot go to the vendor's contact. Ask the platform team to set it up first.";
+export const NO_OTHER_MEMBER = (mail: boolean) => (mail ? "No other member has the Vendor role. Cancel this questionnaire, then send it by email to the vendor's new contact." : "No other member has the Vendor role, and email is not set up for this platform yet. Ask the platform team to set it up, then cancel this questionnaire and send it to the vendor's new contact by email.");

@@ -8,7 +8,9 @@ import { approve as engineApprove, reject as engineReject } from "@/lib/approver
 import { decisionWhy } from "@/lib/decisionWhy";
 import { guard, isoDay, reasonText, roleReason, samePerson, selfReason } from "@/lib/grcSod";
 import { closureSignedOff, issueContentBlock, issueDeleteBlock, issueHasWork, issueReasonBlock } from "@/lib/rulesWs";
+import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import { viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { wsPost } from "@/services/ws";
 import { followFindingDemo, nextId } from "@/services/audits";
 
@@ -59,14 +61,14 @@ export const whyCannotEditContent = (i: any): string | null => whyCannotWrite() 
 export const whyCannotReopen = (): string | null => roleReason("reopening an issue", "admin", "owner");
 
 /** `ownerId` (a member) and a due date (YYYY-MM-DD) in production; the demonstration keeps a typed owner and due text. */
-export interface IssueInput { title: string; sev: string; owner: string; due: string; ownerId?: string }
+export interface IssueInput { title: string; sev: string; owner: string; due: string; ownerId?: string; /** On creation: the control the issue is about, linked at once. */ control?: string }
 export function createIssue(input: IssueInput) {
   return viaApi(() => {
     guard(whyCannotWrite());
-    const me = getActor();
+    const me = getActor(); const about = input.control ? DATA.controls.find((c) => c.id === input.control) : undefined; if (input.control && !about) throw new SodError("That control was not found, or it is archived. Open the issue without it.");
     const id = nextId("R-", 60, DATA.issues);
-    DATA.issues.unshift({ id, title: input.title, sev: ISSUE_SEVS.includes(input.sev) ? input.sev : "High", status: "Open", owner: input.owner || me.name, due: input.due || "Due 14d", createdBy: me.name });
-    wsLog("issue.created", `${id} (${input.sev}) by ${me.name}`, "Control");
+    DATA.issues.unshift({ id, title: input.title, sev: ISSUE_SEVS.includes(input.sev) ? input.sev : "High", status: "Open", owner: input.owner || me.name, due: input.due || "Due 14d", createdBy: me.name, ...(about ? { linkedControls: [about.id] } : {}) });
+    wsLog("issue.created", `${id} (${input.sev}) by ${me.name}`, "Control"); if (about) wsLog("issue.linked", `${id} → ${about.id}`, "Control");
     return { id };
   }, () => post<{ id: string }>("/issues", input));
 }
@@ -122,7 +124,7 @@ export function setIssueStatus(id: string, status: string, reason = "") {
       i.closures = [...(i.closures ?? []), { ...(signed ? { closure: signed } : {}), ...(i.verification ? { verification: i.verification } : {}), ...(i.closedBy ? { closedBy: i.closedBy } : {}), reopenedBy: me, reopenedAt: isoDay(), reason: why }];
       delete i.verification; delete i.closure; delete i.closedBy;
     }
-    if (status === "Closed") i.closedBy = { by: me, at: isoDay() };
+    if (status === "Closed") { i.closedBy = { by: me, at: isoDay() }; delete i.rejected; }
     i.status = status; i.progressed = true;
     wsLog("issue.status.changed", `${i.id}: ${from} → ${status} by ${getActor().name}` + (status === "Closed" && samePerson(getActor().name, i.createdBy) ? " (closer is the creator)" : "") + (why ? `; reason: ${why}` : ""), "Control");
     if (status === "Closed") followFindingDemo(i.id, true, "closed"); else if (from === "Closed") followFindingDemo(i.id, false, "reopened");
@@ -134,9 +136,9 @@ export function proposeClosure(id: string, note: string) {
   return viaApi(() => {
     const i = need(id); guard(whyCannotProposeClose(i));
     if (!isHighSev(i.sev)) throw new SodError("Only High/Critical issues need verification; move the status directly.");
-    const n = reasonText(note, 10, "A description of the fix");
+    const n = reasonText(note, 10, "A description of the fix"); assertDeciders(["admin", "owner", "analyst"], [i.owner, i.assignee], NO_CLOSURE_VERIFIER);
     const a = requestApproval({ kind: "issue.close", title: `Verify closure of ${i.id} ${i.title}`, subject: i.id, payload: { issueId: i.id, note: n }, needs: 1, approverRoles: ["admin", "owner", "analyst"], forbid: [i.owner, i.assignee].filter(Boolean), ttlHours: 24 * 14 });
-    i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note: n };
+    i.closure = { approvalId: a.id, by: a.requestedBy, at: isoDay(), note: n }; delete i.rejected;
     wsLog("issue.closure.proposed", `${i.id} (${i.sev}) ${a.id} by ${a.requestedBy}`, "Control");
     return a.id;
   }, () => post<string>(`/issues/${enc(id)}/closure`, { note }));
@@ -145,7 +147,7 @@ export function decideClosure(id: string, decision: "verify" | "reject", note: s
   return viaApi(() => {
     const i = need(id); guard(whyCannotVerify(i)); const a = pendingClosure(i)!;
     const n = reasonText(note, 10, "A verification note"); const me = getActor().name;
-    if (decision === "reject") { engineReject(a.id, n); wsLog("issue.closure.rejected", `${i.id} ${a.id} by ${me}: ${n}`, "Control"); return false; }
+    if (decision === "reject") { engineReject(a.id, n); i.rejected = { by: me, at: isoDay(), note: n }; wsLog("issue.closure.rejected", `${i.id} ${a.id} by ${me}: ${n}`, "Control"); return false; }
     engineApprove(a.id, n);
     const from = i.status; i.status = "Closed"; i.verification = { by: me, at: isoDay(), note: n, approvalId: a.id, proposedBy: a.requestedBy };
     wsLog("issue.closed.verified", `${i.id} (${i.sev}): ${from} → Closed; proposed by ${a.requestedBy}, verified by ${me} (${a.id})`, "Control");

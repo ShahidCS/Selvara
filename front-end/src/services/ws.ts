@@ -13,7 +13,7 @@ import { setAcks, setFeedback } from "@/lib/me";
 import type { Actionable } from "@/lib/actionable";
 import { ACCESS_REQUESTS, ACCESS_REVIEWS, VENDOR_REQS } from "@/lib/requests";
 import { RISK_ENT, RISK_LIVE_AUDITS, RISK_PARTIES, RISK_SNAPSHOTS } from "@/lib/risk";
-import { riskNormRows, setAppetite } from "@/lib/riskData";
+import { riskNormRows, setAcceptRules, setAppetite } from "@/lib/riskData";
 import { sectionsOf } from "@/lib/trustSections";
 import { ANSWER_LIB, COMPANY_DOMAINS, INCIDENT, KB_DOCS, SCHED_PACKS, STANDARD_TERMS, TRUST, TRUST_FAQ, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
 import { API_ON, TITLE, allowedSpaces, modAllowed, setDutyMods } from "@/lib/rbac";
@@ -42,18 +42,18 @@ export interface WsVendorQ { id: string; vendorId: string; vendor: string; conta
   /** The preset of the vendor's tier when it was sent, and that tier (owner decision of 2026-12-06; missing on one sent before). */ preset?: VendorPreset; tier?: string;
   /** Sent by email and answered in the standalone vendor portal (group 8b). `questions`: its own copy of the questions it was sent with. */
   portal?: { email: string; /** how many colleagues of the contact are helping now */ colleagues?: number; due: string; expiresAt: number; linkLive: boolean; version: number; clarify: string[]; history: { version: number; at: number }[]; questions?: VendorQuestion[]; preset?: VendorPreset;
-    readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null }> } }
+    readiness: { unanswered: number; noEvidence: number; clar: number; ready: boolean }; items: Record<string, { answer: string; comment: string; file: { name: string; /** WS2 */ can?: import("@/lib/fileAccess").FileCan } | null; /** a "Yes" sent without the file it needs, because files could not be accepted */ noFile?: boolean }> } }
 /** The Trust Center as a member outside administration sees it (an admin's copy is the preview). A section the company does not publish is
  *  absent (security fix F1-02); documents under NDA are only counted until granted. */
 export interface WsTrustPublic { company: string; chatbot: boolean; faq?: { q: string; a: string }[]; subprocessors?: { name: string; purpose: string; region: string }[]; updates?: { at: string; title: string }[];
-  controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean }[]; ndaCount?: number;
-  account: { company: string; nda: string; access: string[] } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; /** BP-022: the company's own privacy notice ("" for none) */ privacyUrl?: string; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
+  controls?: [string, string][]; documents?: { id: string; name: string; access: string; file: boolean; open: boolean; type?: string; can?: import("@/lib/fileAccess").FileCan }[]; ndaCount?: number;
+  account: { company: string; nda: string; access: string[]; /** the day their documents end */ until?: string } | null; /** phase 3c: the NDA wording in force and its version */ ndaTerms?: { version: number; text: string }; /** BP-022: the company's own privacy notice ("" for none) */ privacyUrl?: string; myRequests: { resource: string; status: string; at: string }[]; subscribed: boolean }
 /** Group 5: auditors who can be given access, and the company audit log's verification and evidence packages. */
 export interface WsAuditLog { firstBad: number | null; verifiedAt: string | null; verifiedBy?: string; /** the entries the last verification read (missing: not known) */ checked?: number; packages: { id: string; at: string; by: string; entries: number; sha: string }[];
   /** GAP-072: the company's RoPA activities by the reference activity each was adopted from (the log's suggested "RoPA activity" column) */ ropa?: { id: string; template: string | null; status: string }[] }
 /** A vendor portal contact as admins and owners see them: the vendors they answer for, whether an authenticator app is set up, a pending reset. */
 export interface WsPortalContact { email: string; vendors: string[]; mfa: boolean; resetPending: string | null }
-export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean;
+export const g4Meta = createStore<{ contacts: { id: string; name: string }[]; vendorQs: WsVendorQ[]; /** email is set up (the vendor portal can be used) */ mail?: boolean; /** how many days a questionnaire link works (the company's setting) */ linkDays?: number;
   /** Vendor portal contacts (admins and owners). */ portalContacts?: WsPortalContact[];
   /** The anonymous public Trust Center page (group 8b), for admins and owners. */ trustPage?: { on: boolean; ref: string; since: string; by: string; pending: string | null; mail: boolean } | null;
   /** Phase 3c: the company's NDA in force and its versions, for admins and owners. */ trustNda?: { version: number; text: string; sha256: string; at: string; by: string; approvedBy?: string; /** BP-035: an approved version that starts later */ next?: { version: number; starts: string; again: boolean; approvedBy: string; sha256: string } | null; /** BP-035: the request waiting for a decision */ pending?: string | null; versions: { version: number; at: string; by: string; sha256: string }[] } | null;
@@ -106,14 +106,14 @@ const LOADERS: Record<string, (b: any, loaded?: Readonly<Record<string, boolean>
   },
   /** The risk register, its interested parties and snapshots; enterprise roll-ups are not kept in production yet. */
   risk(b) {
-    setAppetite(b.appetite); DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
+    setAppetite(b.appetite); setAcceptRules(b.acceptRules); DATA.risks = riskNormRows(b.risks); fill(RISK_PARTIES, b.parties); fill(RISK_SNAPSHOTS, b.snapshots); fill(RISK_ENT, []); fill(RISK_LIVE_AUDITS, b.liveAudits ?? []);
     setApprovals("risk", b.approvals);
   },
   issues(b) { DATA.issues = b.issues; setApprovals("issues", b.approvals); },
   reports(b) { DATA.reports = b.reports.map((x: any) => ({ ...x })); fill(SCHED_PACKS, b.schedules); fill(COMPANY_DOMAINS, b.domains ?? []); setApprovals("reports", b.approvals); },
   /** WS9: GET ws/data/actionable (see PATHS). */
   work(b) { wsMeta.set({ actionable: b }); },
-  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals("vendors", b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
+  vendors(b) { DATA.vendors = b.vendors; fill(VENDOR_REQS, b.requests); setApprovals("vendors", b.approvals); g4Meta.set({ contacts: b.contacts, vendorQs: b.questionnaires, mail: !!b.mail, linkDays: b.linkDays, portalContacts: b.portalContacts ?? [] }); setVendorRulesFromServer(b.settings); },
   questionnaires(b) {
     DATA.questionnaires = b.questionnaires; fill(ANSWER_LIB, b.answers); fill(KB_DOCS, b.docs); setApprovals("questionnaires", b.approvals);
     g4Meta.set({ assigned: b.assigned }); if (b.filesConfigured) wsMeta.set({ filesConfigured: true, ...(b.uploadMax ? { uploadMax: b.uploadMax } : {}) });
@@ -283,8 +283,8 @@ export function loadWorkspace(): Promise<void> {
 }
 
 /** After a change: a load already under way may have read the data before the change was made (the reload after a previous change, two
- *  quick clicks), so wait for it and load once more; changes made while that load runs share the next one. */
-async function reloadAfterChange(): Promise<void> {
+ *  quick clicks), so wait for it and load once more; the same before a notice opens its record. Changes made while that load runs share the next one. */
+export async function loadFresh(): Promise<void> {
   if (inflight) await inflight.catch(() => undefined);
   await loadWorkspace();
 }
@@ -317,7 +317,7 @@ const sendOnce = async <T,>(path: string, init0: RequestInit): Promise<T> => {
     if (!(e instanceof ApiError && e.status === 403 && e.message === STEP_UP) || !(await askPassword())) throw e;
     out = await apiFetch<T>(path, init);
   }
-  await reloadAfterChange(); return out;
+  await loadFresh(); return out;
 };
 /** A change on the server, then a reload of the workspace data so every screen shows the result. */
 export const wsPost = <T,>(path: string, body: unknown = {}) => send<T>(path, { method: "POST", body: JSON.stringify(body) });
@@ -331,5 +331,5 @@ async function uploadOnce<T>(path: string, file: File): Promise<T> {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/octet-stream", Accept: "application/json", ...(v === null ? {} : { "X-Record-Version": String(v) }) }, body: file,
   }, UPLOAD_TIMEOUT_MS);
   if (!res.ok) { let m = `${res.status} ${res.statusText}`; let code: string | undefined; try { const j = await res.json(); if (j && typeof j.error === "string") m = j.error; if (j && typeof j.code === "string") code = j.code; } catch { /* no JSON */ } throw new ApiError(res.status, m, code); }
-  const out = (res.status === 204 ? undefined : await res.json()) as T; await reloadAfterChange(); return out;
+  const out = (res.status === 204 ? undefined : await res.json()) as T; await loadFresh(); return out;
 }

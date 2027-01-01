@@ -26,7 +26,7 @@ export type PlatformRole = "super" | "support";
 export type ApprovalStatus = "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired";
 export interface ApprovalVote { by: string; byName: string; at: number; reason: string }
 /** A four-eyes request in a company (approvals and approval_votes, migration 0003). `subject` is the member's id (team-role) or email (team-invite). */
-export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; votes: ApprovalVote[] }
+export interface ApprovalRow { id: string; kind: string; title: string; subject: string | null; payload: Record<string, unknown>; needs: number; approverRoles: string[]; forbid: string[]; requestedBy: string; requestedByName: string; status: ApprovalStatus; createdAt: number; expiresAt: number; decidedReason?: string; /** Who rejected it (their name now); unknown for an older one. */ rejectedBy?: string; votes: ApprovalVote[] }
 export interface NewApproval { kind: "team-role" | "team-invite" | "team-owner" | "team-setting" | "team-duty" | "team-retention" | "team-hold" | "team-network" | "team-resume"; title: string; subject: string; payload: Record<string, unknown>; needs: 1 | 2; approverRoles: string[]; forbid: string[]; ttlMs: number }
 /** GAP-064: one of a company's trusted office networks, approved by a second company admin (migration 0029; lib/trustedNets.ts). */
 export interface TrustedNetRow { id: string; net: string; label: string; requestedBy: string; approvedBy: string; at: number }
@@ -46,6 +46,10 @@ export interface Directory {
   companiesOf(userId: string): Promise<{ company: Company; role: string }[]>;
   /** Whether the person is still a member of any company, active or suspended (BP-028): not offboarded, so not erased (erasure.ts). */
   holdsMembership(userId: string): Promise<boolean>;
+  /** Whether the person is an active member of a company whose workspace is paused: suspended, or closing (which suspends it). */
+  inPausedCompany(userId: string): Promise<boolean>;
+  /** The names of the companies in which the person's membership is suspended, for the person themselves once they have proved who they are. */
+  suspendedIn(userId: string): Promise<string[]>;
   /** Whether the person belongs to more than one company, counting every membership that can come back: active or suspended, in a company
    *  that is not closed (a suspended or closing company may be opened again). One that ended, or was never accepted, does not count. */
   inSeveralCompanies(userId: string): Promise<boolean>;
@@ -56,6 +60,8 @@ export interface Directory {
   companyByCode(code: string): Promise<string | null>;
   /** Adds a pending membership (or reopens a removed one). False when the person already has one. */
   requestToJoin(tenantId: string, userId: string, at: number, entry: AuditRow): Promise<boolean>;
+  /** Every member of the company (with this status, when given), by name: rules, jobs and notices read them, so none is ever left out. A page
+   *  that lists people shows the first MEMBER_LIST_MAX of them. */
   members(tenantId: string, actorId: string, status?: MemberStatus): Promise<MemberRow[]>;
   /** Active members whose address is in none of these domains, by name (server/sso/enforce.ts). */
   membersOutside(tenantId: string, domains: readonly string[]): Promise<{ name: string; email: string }[]>;
@@ -122,9 +128,10 @@ export interface Directory {
    *  so none is approved for them should they be created again. Returns how many. */
   withdrawAccessRequests(tenantId: string, subject: string, log: Log): Promise<number>;
   invitations(tenantId: string, actorId: string): Promise<InvitationRow[]>;
-  /** GAP-065: marks the company's pending Team requests and invitations past their expiry Expired, oldest first and at most 50 of each, each
-   *  with its entry (approval.<kind>.expired, member.invitation.expired), in one transaction. Rows another request holds are skipped. */
-  sweepTeam(tenantId: string, actorId: string, at: number, log: Log): Promise<{ requests: number; invitations: number }>;
+  /** GAP-065: marks the company's pending invitations past their expiry Expired, oldest first and at most 50, each with its entry
+   *  (member.invitation.expired), in one transaction. Rows another request holds are skipped. Returns how many. Its Team requests are marked
+   *  by expiry.ts sweepTeam, which tells whoever asked. */
+  sweepInvitations(tenantId: string, actorId: string, at: number, log: Log): Promise<number>;
   /** A new pending invitation (72 hours). Null when one is already pending for the email. */
   createInvitation(tenantId: string, actorId: string, inv: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow): Promise<string | null>;
   /** Replaces the invitation's link (the old one stops working). Null when it is not pending or has expired. */
@@ -182,7 +189,7 @@ const ROLE_CHANGED = "The member's role or status changed since the request, or 
 /** The requests that give one person more access. */
 const ACCESS_KINDS = ["team-role", "team-duty"];
 export const TEAM_KINDS = ["team-role", "team-invite", "team-owner", "team-setting", "team-duty", "team-retention", "team-hold", "team-network", "team-resume"];
-/** GAP-065: the most requests, and the most invitations, one Team sweep marks; the rest wait for the next read. */
+/** GAP-065: the most invitations one sweep marks; the rest wait for the next read. */
 export const TEAM_SWEEP_MAX = 50;
 const INVITE_MS = INVITE_TTL_H * 3600_000;
 const facts = (a: ApprovalRow) => ({ status: a.status, expiresAt: a.expiresAt, approverRoles: a.approverRoles, requestedBy: a.requestedBy, forbid: a.forbid, votes: a.votes.map((v) => v.by) });
@@ -196,7 +203,10 @@ export function refuse(a: ApprovalRow | undefined, actor: { id: string; role: st
 }
 export const names = (a: ApprovalRow, extra?: string) => [...a.votes.map((v) => v.byName), ...(extra ? [extra] : [])].join(", ");
 
-const LIMIT = 500;
+/** The most people one page lists (Members, People, the requests to join). A limit of the page only: no rule reads a list cut at it. */
+export const MEMBER_LIST_MAX = 500;
+/** The most invitations the Invitations list reads, newest first. */
+const INVITATION_LIST_MAX = 500;
 /** BP-008: the most people who left that one leavers check compares; with more, the check cannot pass. */
 export const LEAVERS_MAX = 5000;
 export const auditSql = "insert into audit_log (at_ms, actor, action, target, cat, space, ip, tenant_id, actor_id, record_kind, record_id, on_behalf_of, changes) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)";
@@ -220,6 +230,15 @@ export class PgDirectory implements Directory {
   }
   async holdsMembership(userId: string) {
     return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships where user_id = $1 and status in ('Active', 'Suspended') limit 1", [userId]))).length > 0;
+  }
+  async inPausedCompany(userId: string) {
+    return (await this.db.tx({ tenantId: null, userId }, (q) => q.query("select 1 from memberships m join tenants t on t.id = m.tenant_id where m.user_id = $1 and m.status = 'Active' and t.status = 'Suspended' limit 1", [userId]))).length > 0;
+  }
+  async suspendedIn(userId: string) {
+    // the membership is the person's to read, the company is not (0004): its name comes from the company's own context
+    const ids = await this.db.tx({ tenantId: null, userId }, (q) => q.query<{ tenant_id: string }>("select tenant_id from memberships where user_id = $1 and status = 'Suspended'", [userId]));
+    const names: string[] = []; for (const x of ids) { const { company } = await this.joinPolicy(String(x.tenant_id)); if (company) names.push(company); }
+    return names.sort((a, b) => a.localeCompare(b));
   }
   async inSeveralCompanies(userId: string) {
     // the person's own memberships; a company they are suspended in is not theirs to read (0004), so it counts by the membership alone (closing
@@ -247,7 +266,7 @@ export class PgDirectory implements Directory {
   async members(tenantId: string, actorId: string, status?: MemberStatus) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(
       `select m.user_id, p.person, p.email, m.role, m.status, m.created_ms, m.decided_ms, m.designation, m.duties, m.last_active_ms, m.manager, m.reason from memberships m join profiles p on p.id = m.user_id
-       where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person limit ${LIMIT}`, [tenantId, status ?? null]));
+       where m.tenant_id = $1 and ($2::text is null or m.status = $2) order by p.person, m.user_id`, [tenantId, status ?? null]));
     return r.map(row);
   }
   async membersOutside(tenantId: string, domains: readonly string[]) {
@@ -442,7 +461,7 @@ export class PgDirectory implements Directory {
   private async vote(q: Tx, tenantId: string, a: ApprovalRow, actor: { id: string; role: string }, approve: boolean, reason: string, at: number, log: Log): Promise<Outcome> {
     const id = a.id;
     if (!approve) {
-      await q.query("update approvals set status = 'Rejected', decided_reason = $2 where id = $1", [id, reason]);
+      await q.query(REJECT_SQL, [id, reason, actor.id]);
       await q.query(auditSql, auditArgs(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)));
       return { ok: true, status: "Rejected" };
     }
@@ -471,18 +490,16 @@ export class PgDirectory implements Directory {
   }
   async invitations(tenantId: string, actorId: string) {
     const r = await this.db.tx({ tenantId, userId: actorId }, (q) => q.query(`select i.id, i.email, i.role, i.status, coalesce(p.person, '') as person, i.created_ms, i.expires_ms, i.link_ms, i.approval_id
-      from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit ${LIMIT}`, [tenantId]));
+      from invitations i left join profiles p on p.id = i.invited_by where i.tenant_id = $1 order by i.created_ms desc limit $2`, [tenantId, INVITATION_LIST_MAX]));
     return r.map(inv);
   }
-  async sweepTeam(tenantId: string, actorId: string, at: number, log: Log) {
+  async sweepInvitations(tenantId: string, actorId: string, at: number, log: Log) {
     return this.db.tx({ tenantId, userId: actorId }, async (q) => {
-      const reqs = await loadWsPendingApprovals(q, tenantId, TEAM_KINDS, true, at, TEAM_SWEEP_MAX);
-      for (const a of reqs) { await q.query("update approvals set status = 'Expired' where id = $1", [a.id]); await q.query(auditSql, auditArgs(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`))); }
       const inv = await q.query<{ id: string; email: string; role: string; created_ms: string }>(`update invitations i set status = 'Expired', decided_ms = i.expires_ms from (
           select id from invitations where tenant_id = $1 and status = 'Pending' and expires_ms <= $2 order by created_ms, id limit $3 for update skip locked
         ) x where i.id = x.id returning i.id, i.email, i.role, i.created_ms`, [tenantId, at, TEAM_SWEEP_MAX]);
       for (const x of inv.sort((a, b) => Number(a.created_ms) - Number(b.created_ms) || a.id.localeCompare(b.id))) await q.query(auditSql, auditArgs(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)));
-      return { requests: reqs.length, invitations: inv.length };
+      return inv.length;
     });
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
@@ -681,15 +698,22 @@ export async function loadWsPendingApprovals(q: Tx, tenantId: string, kinds: str
     order by a.created_ms, a.id limit $5${expired ? " for update of a skip locked" : ""}`, [tenantId, kinds, expired, now, Math.max(1, Math.min(10_000, Math.floor(limit)))]);
   return approvalRows(q, rows);
 }
+/** Rejects a request. Votes hold approvals only, so who rejected goes with the request, by id: `approvalRows` reads their name from the profile, as
+ *  a vote's, and takes the id out of the payload again. */
+export const REJECT_SQL = "update approvals set status = 'Rejected', decided_reason = $2, payload = payload || jsonb_build_object('rejectedBy', $3::text) where id = $1";
 /** The requests' rows with their votes, as the server uses them. */
 async function approvalRows(q: Tx, rows: Record<string, unknown>[]): Promise<ApprovalRow[]> {
   if (!rows.length) return [];
   const votes = await q.query(`select v.approval_id, v.by_user, coalesce(p.person, '') as person, v.at_ms, v.reason from approval_votes v left join profiles p on p.id = v.by_user
     where v.approval_id = any($1::uuid[]) order by v.at_ms`, [rows.map((r) => r.id)]);
+  const rejecter = (r: Record<string, unknown>) => { const by = r.status === "Rejected" ? (r.payload as Record<string, unknown> | null)?.rejectedBy : null; return typeof by === "string" && UUID_SHAPE.test(by) ? by : ""; };
+  const ids = [...new Set(rows.map(rejecter).filter(Boolean))];
+  const names = new Map(ids.length ? (await q.query<{ id: string; person: string }>("select id, person from profiles where id = any($1::uuid[])", [ids])).map((p) => [p.id, p.person]) : []);
+  const plain = (payload: unknown) => { const { rejectedBy: _by, ...rest } = (payload ?? {}) as Record<string, unknown>; return void _by, rest; };
   return rows.map((r) => ({
-    id: String(r.id), kind: String(r.kind), title: String(r.title), subject: (r.subject_ref as string | null) ?? null, payload: (r.payload ?? {}) as Record<string, unknown>,
+    id: String(r.id), kind: String(r.kind), title: String(r.title), subject: (r.subject_ref as string | null) ?? null, payload: plain(r.payload),
     needs: Number(r.needs), approverRoles: r.approver_roles as string[], forbid: (r.forbid as string[]) ?? [], requestedBy: String(r.requested_by), requestedByName: String(r.requester),
-    status: r.status as ApprovalStatus, createdAt: Number(r.created_ms), expiresAt: Number(r.expires_ms), decidedReason: (r.decided_reason as string | null) ?? undefined,
+    status: r.status as ApprovalStatus, createdAt: Number(r.created_ms), expiresAt: Number(r.expires_ms), decidedReason: (r.decided_reason as string | null) ?? undefined, ...(names.get(rejecter(r)) ? { rejectedBy: names.get(rejecter(r)) } : {}),
     votes: votes.filter((v) => v.approval_id === r.id).map((v) => ({ by: String(v.by_user), byName: String(v.person), at: Number(v.at_ms), reason: String(v.reason) })),
   }));
 }
@@ -811,6 +835,7 @@ export class MemoryDirectory implements Directory {
   /** Inside a workspace unit of work every call is refused as a second connection (connGuard.ts), except ending or suspending a membership and reading
    *  one for the acting member, which join it in the database (Db.within) when they act for the same company and person. */
   constructor(private store: Store) {
+    (store as MemoryStore).teamRequests = () => this.requests;
     (store as MemoryStore).memberRoles = (tenantId) => this.memberships.filter((m) => m.tenantId === tenantId && m.status === "Active").map((m) => ({ userId: m.userId, role: m.role }));
     guardStandIn(this, "dir", {
       removeMember: (tenantId: string, actorId: string) => [tenantId, actorId],
@@ -859,6 +884,8 @@ export class MemoryDirectory implements Directory {
     return this.memberships.filter((m) => m.userId === userId && m.status === "Active").flatMap((m) => { const c = this.company(m.tenantId); return c ? [{ company: c, role: m.role }] : []; })
       .sort((a, b) => a.company.name.localeCompare(b.company.name));
   }
+  async inPausedCompany(userId: string) { return this.memberships.some((m) => m.userId === userId && m.status === "Active" && this.companies.get(m.tenantId)?.status === "Suspended"); }
+  async suspendedIn(userId: string) { return this.memberships.filter((m) => m.userId === userId && m.status === "Suspended").flatMap((m) => this.companies.get(m.tenantId)?.name ?? []).sort((a, b) => a.localeCompare(b)); }
   async inSeveralCompanies(userId: string) { return this.memberships.filter((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended") && this.companies.get(m.tenantId)?.status !== "Closed").length > 1; }
   async holdsMembership(userId: string) { return this.memberships.some((m) => m.userId === userId && (m.status === "Active" || m.status === "Suspended")); }
   async membership(tenantId: string, userId: string) {
@@ -1012,7 +1039,7 @@ export class MemoryDirectory implements Directory {
     const a = this.requests.find((x) => x.tenantId === tenantId && x.id === id);
     if (a && a.status === "Pending" && a.expiresAt <= at) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const no = refuse(a, actor, at); if (no || !a) return no!;
-    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
+    if (!approve) { a.status = "Rejected"; a.decidedReason = reason; a.rejectedBy = await this.person(actor.id); await this.store.audit(log(`approval.${a.kind}.rejected`, `${a.title} (${a.id}); reason: ${reason}`)); return { ok: true, status: "Rejected" }; }
     const who = await this.person(actor.id);
     if (a.votes.length + 1 < a.needs) { a.votes.push({ by: actor.id, byName: who, at, reason }); await this.store.audit(log(`approval.${a.kind}.approval.recorded`, approvalRecordedText(a, reason))); return { ok: true, status: "Pending" }; }
     const p = a.payload; const approvers = names(a, who);
@@ -1108,13 +1135,11 @@ export class MemoryDirectory implements Directory {
   }
   private view(x: (typeof this.invites)[number]): InvitationRow { const { tenantId: _t, tokenHash: _h, invitedById: _i, ...v } = x; void _t; void _h; void _i; return { ...v }; }
   async invitations(tenantId: string) { return this.invites.filter((x) => x.tenantId === tenantId).map((x) => this.view(x)); }
-  async sweepTeam(tenantId: string, _actorId: string, at: number, log: Log) {
+  async sweepInvitations(tenantId: string, _actorId: string, at: number, log: Log) {
     const oldest = <T extends { createdAt: number; id: string }>(a: T, b: T) => a.createdAt - b.createdAt || a.id.localeCompare(b.id);
-    const reqs = this.requests.filter((a) => a.tenantId === tenantId && a.status === "Pending" && a.expiresAt <= at && TEAM_KINDS.includes(a.kind)).sort(oldest).slice(0, TEAM_SWEEP_MAX);
-    for (const a of reqs) { a.status = "Expired"; await this.store.audit(log(`approval.${a.kind}.expired`, `${a.title} (${a.id})`)); }
     const inv = this.invites.filter((x) => x.tenantId === tenantId && x.status === "Pending" && x.expiresAt <= at).sort(oldest).slice(0, TEAM_SWEEP_MAX);
     for (const x of inv) { x.status = "Expired"; await this.store.audit(log("member.invitation.expired", `${x.email} (${x.role}); ${x.id}`)); }
-    return { requests: reqs.length, invitations: inv.length };
+    return inv.length;
   }
   async createInvitation(tenantId: string, actorId: string, i: { email: string; role: string; tokenHash: string | null; approvalId?: string }, at: number, entry: AuditRow) {
     const id = await this.addInvite(tenantId, actorId, i, at); if (id) await this.store.audit({ ...entry, target: `${entry.target}; ${id}` }); return id;

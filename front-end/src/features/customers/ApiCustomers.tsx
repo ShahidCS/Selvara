@@ -1,39 +1,49 @@
 import { useEffect, useState } from "react";
-import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon, Chip } from "@/components/ui";
+import { DataTable, Empty, Page, StatusChip, type DTColumn, RowActions, Icon, Chip, Skeleton } from "@/components/ui";
 import { useLayer } from "@/hooks/useLayer";
-import { ELEVATE_TEXT, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { ELEVATE_TEXT, elevationLock, ServerElevationBanner, useServerElevation, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, LegalHoldNote, notSentText, RequestsTable, utcMin } from "@/components/kit/serverRequests";
+import { ResetFacts } from "@/components/kit/ResetFacts";
+import { closeHoldWhy } from "@/lib/retention";
 import { REASON_MIN, reasonBlock } from "@/lib/rules";
 import { isEmail } from "@/lib/security";
 import { labelOf, settingDef } from "@/lib/governance";
 import { bumpData, useData, useModState } from "@/lib/store";
+import { tabNamed, useNameRecord } from "@/lib/recordName";
+import { useRouteAgain } from "@/lib/route";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/platform";
 import { ApiSupportSessions } from "./ApiSupportSessions";
 import { SupportQuestions } from "./SupportQuestions";
+import { GovernanceForm } from "./GovernanceForm";
 
 /* Customers & Usage in production (slice 3a): the companies on the platform, with member counts only (no member names). An elevated platform
    super admin asks to create, suspend or reactivate a company; another super admin approves under Requests, and only then does it happen. A
    new company's first admin joins with a link the platform creates once the company exists. Support access (slice 3b): read-only sessions in a
    company that gave a support grant. Billing, plans and usage are later slices. */
-const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], ["assisted", "Assisted requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
+const ASSISTED = "assisted"; // super admins only, as the server's list
+const VIEWS: [string, string][] = [["companies", "Companies"], ["requests", "Requests"], [ASSISTED, "Assisted requests"], ["closures", "Closures"], ["support", "Support access"], ["questions", "Support questions"]];
 /** GAP-078: why Invite first admin is unavailable while the company has an open admin invitation. */
 const ADMIN_INVITE_OPEN = "An admin invitation is open: send it with Email first admin. A new first admin can be invited once it runs out, 72 hours after it was created.";
 
-export function ApiCustomers() {
+export function ApiCustomers({ param }: { param?: string | null }) {
   const s = useServerElevation();
   const [v, setV] = useModState<string>("customers.api.view", "companies");
-  // the support inbox email links to ?view=questions
-  useEffect(() => { const q = new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [setV]);
-  const view = VIEWS.some((x) => x[0] === v) ? v : "companies";
+  // a link to one tab: /admin/customers/requests (notices and emails), or the support inbox email's older ?view=questions
+  const again = useRouteAgain();
+  useEffect(() => { const q = param || new URLSearchParams(window.location.search).get("view"); if (q && VIEWS.some((x) => x[0] === q)) setV(q); }, [param, setV, again]);
+  const views = VIEWS.filter((x) => x[0] !== ASSISTED || s.canElevate); const view = views.some((x) => x[0] === v) ? v : "companies";
+  useNameRecord(...tabNamed(VIEWS, param, view));
+  const wait = v === ASSISTED && !s.loaded; // its tab shows once the page knows who is asking
   return (
     <Page mod="customers" sub="Companies on the platform. Changes need an elevated session and a second platform super admin's approval.">
-      <ServerElevationBanner s={s} />
+      <ServerElevationBanner s={s} support="Support accounts answer support questions and open support sessions here. An elevated platform super admin makes every other change." />
       <div className="card">
-        <div className="c-head"><div className="seg" role="tablist" data-tour="customers-views">{VIEWS.map((x) => <button key={x[0]} role="tab" aria-selected={view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
+        <div className="c-head"><div className="seg" role="tablist" data-tour="customers-views">{views.map((x) => <button key={x[0]} role="tab" aria-selected={!wait && view === x[0]} onClick={() => setV(x[0])}>{x[1]}</button>)}</div></div>
         <div className="c-body scroll">
-          {view === "companies" ? <Companies s={s} /> : view === "assisted" ? <Assisted s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions /> : view === "questions" ? <SupportQuestions /> : (
-            <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest}
-              note="Creating, suspending, reactivating or closing a company, cancelling a closure, and inviting a new first admin need a second platform super admin, each in an elevated session. Nobody approves their own request. A request expires after 24 hours." />
+          {wait ? <Skeleton /> : view === "companies" ? <Companies s={s} openClosures={() => setV("closures")} /> : view === ASSISTED ? <Assisted s={s} /> : view === "closures" ? <Closures s={s} /> : view === "support" ? <ApiSupportSessions s={s} /> : view === "questions" ? <SupportQuestions /> : (
+            <RequestsTable id="platform-requests-api" load={svc.listPlatformRequests} decide={svc.decidePlatformRequest} withdrawLock={(a) => (svc.WITHDRAW[a.kind] ? undefined : elevationLock(s))}
+              note="Creating, suspending, reactivating or closing a company, cancelling a closure, inviting a new first admin, erasing an account, switching on retention deletion and recording an audit chain repair need a second platform super admin, each in an elevated session. Nobody approves their own request. You may withdraw your own; an MFA reset, a password recovery or a log export needs no elevation for that. A request expires after 24 hours." />
           )}
         </div>
       </div>
@@ -43,9 +53,9 @@ export function ApiCustomers() {
 
 /* ---------- platform-assisted approval (decision 4, migration 0034; SOD_MATRIX section 23) ---------- */
 const DASH = <span style={{ color: "var(--muted)" }}>—</span>;
-const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting" };
+const KIND_LABEL: Record<svc.AssistedRequest["kind"], string> = { "team-invite": "Invitation", "team-role": "Role grant", "team-owner": "Company Owner transfer", "team-setting": "Single sign-on setting", "mfa-reset-member": "MFA reset", "password-recovery-member": "Password recovery" };
 /** A company with no second admin cannot decide its own invitation or grant of a privileged role, a transfer of its Company Owner role, or
- *  a change of "Single sign-on required" (migration 0043):
+ *  a change of "Single sign-on required" (migration 0043), nor a member's MFA reset or password recovery that nobody else there could approve (0052):
  *  an elevated super admin decides it here, with a reason, after checking with the company outside Selvara. The request only, never the
  *  company's workspace. */
 function Assisted({ s }: { s: ElevationState }) {
@@ -64,7 +74,7 @@ function Assisted({ s }: { s: ElevationState }) {
     { key: "change", header: "Role or setting", value: (a) => change(a), emptyWhen: (a) => !change(a), render: (a) => change(a) || DASH },
     { key: "by", header: "Requested by", value: (a) => a.requester, render: (a) => a.requester },
     { key: "when", header: "Expires", nowrap: true, value: (a) => a.expiresAt, render: (a) => <span className="num">{utcMin(a.expiresAt)}</span> },
-    { key: "act", header: "Actions", render: (a) => (a.block || s.locked ? <span className="field help" style={{ margin: 0 }}>{a.block ?? ELEVATE_TEXT}</span> : (
+    { key: "act", header: "Actions", render: (a) => (a.block || s.locked ? <span className="field help" style={{ margin: 0 }}>{a.block ?? elevationLock(s)}</span> : (
       <RowActions of={a.title} actions={[
         { label: "Approve", icon: "check", name: `Approve: ${a.title}`, run: () => L.openModal("Approve assisted request", (close) => <DecideAssisted a={a} approve close={close} />) },
         { label: "Reject", icon: "x", name: `Reject: ${a.title}`, run: () => L.openModal("Reject assisted request", (close) => <DecideAssisted a={a} approve={false} close={close} />) },
@@ -74,7 +84,7 @@ function Assisted({ s }: { s: ElevationState }) {
   if (!rows) return <p style={{ color: "var(--muted)" }}>Loading assisted requests…</p>;
   return (
     <>
-      <p className="field help" style={{ marginTop: 0 }}>People decisions of companies with no second admin who could decide them: a privileged invitation or grant, or a Company Owner transfer. Confirm with the company through a channel outside Selvara before you decide. Both logs record the decision, and the requester is told. Once the company has a second admin, it decides its own requests.</p>
+      <p className="field help" style={{ marginTop: 0 }}>People decisions of companies with no second admin who could decide them: a privileged invitation or grant, a Company Owner transfer, or the MFA reset or password recovery of a member whom nobody else there could approve. Confirm with the company through a channel outside Selvara before you decide. Both logs record the decision, and the requester is told. Once the company has somebody who could decide, it decides its own requests.</p>
       {rows.length ? <DataTable<svc.AssistedRequest> id="assisted-requests-api" label="Assisted requests" rows={rows} rowKey={(a) => a.id} columns={cols} searchText={(a) => `${a.company} ${a.ref} ${a.title} ${a.requester}`} />
         : <Empty compact icon="check" title="No assisted requests">Requests from companies with a single admin appear here.</Empty>}
     </>
@@ -86,13 +96,14 @@ function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve
   const go = async () => {
     if (busy) return; const short = reasonBlock(reason); if (short) { setErr(short); return; }
     setBusy(true);
-    try { await svc.decideAssisted(a.id, approve ? "approve" : "reject", reason.trim()); close(); bumpData(); L.toast(approve ? "Approved and applied in the company" : "Request rejected"); }
+    try { const x = await svc.decideAssisted(a.id, approve ? "approve" : "reject", reason.trim()); close(); bumpData(); L.toast(!approve ? "Request rejected" : x.warning ? `Approved. ${x.warning}` : "Approved and applied in the company"); }
     catch (e) { setErr(apiMessage(e, "Could not record the decision")); setBusy(false); }
   };
   return (
     <>
       <p style={{ margin: "0 0 6px" }}><strong>{a.title}</strong></p>
       <p className="field help" style={{ marginTop: 0 }}>{a.company} ({a.ref}), requested by {a.requester} on {utcMin(a.createdAt)}.</p>
+      {a.review ? <div style={{ margin: "0 0 12px" }}><ResetFacts r={a.review} /></div> : null}
       <div className="field"><label htmlFor="as-reason">Reason, with how you confirmed it with the company (at least {REASON_MIN} characters)</label>
         <textarea className="input" id="as-reason" data-focus rows={3} maxLength={300} style={{ resize: "vertical" }} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby={err ? "as-err" : undefined} /></div>
       <p className="field help errmsg" id="as-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
@@ -104,11 +115,11 @@ function DecideAssisted({ a, approve, close }: { a: svc.AssistedRequest; approve
   );
 }
 
-function Companies({ s }: { s: ElevationState }) {
+function Companies({ s, openClosures }: { s: ElevationState; openClosures: () => void }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<svc.PlatformCompany[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.listCompanies().then((x) => { if (on) { setRows(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the companies")); }); return () => { on = false; }; }, [v]);
-  const gate = s.locked ? ELEVATE_TEXT : undefined;
+  const gate = elevationLock(s) ?? null;
   const link = async (c: svc.PlatformCompany) => {
     try { const r = await svc.adminLink(c.ref); bumpData(); if (r.emailed) L.toast(`The invitation was emailed to ${r.email}`); else L.toast(notSentText(r.email, r.mail), false); }
     catch (x) { L.toast(apiMessage(x, "Could not create the link"), false); }
@@ -116,24 +127,26 @@ function Companies({ s }: { s: ElevationState }) {
   const cols: DTColumn<svc.PlatformCompany>[] = [
     { key: "name", header: "Company", value: (c) => c.name, locked: true, render: (c) => <span className="strong">{c.name}</span> },
     { key: "ref", header: "Code", value: (c) => c.ref, render: (c) => <span className="num">{c.ref}</span> },
-    { key: "status", header: "Status", value: (c) => c.status, render: (c) => <StatusChip s={c.status} /> },
+    { key: "status", header: "Status", value: (c) => c.status, render: (c) => <><StatusChip s={c.status} />{c.closing ? <span className="field help" style={{ margin: 0 }}>Closing: export window open</span> : null}</> },
     { key: "members", header: "Members", value: (c) => c.members, render: (c) => <span className="num">{c.members}</span> },
     { key: "admins", header: "Admins", value: (c) => c.admins, render: (c) => <span className="num">{c.admins}</span> },
     { key: "invAdmin", header: "Open admin invitations", value: (c) => c.pendingAdminInvites, render: (c) => <span className="num">{c.pendingAdminInvites}</span> },
     { key: "inv", header: "All open invitations", value: (c) => c.pendingInvites, render: (c) => <span className="num">{c.pendingInvites}</span> },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} tour="customers-row-actions" actions={[
-        c.admins === 0 && c.pendingAdminInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => link(c) },
+        c.admins === 0 && c.pendingAdminInvites > 0 && { label: "Email first admin", icon: "user", name: `Email the first admin invitation: ${c.name}`, whyNot: gate, run: () => link(c) },
         // GAP-078 (owner decision 2026-12-06): only an open admin invitation stops it; the server also refuses an open invitation for the address
-        c.admins === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: c.pendingAdminInvites > 0 ? ADMIN_INVITE_OPEN : s.locked ? gate || "Not available" : null, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
-        c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
-        c.status === "Suspended" && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
-        c.status !== "Closed" && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: s.locked ? gate || "Not available" : null, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
+        c.admins === 0 && c.status === "Active" && { label: "Invite first admin", icon: "user", name: `Invite a new first admin: ${c.name}`, whyNot: c.pendingAdminInvites > 0 ? ADMIN_INVITE_OPEN : gate, run: () => L.openModal(`Invite a new first admin to ${c.name}`, (close) => <ReinviteForm c={c} close={close} />) },
+        c.status === "Active" && { label: "Suspend", icon: "x", name: `Suspend: ${c.name}`, whyNot: gate, run: () => L.openModal(`Suspend ${c.name}`, (close) => <StatusForm c={c} action="suspend" close={close} />) },
+        c.status === "Suspended" && !c.closing && { label: "Reactivate", icon: "check", name: `Reactivate: ${c.name}`, whyNot: gate, run: () => L.openModal(`Reactivate ${c.name}`, (close) => <StatusForm c={c} action="reactivate" close={close} />) },
+        c.status !== "Closed" && { label: "Plan tier and setting locks", icon: "lock", name: `Plan tier and setting locks: ${c.name}`, whyNot: gate, run: () => L.openModal(`Plan tier and setting locks of ${c.name}`, (close) => <GovernanceForm c={c} close={close} />, undefined, { wide: true }) },
+        c.closing && { label: "Open Closures", icon: "chevron", name: `Open Closures: ${c.name}`, run: openClosures }, // reactivated or closed only through its closure
+        c.status !== "Closed" && !c.closing && { label: "Close company", icon: "trash", name: `Close: ${c.name}`, whyNot: gate, run: () => L.openModal(`Close ${c.name}`, (close) => <CloseForm c={c} close={close} />) },
       ]} />) },
   ];
   return (
     <>
-      <CreateForm locked={s.locked} />
+      {s.canElevate ? <CreateForm locked={s.locked} /> : null}
       {err ? <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
       {rows ? <DataTable<svc.PlatformCompany> id="platform-companies-api" label="Companies" rows={rows} rowKey={(c) => c.id} rowLabel={(c) => c.name} columns={cols} searchText={(c) => `${c.name} ${c.ref} ${c.status}`}
         filters={[{ key: "status", label: "Status", options: ["Active", "Suspended", "Closed"], get: (c) => c.status }]} />
@@ -147,7 +160,7 @@ function CreateForm({ locked }: { locked: boolean }) {
   const [ref, setRef] = useState(""); const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const send = async (e: React.FormEvent) => {
     e.preventDefault(); if (busy || locked) return; setBusy(true); setErr("");
-    try { await svc.requestCompany(ref.trim().toLowerCase(), name, email); setRef(""); setName(""); setEmail(""); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
+    try { await svc.requestCompany(ref.trim().toLowerCase(), name, email); setRef(unlessTyped(ref, "")); setName(unlessTyped(name, "")); setEmail(unlessTyped(email, "")); bumpData(); L.toast("Request sent: another platform super admin approves it under Requests"); }
     catch (x) { setErr(apiMessage(x, "Could not send the request")); }
     setBusy(false);
   };
@@ -187,7 +200,7 @@ function Closures({ s }: { s: ElevationState }) {
     { key: "ticket", header: "Ticket", nowrap: true, defaultHidden: true, value: (c) => c.ticket, render: (c) => (c.ticket ? <span className="num">{c.ticket}</span> : DASH) },
     { key: "act", header: "Actions", render: (c) => (
       <RowActions of={c.name} actions={[
-        c.status === "Window" && (!c.due || !!c.holds?.length) && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: s.locked ? ELEVATE_TEXT : null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
+        c.status === "Window" && (!c.due || !!c.holds?.length) && { label: "Cancel closure", icon: "refresh", name: `Cancel the closure: ${c.name}`, whyNot: elevationLock(s) ?? null, run: () => L.openModal(`Cancel the closure of ${c.name}`, (close) => <CancelCloseForm c={c} close={close} />) },
       ]} />) },
   ];
   return (
@@ -200,7 +213,7 @@ function Closures({ s }: { s: ElevationState }) {
   );
 }
 /** A reason and a ticket for a closure request or its cancellation. */
-function ReasonTicket({ intro, button, danger, send, close }: { intro: string; button: string; danger?: boolean; send: (reason: string, ticket: string) => Promise<unknown>; close: () => void }) {
+function ReasonTicket({ intro, button, danger, blocked, send, close }: { intro: string; button: string; danger?: boolean; /** Why it cannot be sent now. */ blocked?: string; send: (reason: string, ticket: string) => Promise<unknown>; close: () => void }) {
   const L = useLayer();
   const [reason, setReason] = useState(""); const [ticket, setTicket] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const go = async () => {
@@ -219,13 +232,13 @@ function ReasonTicket({ intro, button, danger, send, close }: { intro: string; b
       <p className="field help errmsg" id="ct-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>
       <div className="btngrp" style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
         <button className="btn btn-secondary" onClick={close}>Cancel</button>
-        <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={go}>{button}</button>
+        <button className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy || !!blocked} title={blocked} onClick={go}>{button}</button>
       </div>
     </>
   );
 }
 function CloseForm({ c, close }: { c: svc.PlatformCompany; close: () => void }) {
-  return <>{c.holds?.length ? <LegalHoldNote holds={c.holds} /> : null}<ReasonTicket close={close} danger button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
+  return <>{c.holds?.length ? <LegalHoldNote holds={c.holds} suspended={c.status === "Suspended"} /> : null}<ReasonTicket close={close} danger blocked={c.holds?.length ? closeHoldWhy(c.status === "Suspended") : undefined} button="Request closure" send={(r, t) => svc.requestClose(c.ref, r, t)}
     intro={`When another platform super admin approves, ${c.name} is suspended at once: its people lose access. For 30 days its admins and owners can still sign in to read and export its data; the closure can be cancelled in that time. After that its workspace, files, settings, memberships and audit log are deleted. Billing records are kept.`} /></>;
 }
 function CancelCloseForm({ c, close }: { c: svc.CompanyClosure; close: () => void }) {

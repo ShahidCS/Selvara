@@ -10,6 +10,7 @@ import { MemoryWsStore } from "@/server/ws/store";
 import { MemoryFileStore } from "@/server/ws/files";
 import type { Deps } from "@/server/types";
 import { totpAt } from "@/lib/totp";
+import { dutyGivenText } from "@/lib/memberNotices";
 import { dutiesOf, dutyChangeBlock, presetDuties, toxicWith } from "@/lib/duties";
 
 /* Duties: the split role model (DECISIONS.md "Role journeys review" item 2; migration 0037; SOD_MATRIX section 25). The rules, and the Team
@@ -119,6 +120,14 @@ describe("Team › Duties", () => {
     expect(body(await call("POST", `team/approvals/${id}/approve`, { reason: "Board minute confirms it" }, casey.cookie))).toEqual({ status: "Approved" });
     expect((await of(jordan.cookie, owen.id)).effective).toContain("risk_committee");
     expect(log("member.duty.granted")[0].target).toMatch(/Owen Hart: Risk Committee member; requested by Jordan Avery, approved by Casey Morgan/);
+    expect(store.notices.filter((n) => n.userId === owen.id && /duty/.test(n.text)).map((n) => [n.text, n.tenantId])).toEqual([[dutyGivenText("Acme Test Co", "risk_committee"), ACME]]); // told once it is in force, without a name or a reason
+    expect(dutyGivenText("Acme Test Co", "risk_committee")).toBe("You were given the Risk Committee member duty in Acme Test Co.");
+  });
+  it("a member hears nothing of a duty that was asked for and rejected", async () => {
+    const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const owen = await member("owen@acme.example.test", "owner", "Owen Hart"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");
+    const id = body<{ id: string }>(await call("POST", `team/members/${owen.id}/duties`, { duty: "internal_auditor", on: true, reason: "Third line review" }, jordan.cookie)).id;
+    expect(body(await call("POST", `team/approvals/${id}/reject`, { reason: "Another colleague does it" }, casey.cookie))).toEqual({ status: "Rejected" });
+    expect(store.notices.filter((n) => n.userId === owen.id && /duty/i.test(n.text))).toEqual([]);
   });
   it("on the Regulated tier a toxic combination is refused, and is checked again when the request is approved", async () => {
     const jordan = await member("jordan@acme.example.test", "admin", "Jordan Avery"); const casey = await member("casey@acme.example.test", "admin", "Casey Morgan");

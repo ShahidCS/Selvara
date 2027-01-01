@@ -4,6 +4,7 @@
 
    Run: TEST_DATABASE_URL=postgres://postgres:<password>@localhost:5432/selvara_test npm run test:db
    The URL must name a THROWAWAY database and a superuser: the tests drop and recreate its schemas. Never point it at Supabase. */
+import { sweepTeam } from "@/server/expiry";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -11,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { Db, SCHEMA_VERSION, dbFromEnv } from "@/server/db";
 import { UpstreamError } from "@/server/errors";
-import { PgDirectory, auditArgs, auditSql } from "@/server/directory";
+import { MEMBER_LIST_MAX, PgDirectory, auditArgs, auditSql } from "@/server/directory";
 import { PgPlatform, REINVITE_REFUSED } from "@/server/platform";
 import { PgSupport } from "@/server/support";
 import { PgHelpDesk } from "@/server/helpdesk";
@@ -183,6 +184,17 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.tenants set status = 'Active' where id = $1", [B]);
     });
 
+    it("the members of a company are read in full, however many there are, in one order", async () => {
+      const L = randomUUID(); const ids = Array.from({ length: MEMBER_LIST_MAX + 3 }, () => randomUUID()); const last = ids[ids.length - 1]; const names = ids.map((_, i) => `Large ${String(i).padStart(4, "0")}`); const mails = ids.map((_, i) => `large${i}@l.example.test`);
+      await admin.query("insert into public.tenants (id, ref, name, status, created_ms) values ($1, 'cust-l', 'Company L', 'Active', $2)", [L, now]);
+      await admin.query("insert into auth.users (id, email) select * from unnest($1::uuid[], $2::text[])", [ids, mails]);
+      await admin.query("insert into public.profiles (id, email, person, status, requested_ms) select i, m, p, 'Active', $4 from unnest($1::uuid[], $2::text[], $3::text[]) as x(i, m, p)", [ids, mails, names, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) select $1, i, case when i = $3 then 'admin' else 'employee' end, 'Active', $4 from unnest($2::uuid[]) as x(i)", [L, ids, last, now]);
+      try {
+        const all = await dir.members(L, last, "Active"); expect(all.map((m) => m.person)).toEqual(names); expect(all.at(-1)).toMatchObject({ userId: last, role: "admin" });
+        expect(await dir.members(L, "", "Active")).toHaveLength(ids.length); expect(await dir.members(L, last)).toHaveLength(ids.length);
+      } finally { await admin.query("delete from public.memberships where tenant_id = $1", [L]); await admin.query("delete from public.tenants where id = $1", [L]); await admin.query("delete from public.profiles where id = any($1::uuid[])", [ids]); await admin.query("delete from auth.users where id = any($1::uuid[])", [ids]); }
+    });
     it("joining, deciding and settings changes stay in their company and write their audit entry in the same transaction", async () => {
       const fay = randomUUID();
       await admin.query("insert into auth.users (id, email) values ($1, 'fay@a.example.test')", [fay]);
@@ -273,6 +285,9 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await dir.decideApproval(A, { id: hal, role: "admin" }, id, true, "Gus is no longer employee", now, log(A, hal))).toEqual(expect.objectContaining({ ok: false, code: 409 }));
       expect((await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n).toBe(0);
       expect((await dir.approvals(A, alex)).find((x) => x.id === id)!.status).toBe("Pending");
+      const refused = await dir.requestApproval(A, alex, { kind: "team-invite", title: "Invite new@a.example.test as admin", subject: "new@a.example.test", payload: { email: "new@a.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 3600_000 }, now, log(A, alex)("approval.team-invite.requested", "x"));
+      expect(await dir.decideApproval(A, { id: hal, role: "admin" }, refused, false, "Not needed any more", now, log(A, hal))).toEqual({ ok: true, status: "Rejected" });
+      expect((await dir.approvals(A, alex)).find((x) => x.id === refused)).toMatchObject({ status: "Rejected", rejectedBy: "Hal Moss", payload: { email: "new@a.example.test", role: "admin" }, votes: [] });
       expect(await dir.withdrawApproval(A, { id: hal, role: "admin" }, id, now, log(A, hal))).toEqual(expect.objectContaining({ ok: false, code: 403 }));
       expect(await dir.withdrawApproval(A, { id: alex, role: "admin" }, id, now, log(A, alex))).toEqual({ ok: true, status: "Withdrawn" });
       // two admins left (alex, hal): demoting both at once must leave one
@@ -426,6 +441,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await plat.decideApproval({ id: erin, role: "super" }, early, true, "Approving too early here", at(), log(erin))).toEqual({ ok: false, code: 409, error: REINVITE_REFUSED["admin-invite"] });
       expect(await votes(early)).toBe(0);
       expect(await plat.decideApproval({ id: erin, role: "super" }, early, false, "Rejected: the first invitation is still live", at(), log(erin))).toEqual({ ok: true, status: "Rejected" });
+      const no = (await plat.approvals(drew)).find((x) => x.id === early)!; // who rejected, by the name in their profile, and nothing of it in what was asked for
+      expect(no.rejectedBy).toBe((await admin.query("select person from public.profiles where id = $1", [erin])).rows[0].person); expect(no.payload).toMatchObject({ adminEmail: "new@c.example.test" }); expect(no.payload).not.toHaveProperty("rejectedBy");
       // a company with an active admin: refused the same way
       const withAdmin = await ask("other@a.example.test", A);
       expect(await plat.decideApproval({ id: erin, role: "super" }, withAdmin, true, "Approving for a company with an admin", at(), log(erin))).toEqual({ ok: false, code: 409, error: expect.stringMatching(/has an active admin/) });
@@ -570,7 +587,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("a support session shows that company only, read-only, and writes each view to the company's log", async () => {
       const s = await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "platform.support.started"));
       expect(typeof s === "object" && s.company.ref).toBe("cust-a");
-      expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy");
+      expect(await sup.open(sam, A, plain, "198.51.100.7", at(), entry(sam, null, "x"))).toBe("busy"); expect(await sup.ended(sam, at())).toBeNull(); expect(await sup.ended(kim, at())).toBeNull();
       expect(await plat.elevation(sam, at(), SESS)).toBeNull(); // not a platform elevation
       const m = await sup.view(sam, A, "members", "198.51.100.9");
       const names = m && m.what === "members" ? m.members.map((x) => x.name) : [];
@@ -595,7 +612,7 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(log.find((x) => x.action === "support.access.started")!.actor).toBe("Sam Hayes (Selvara platform)");
       expect(await sup.close(sam, "ended by platform staff", "198.51.100.7", at(), entry(sam, null, "platform.support.ended"))).toBe(true);
       expect(await sup.view(sam, A, "members", "198.51.100.9")).toBeNull();
-      expect(await sup.close(sam, "again", "198.51.100.7", at(), entry(sam, null, "x"))).toBe(false);
+      expect(await sup.close(sam, "again", "198.51.100.7", at(), entry(sam, null, "x"))).toBe(false); expect(await sup.ended(sam, at())).toMatchObject({ why: "self" });
     });
 
     it("revoking the grant ends a live session at once; the support entries keep the company's chain intact", async () => {
@@ -608,9 +625,14 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       await admin.query("update public.support_grants set revoked_ms = null, revoked_by = null where id = $1", [grant]);
       await admin.query("alter table public.support_grants enable trigger support_grant_revoked");
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toEqual(expect.objectContaining({ what: "settings" }));
+      // a company that is suspended meanwhile ended nothing itself; its members are still read, so a notice can wait for them
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [A]);
+      expect(await sup.session(kim, at())).toBeNull(); expect(await sup.ended(kim, at())).toMatchObject({ why: "inactive" });
+      const dir = new PgDirectory(app); expect((await dir.members(A, "", "Active")).map((m) => m.userId)).toContain(alex); expect(await dir.membership(A, alex, alex)).toBeNull();
+      await admin.query("update public.tenants set status = 'Active' where id = $1", [A]); expect(await sup.ended(kim, at())).toBeNull();
       expect(await sup.revoke(A, alex, grant, at(), entry(alex, A, "support.grant.revoked"))).toBe(true);
       expect(await sup.view(kim, A, "settings", "198.51.100.7")).toBeNull();
-      expect(await sup.session(kim, at())).toBeNull();
+      expect(await sup.session(kim, at())).toBeNull(); expect(await sup.ended(kim, at())).toMatchObject({ why: "company" }); // the page says that the company ended it
       expect((await admin.query("select count(*)::int as n from public.elevations where grant_id = $1 and ended_ms is null", [grant])).rows[0].n).toBe(0);
       expect(await sup.liveGrants(sam)).toEqual([]);
       expect(Number((await admin.query("select public.audit_verify($1) as bad", [A])).rows[0].bad)).toBe(2); // the tampering test above; nothing new breaks
@@ -833,10 +855,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await code(app.tx(ctxA(), (q2) => q2.query("update support_questions set status = 'Answered' where id = $1", [q.id])))).toBe("42501");
       expect(await code(app.tx(ctxA(), (q2) => q2.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, 'Alex Kim', true, 'Official answer', $3)", [q.id, alex, at])))).toBe("42501");
       // platform staff see it (with the flag only) and answer it
-      expect((await desk.inbox(drew)).map((x) => x.id)).toContain(q.id);
+      expect((await desk.inbox(drew, 1)).questions.map((x) => x.id)).toContain(q.id);
       expect(await app.tx({ tenantId: null, userId: drew }, (q2) => q2.query("select id from support_questions"))).toEqual([]);
-      const a = await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at + 1, e(drew, null));
-      expect(a?.status).toBe("Answered"); expect(a?.messages.map((m) => m.staff)).toEqual([false, true]);
+      expect(await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at - 1, at + 1, e(drew, null))).toBe("unseen"); // the question came after what they read
+      expect(await desk.setStatus(drew, q.id, "Closed", at - 1, at + 1, e(drew, null))).toBe("unseen");
+      expect(await desk.answer(drew, "Drew Platt", q.id, "Yes, 1 to 5.", at, at + 1, e(drew, null))).toMatchObject({ status: "Answered", messages: [{ staff: false }, { staff: true, byId: drew }] });
       // the subject and who asked never change; messages are never changed or deleted; questions are never deleted
       expect(await code(app.tx({ tenantId: null, userId: drew, platform: true }, (q2) => q2.query("update support_questions set subject = 'Changed by staff' where id = $1", [q.id])))).toBe("42501");
       expect(await code(app.tx({ tenantId: null, userId: drew, platform: true }, (q2) => q2.query("update support_messages set body = 'rewritten' where question_id = $1", [q.id])))).toBe("42501");
@@ -846,6 +869,8 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect((await desk.closeMine(A, alex, q.id, at + 3, e(alex, A)))?.status).toBe("Closed");
       expect(await code(app.tx(ctxA(), (q2) => q2.query("insert into support_messages (question_id, author_id, author_name, staff, body, at_ms) values ($1, $2, 'Alex Kim', false, 'After closing', $3)", [q.id, alex, at + 4])))).toBe("42501");
       expect((await desk.mine(A, alex))[0].messages.length).toBe(3);
+      expect(await desk.setStatus(drew, q.id, "Closed", at, at + 5, e(drew, null))).toBeNull(); // closed already, whatever was read
+      const rest = (await desk.inbox(drew, 1)).questions; expect(rest.map((x) => x.id)).toContain(q.id);
     });
   });
 
@@ -2054,11 +2079,11 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const old: string[] = []; for (let i = 0; i < 53; i++) old.push(await ask(i, t0 + i));
       const fresh = await ask(999, Date.now());
       const status = async (id: string) => (await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status;
-      expect(await plat.sweepApprovals(lou, Date.now(), sys(null), 2)).toBe(2); // a staff request's sweep (here 2 at most)
+      expect(await plat.sweepApprovals(lou, Date.now(), sys(null), 2)).toHaveLength(2); // a staff request's sweep (here 2 at most)
       expect([await status(old[0]), await status(old[1]), await status(old[2])]).toEqual(["Expired", "Expired", "Pending"]);
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(50); // the daily job: no person, the job's own context
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(1);
-      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toBe(0);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(50); // the daily job: no person, the job's own context
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(1);
+      expect(await plat.sweepApprovals(null, Date.now(), sys(null))).toHaveLength(0);
       expect(await status(fresh)).toBe("Pending");
       const out = await entries("approval.platform-company-suspend.expired");
       expect(out.map((x) => x.target)).toEqual(old.map((id, i) => `Suspend cust-k (${i}) (${id})`));
@@ -2075,16 +2100,28 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       const inv = (await pdir.createInvitation(K, mo, { email: "ola@k.example.test", role: "employee", tokenHash: hash(7) }, t0, sys(K)("member.invited", "ola")))!;
       const live = (await pdir.createInvitation(K, mo, { email: "pia@k.example.test", role: "employee", tokenHash: hash(8) }, Date.now(), sys(K)("member.invited", "pia")))!;
       const other = (await pdir.createInvitation(A, alex, { email: "quin@a.example.test", role: "employee", tokenHash: hash(9) }, t0, sys(A)("member.invited", "quin")))!;
-      const out = await pdir.sweepTeam(K, mo, Date.now(), sys(K));
-      expect(out).toEqual({ requests: 1, invitations: 1 });
+      const d = { dir: pdir, now: () => Date.now(), ws: new PgWsStore(app, new MemoryStore(() => Date.now())) } as unknown as Parameters<typeof sweepTeam>[0];
+      expect(await sweepTeam(d, K, mo)).toEqual({ requests: 1, invitations: 1 });
       const st = async (table: string, id: string) => (await admin.query(`select status from public.${table} where id = $1`, [id])).rows[0].status;
       expect([await st("approvals", req), await st("invitations", inv), await st("invitations", live), await st("invitations", other)]).toEqual(["Expired", "Expired", "Pending", "Pending"]);
       expect(Number((await admin.query("select decided_ms from public.invitations where id = $1", [inv])).rows[0].decided_ms)).toBe(t0 + 72 * 3600_000);
-      expect(await pdir.sweepTeam(K, mo, Date.now(), sys(K))).toEqual({ requests: 0, invitations: 0 }); // once
+      expect(await sweepTeam(d, K, mo)).toEqual({ requests: 0, invitations: 0 }); // once
       expect(await entries("approval.team-invite.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `Invite ned@k.example.test as admin (${req})` }]);
       expect(await entries("member.invitation.expired")).toEqual([{ actor: "System", actor_id: null, tenant_id: K, target: `ola@k.example.test (employee); ${inv}` }]);
+      // the hourly job sweeps as the company, with no person
+      const late = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite rae@k.example.test as admin", subject: "rae@k.example.test", payload: { email: "rae@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "rae"));
+      expect(await sweepTeam(d, K, "")).toEqual({ requests: 1, invitations: 0 }); expect(await st("approvals", late)).toBe("Expired");
       // a member of another company sweeping company K's rows changes nothing
-      expect(await pdir.sweepTeam(K, alex, Date.now(), sys(K)).catch(() => ({ requests: 0, invitations: 0 }))).toEqual({ requests: 0, invitations: 0 });
+      expect(await pdir.sweepInvitations(K, alex, Date.now(), sys(K)).catch(() => 0)).toBe(0);
+    });
+
+    it("the hourly job marks a company's Team requests without a person, and whoever asked is told once", async () => {
+      const t0 = Date.now() - 80 * 3600_000; const notices = new MemoryStore(() => Date.now()); const told = notices.notices;
+      const id = await pdir.requestApproval(K, mo, { kind: "team-invite", title: "Invite uma@k.example.test as admin", subject: "uma@k.example.test", payload: { email: "uma@k.example.test", role: "admin" }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: 72 * 3600_000 }, t0, sys(K)("approval.team-invite.requested", "uma"));
+      const d = { dir: pdir, now: () => Date.now(), ws: new PgWsStore(app, notices) } as unknown as Parameters<typeof sweepTeam>[0];
+      expect(await sweepTeam(d, K, "")).toMatchObject({ requests: 1 }); await sweepTeam(d, K, "");
+      expect((await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status).toBe("Expired");
+      expect(told).toEqual([expect.objectContaining({ userId: mo, tenantId: K, text: expect.stringContaining("Invite uma@k.example.test as admin"), link: "/ws/team/requests" })]);
     });
 
     it("GAP-086 follow-up (0030): the daily job closes ran-out elevations of holders who never came back, by the database's clock, each with one entry", async () => {
@@ -2430,6 +2467,23 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
       expect(await decide(zed, jit, true)).toBe("not-found");
       await admin.query("update public.memberships set role = 'admin' where tenant_id = $1 and user_id in ($2, $3)", [O, pat, quin]);
     });
+    it("what the notices are sent by reads without a person: admins, owner, company name, super admins, a pending member, and the link of an approved invitation (System); a suspended company too", async () => {
+      expect(await dir.admins(O, "")).toEqual(expect.arrayContaining([pat, quin])); expect((await dir.designations(O, "")).owner).toBe((await dir.designations(O, pat)).owner);
+      expect((await dir.joinPolicy(O)).company).toBe("Company O"); expect(await plat.superAdmins("")).toEqual(expect.arrayContaining([zed, vic]));
+      const system: AuditRow = { at: now, actor: "System", actorId: null, tenantId: O, action: "member.invitation.link_created", target: "rae", cat: "Access", space: "ws", ip: "system" };
+      const id = (await dir.createInvitation(O, pat, { email: "rae@o.example.test", role: "admin", tokenHash: null }, Date.now(), log(pat)("member.invited", "rae")))!;
+      expect((await dir.invitations(O, "")).find((x) => x.id === id)).toMatchObject({ status: "Pending" });
+      expect(await dir.setInvitationLink(A, "", id, "d".repeat(64), Date.now(), { ...system, tenantId: A })).toBeNull(); // never another company's
+      expect(await dir.setInvitationLink(O, "", id, "d".repeat(64), Date.now(), system)).toMatchObject({ id, email: "rae@o.example.test" }); expect((await entries("member.invitation.link_created")).at(-1)).toEqual({ actor: "System", target: "rae" });
+      expect(await dir.inPausedCompany(pat)).toBe(false); expect(await dir.suspendedIn(pat)).toEqual([]);
+      await admin.query("update public.memberships set status = 'Suspended' where tenant_id = $1 and user_id = $2", [O, quin]); // the person themselves only, by the company's name
+      try { expect(await dir.suspendedIn(quin)).toEqual(["Company O"]); expect(await dir.suspendedIn(pat)).toEqual([]); } finally { await admin.query("update public.memberships set status = 'Active' where tenant_id = $1 and user_id = $2", [O, quin]); }
+      await admin.query("update public.tenants set status = 'Suspended' where id = $1", [O]);
+      try {
+        expect(await dir.inPausedCompany(pat)).toBe(true); expect(await dir.inPausedCompany(zed)).toBe(false);
+        expect((await dir.members(O, "", "Active")).filter((m) => m.role === "admin").map((m) => m.userId)).toEqual(expect.arrayContaining([pat, quin])); // the admins of a closing company
+      } finally { await admin.query("update public.tenants set status = 'Active' where id = $1", [O]); }
+    });
   });
 
   describe("governance settings registry (0035)", () => {
@@ -2767,6 +2821,82 @@ describe.runIf(!!URL_)("tenant isolation in the database (row level security)", 
     it("a company may set their period and a legal hold, and an unknown kind is still refused", async () => {
       const ok = async (v: object) => (await admin.query<{ x: boolean }>("select public.valid_retention($1) as x", [JSON.stringify(v)])).rows[0].x;
       expect(await ok({ nda: { months: 96, hold: { by: "Casey", at: 1 } } })).toBe(true); expect(await ok({ nda: { months: 0 } })).toBe(false); expect(await ok({ ndas: { months: 84 } })).toBe(false);
+    });
+  });
+
+  describe("the reset of an ordinary member that nobody else in the company could approve (0052)", () => {
+    // a company of its own: Ama its only admin, Bo a Member; Zoe and Yan are elevated platform super admins (Yan is a member here too), Una is not elevated
+    const R = randomUUID(); const R2 = randomUUID(); const [ama, bo, cy, zoe, yan, una] = Array.from({ length: 6 }, () => randomUUID()); const HOUR = 3600_000;
+    const MIG = readFileSync(path.join(MIGRATIONS, "0052_assisted_member_resets.sql"), "utf8"); let plat: PgPlatform;
+    const WHY = "Checked with the company on a call"; const log = async () => (await admin.query("select actor, action, target, cat from public.audit_log where tenant_id = $1 and (action like 'approval.%' or action like 'person.%') order by seq", [R])).rows as { actor: string; action: string; target: string; cat: string }[];
+    const ask = async (kind = "mfa-reset-member", over: { person?: string; roles?: string[]; ends?: number; by?: string } = {}) => { const person = over.person ?? bo; const id = randomUUID();
+      await admin.query("insert into public.approvals (id, tenant_id, domain, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, status, created_ms, expires_ms) values ($1, $2, 'ws', $3, 'Reset MFA for Bo Lind', 'Bo Lind', $4, 1, $5, $6, $7, 'Pending', $8, $9)",
+        [id, R, kind, JSON.stringify({ personId: person, person: "Bo Lind", reason: "Lost authenticator device", reasonText: "Called back on the number on file", ticket: "SEC-12", checks: [true, true, true], other: "not for Selvara" }), over.roles ?? ["platform"], [person], over.by ?? ama, Date.now() - HOUR, over.ends ?? Date.now() + HOUR]); return id; };
+    const decide = (who: string, id: string, approve = true, why = WHY, apply = async () => {}) => plat.resetDecide(who, id, approve, why, Date.now(), { at: Date.now(), actor: "Zoe", actorId: who, tenantId: null, action: approve ? "platform.assist.approved" : "platform.assist.rejected", target: id, cat: "Platform", space: "admin", ip: "198.51.100.7" }, apply);
+    const status = async (id: string) => (await admin.query("select status from public.approvals where id = $1", [id])).rows[0].status;
+    const member = (id: string, set: string) => admin.query(`update public.memberships set ${set} where tenant_id = $1 and user_id = $2`, [R, id]);
+    beforeAll(async () => {
+      plat = new PgPlatform(app);
+      for (const [id, email, person] of [[ama, "ama@reset52.example.test", "Ama Boro"], [bo, "bo@reset52.example.test", "Bo Lind"], [cy, "cy@reset52.example.test", "Cy Dahl"], [zoe, "zoe@staff52.example.test", "Zoe Hart"], [yan, "yan@staff52.example.test", "Yan Moe"], [una, "una@staff52.example.test", "Una Fry"]]) {
+        await admin.query("insert into auth.users (id, email) values ($1, $2)", [id, email]); await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, $2, $3, 'Active', $4)", [id, email, person, now]);
+      }
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $4), ($2, 'super', $4), ($3, 'super', $4)", [zoe, yan, una, now]);
+      for (const x of [zoe, yan]) await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-52', $2, $3)", [x, Date.now() - 1000, Date.now() + 1800_000]);
+      await admin.query("insert into public.tenants (id, ref, name, created_ms) values ($1, 'cust-reset', 'Company R', $3), ($2, 'cust-reset2', 'Company R2', $3)", [R, R2, now]);
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'admin', 'Active', $5), ($1, $3, 'employee', 'Active', $5), ($1, $4, 'employee', 'Suspended', $5)", [R, ama, bo, yan, now]);
+    });
+
+    it("the functions of the people decisions neither list nor decide one, and a company member cannot vote on it", async () => {
+      const id = await ask(); const own = (q: string, args: unknown[] = []) => app.tx({ tenantId: null, userId: zoe, platform: true }, (t) => t.query(q, args));
+      expect((await own("select id from platform_assist_requests()")).some((x) => x.id === id)).toBe(false); expect((await own("select platform_assist_decide($1, true, $2) as r", [id, WHY]))[0].r).toBe("not-found");
+      expect(await own("select id from approvals where id = $1", [id])).toEqual([]);
+      expect(await code(app.tx({ tenantId: R, userId: bo }, (q) => q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, bo, now, WHY])))).toBe("42501");
+      expect(await status(id)).toBe("Pending"); await admin.query("delete from public.approvals where id = $1", [id]);
+    });
+    it("a super admin reads the request only, and an elevated one decides it: both entries of the company's log, one of Selvara's, once", async () => {
+      const id = await ask(); const row = (await plat.assistRequests(zoe)).find((x) => x.id === id)!;
+      expect(row).toMatchObject({ ref: "cust-reset", company: "Company R", kind: "mfa-reset-member", requester: "Ama Boro", requestedBy: ama, detail: { name: "Bo Lind" }, reset: { own: false, payload: { person: "Bo Lind", personId: bo, reason: "Lost authenticator device", ticket: "SEC-12", checks: [true, true, true] } } });
+      expect(row.reset!.payload).not.toHaveProperty("other"); expect((await plat.assistRequests(yan)).find((x) => x.id === id)!.reset!.own).toBe(true);
+      expect(await code(plat.assistRequests(ama))).toBe("42501"); expect(await code(decide(una, id))).toBe("42501"); expect(await code(decide(ama, id))).toBe("42501"); expect(await code(decide(zoe, id, true, "short"))).toBe("22023");
+      expect(await decide(yan, id)).toBe("own"); expect(await decide(yan, id, false)).toBe("own"); // a member of the company, suspended included
+      await expect(decide(zoe, id, true, WHY, async () => { throw new Error("the authentication service is not reachable"); })).rejects.toThrow(); expect(await status(id)).toBe("Pending"); expect(await log()).toEqual([]); // nothing is kept
+      let applied = 0; expect(await decide(zoe, id, true, WHY, async () => { applied++; await admin.query("insert into public.notices (id, user_id, at_ms, text) values ($1, $2, $3, 'test')", [randomUUID().slice(0, 12), bo, now]); })).toBe("ok"); expect(applied).toBe(1); // written on another connection meanwhile
+      expect(await status(id)).toBe("Approved"); expect(await decide(zoe, id)).toBe("not-found");
+      expect(await log()).toEqual([{ actor: "Platform", action: "approval.mfa-reset-member.approved", cat: "Approval", target: `Reset MFA for Bo Lind (${id}); by Selvara platform staff (platform-assisted); reason: ${WHY}` },
+        { actor: "Platform", action: "person.mfa.reset", cat: "Access", target: "Bo Lind; approved by Selvara platform staff (platform-assisted); reason: Lost authenticator device; ticket SEC-12; effects applied: sessions revoked, factors removed, user notified, re-enrolment forced, recovery codes invalidated" }]);
+      expect((await admin.query("select count(*)::int as n from public.audit_log where tenant_id is null and action = 'platform.assist.approved' and target = $1", [id])).rows[0].n).toBe(1);
+      expect(Number((await admin.query("select public.audit_verify($1) as bad", [R])).rows[0].bad)).toBe(0);
+    });
+    it("a rejection, a recovery and one that ran out are recorded in the same way", async () => {
+      const no = await ask("password-recovery-member"); expect(await decide(zoe, no, false)).toBe("ok"); const yes = await ask("password-recovery-member"); expect(await decide(zoe, yes)).toBe("ok");
+      const late = await ask("mfa-reset-member", { ends: Date.now() - 1000 }); expect((await plat.assistRequests(zoe)).some((x) => x.id === late)).toBe(false); expect(await decide(zoe, late)).toBe("expired");
+      expect((await log()).slice(2).map((x) => [x.actor, x.action])).toEqual([["Platform", "approval.password-recovery-member.rejected"], ["Platform", "person.password.recovery.rejected"], ["Platform", "approval.password-recovery-member.approved"], ["Platform", "person.password.recovery"],
+        ["System", "approval.mfa-reset-member.expired"], ["System", "person.mfa.reset.expired"]]);
+    });
+    it("is refused while the company has somebody who could approve it, a Process Owner included, also to reject it", async () => {
+      const id = await ask(); await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'owner', 'Active', $3)", [R, cy, now]);
+      expect(await decide(zoe, id)).toBe("has-approver"); expect(await decide(zoe, id, false)).toBe("has-approver"); await member(cy, "role = 'admin'"); expect(await decide(zoe, id)).toBe("has-approver");
+      await member(cy, "status = 'Suspended'"); expect(await status(id)).toBe("Pending"); expect(await decide(zoe, id)).toBe("ok"); await admin.query("delete from public.memberships where tenant_id = $1 and user_id = $2", [R, cy]);
+    });
+    it("is refused when the person is an admin or owner now, left or joined another company, or when the requester is no admin any more", async () => {
+      const id = await ask(); let applied = 0; const yes = () => decide(zoe, id, true, WHY, async () => { applied++; });
+      for (const [change, back] of [["role = 'owner'", "role = 'employee'"], ["status = 'Suspended'", "status = 'Active'"]]) { await member(bo, change); expect(await yes(), change).toBe("conflict"); await member(bo, back); }
+      await admin.query("insert into public.memberships (tenant_id, user_id, role, status, created_ms) values ($1, $2, 'employee', 'Suspended', $3)", [R2, bo, now]); expect(await yes()).toBe("conflict"); await admin.query("delete from public.memberships where tenant_id = $1", [R2]);
+      const other = await ask("mfa-reset-member", { by: bo, person: cy }); expect(await decide(zoe, other)).toBe("has-approver"); // Ama could decide what somebody else asked
+      expect(applied).toBe(0); expect(await decide(zoe, id, false)).toBe("ok");
+    });
+    it("two super admins who decide at once decide it once, and the reset is made once", async () => {
+      const zed = randomUUID(); await admin.query("insert into auth.users (id, email) values ($1, 'zed@staff52.example.test')", [zed]); await admin.query("insert into public.profiles (id, email, person, status, requested_ms) values ($1, 'zed@staff52.example.test', 'Zed Orr', 'Active', $2)", [zed, now]);
+      await admin.query("insert into public.platform_staff (user_id, role, created_ms) values ($1, 'super', $2)", [zed, now]); await admin.query("insert into public.elevations (user_id, reason, ticket, started_ms, expires_ms) values ($1, 'Deciding assisted requests', 'OPS-53', $2, $3)", [zed, Date.now() - 1000, Date.now() + 1800_000]);
+      const id = await ask(); const before = (await log()).length; let applied = 0; const slow = async () => { applied++; await new Promise((r) => setTimeout(r, 100)); };
+      const out = await Promise.all([decide(zoe, id, true, WHY, slow), decide(zed, id, true, WHY, slow)]); expect(out.sort()).toEqual(["not-found", "ok"]); expect(applied).toBe(1); expect(await log()).toHaveLength(before + 2);
+      expect((await admin.query("select count(*)::int as n from public.approval_votes where approval_id = $1", [id])).rows[0].n).toBe(1);
+    });
+    it("never decides a request the company decides itself; the migration runs twice, and only the application calls its functions", async () => {
+      const id = await ask("mfa-reset-member", { roles: ["admin", "owner"] }); expect(await decide(zoe, id)).toBe("not-found"); expect(await status(id)).toBe("Pending"); const off = await ask("offboard"); expect(await decide(zoe, off)).toBe("not-found");
+      const rows = (await admin.query("select count(*)::int as n from public.approvals")).rows[0].n; await admin.query(MIG); await admin.query(MIG); expect((await admin.query("select count(*)::int as n from public.approvals")).rows[0].n).toBe(rows);
+      for (const fn of ["platform_reset_requests()", "platform_reset_decide(uuid, boolean, text)"]) for (const role of ["anon", "authenticated", "service_role", "selvara_app"])
+        expect((await admin.query("select has_function_privilege($1, $2, 'execute') as ok", [role, `public.${fn}`])).rows[0].ok, `${role} ${fn}`).toBe(role === "selvara_app");
     });
   });
 

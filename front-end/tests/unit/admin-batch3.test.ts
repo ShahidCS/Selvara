@@ -82,10 +82,31 @@ describe("an elevation belongs to the session that started it (phase 4a, migrati
     const r = await call("POST", "admin/companies", { ref: "beta-co", name: "Beta Test Co", adminEmail: "first@beta.example" }, other);
     expect(r.status).toBe(403); expect(err(r)).toBe("Elevate to make changes.");
     const second = await elevate(other, await signed(dana.key, other));
-    expect(second.status).toBe(409); expect(err(second)).toBe("You are elevated in another session. End it there, or wait for it to run out.");
+    expect(second.status).toBe(409); expect(err(second)).toBe("You are elevated in another session. End that elevation on Elevated Access, then elevate here.");
     expect(await elevated(dana.cookie)).toBeTruthy(); // the first session keeps it
     expect(sent.filter((m) => m.to === "erin@platform.example").map((m) => m.subject)).toEqual(["Selvara: Dana Whitfield elevated (ticket OPS-101)"]);
     expect(sent.some((m) => m.to === "dana@platform.example")).toBe(false); // never the person who elevated
+    // the same person ends it from the other session, audited, and can then elevate there
+    expect((await call("POST", "admin/elevation/end", {}, other)).status).toBe(204);
+    expect(log("platform.elevation.ended").at(-1)).toMatchObject({ actor: "Dana Whitfield", target: "ended early" }); expect(await elevated(dana.cookie)).toBeNull();
+    expect((await elevate(other, await signed(dana.key, other))).status).toBe(200);
+  });
+  it("ends with that session: signed out from another one, or idle too long, it is recorded and a new one can start", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield"); const erin = await superAdmin("erin@platform.example", "Erin Hale");
+    expect((await elevate(erin.cookie, await signed(erin.key, erin.cookie))).status).toBe(200);
+    expect((await elevate(dana.cookie, await signed(dana.key, dana.cookie), { ...FORM, minutes: 60 })).status).toBe(200);
+    const other = await dana.again(); expect((await call("POST", "me/sessions/revoke-others", {}, other)).status).toBe(200);
+    expect(log("platform.elevation.ended")).toEqual([expect.objectContaining({ actor: "System", tenantId: null, target: expect.stringMatching(/^Dana Whitfield: the session that started it ended \(started .*; ticket OPS-101\)$/) })]);
+    expect((await elevate(other, await signed(dana.key, other), { ...FORM, minutes: 60 })).status).toBe(200);
+    clock += 16 * 60_000; // that session is idle for more than 15 minutes and nobody comes back to it
+    const third = await dana.again(); expect(body<{ elsewhere: boolean }>(await call("GET", "admin/elevation", {}, third)).elsewhere).toBe(false);
+    expect(log("platform.elevation.ended")).toHaveLength(2); expect((await elevate(third, await signed(dana.key, third))).status).toBe(200);
+  });
+  it("ending it never gives anybody an elevation, and touches nobody else's", async () => {
+    const dana = await superAdmin("dana@platform.example", "Dana Whitfield"); const erin = await superAdmin("erin@platform.example", "Erin Hale");
+    expect((await elevate(erin.cookie, await signed(erin.key, erin.cookie))).status).toBe(200);
+    await call("POST", "admin/elevation/end", {}, dana.cookie); await call("POST", "me/sessions/revoke-others", {}, dana.cookie);
+    expect(await elevated(erin.cookie)).toBeTruthy(); expect(await elevated(dana.cookie)).toBeNull(); expect(log("platform.elevation.ended")).toEqual([]);
   });
 });
 

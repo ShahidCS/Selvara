@@ -121,9 +121,28 @@ describe("GAP-028: an issue's owner whose role cannot open Issues updates it fro
     // the analyst who can open Issues verifies; the issue closes and leaves My Work
     expect((await call("POST", "ws/issues/R-61/closure/decision", { decision: "verify", note: "Rescan report reviewed, clean." }, p.ana.cookie)).status).toBe(200);
     expect(log("issue.closed.verified")).toEqual([expect.stringContaining("proposed by Priya Nair, verified by Ana Silva")]);
+    expect(store.notices.filter((n) => n.userId === p.priya.id && /verified the fix/.test(n.text)).map((n) => [n.text, n.link])).toEqual([["Ana Silva verified the fix and closed issue R-61.", "/ws/work"]]); // the page their role opens
     const a = await actionable(p.priya.cookie);
     expect(a.tasks.some((t) => t.id === "issue:R-61")).toBe(false); expect(a.owned?.issues).toEqual([]);
     expect(err(await call("POST", "ws/work/owned/issues/R-61/notes", { text: "After closing" }, p.priya.cookie))).toEqual([400, "This issue is closed."]);
+  });
+
+  it("a rejected closure stays on the issue in My Work with who, when and the whole reason, until it is proposed again", async () => {
+    const p = await people(); const long = "The rescan report covers the primary gateway only. Please rescan the standby gateway in the second site as well, attach the report to the change record, and propose the closure again when both are clean.";
+    await call("POST", "ws/issues", { title: "Patch the VPN gateway", sev: "Medium", ownerId: p.priya.id, due: day(5) }, p.ana.cookie); const mine = async () => (await actionable(p.priya.cookie)).owned?.issues[0];
+    const propose = async (who: { cookie: string }, path: string) => expect((await call("POST", path, { note: "Patched to 9.4.2 and rescanned clean." }, who.cookie)).status).toBe(200);
+    await propose(p.priya, "ws/work/owned/issues/R-61/closure"); expect((await mine())?.rejected).toBeUndefined();
+    expect((await call("POST", "ws/issues/R-61/closure/decision", { decision: "reject", note: long }, p.ana.cookie)).status).toBe(200);
+    expect(await mine()).toMatchObject({ status: "Open", closure: null, rejected: { by: "Ana Silva", at: day(0), note: long } }); expect(JSON.stringify(await mine())).not.toContain(p.ana.id);
+    expect(store.notices.filter((n) => n.userId === p.priya.id).at(-1)).toMatchObject({ link: "/ws/work", text: `Ana Silva rejected the closure of issue R-61: ${long.slice(0, 119)}… Open it to read the full reason.` });
+    const inIssues = async () => body<{ issues: { rejected?: object }[] }>(await call("GET", "ws/data/issues", {}, p.jordan.cookie)).issues[0].rejected; expect(await inIssues()).toMatchObject({ note: long });
+    await propose(p.priya, "ws/work/owned/issues/R-61/closure"); expect((await mine())?.rejected).toBeUndefined(); expect(await inIssues()).toBeUndefined();
+    expect((await call("POST", "ws/issues/R-61/closure/decision", { decision: "reject", note: "Standby gateway missing" }, p.ana.cookie)).status).toBe(200);
+    await call("POST", "ws/issues/R-61/status", { status: "Closed" }, p.jordan.cookie); expect(await inIssues()).toBeUndefined(); // a colleague closed it
+    // someone whose role opens Issues is sent to the issue itself
+    await call("POST", "ws/issues", { title: "Rotate service keys", sev: "High", ownerId: p.priya.id, due: day(9) }, p.jordan.cookie); await propose(p.ana, "ws/issues/R-62/closure");
+    await call("POST", "ws/issues/R-62/closure/decision", { decision: "reject", note: "Two keys are left" }, p.jordan.cookie);
+    expect(store.notices.filter((n) => n.userId === p.ana.id).at(-1)).toMatchObject({ link: "/ws/issues/R-62", text: "Jordan Avery rejected the closure of issue R-62: Two keys are left" });
   });
 
   it("cannot withdraw a closure someone else proposed, and the owner never verifies their own issue", async () => {

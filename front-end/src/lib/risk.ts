@@ -8,9 +8,11 @@ import { approvals } from "./approvals";
 import { appStore } from "./store";
 import { SOD } from "./sod";
 import { riskNeedsBoard } from "./riskBoard";
+import { tellDemo } from "./demoTell";
+import { acceptanceEndedText } from "./riskReview";
 import { riskReviewResetNote, riskReviewResets } from "./rulesWs";
 /* The scores, bands, appetite and the normaliser live in the data layer (lib/riskData.ts), which runs it when risks load. */
-export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, CAT_TEAM, RISK_JUR, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite, riskAcceptWaits, riskAcceptState } from "./riskData";
+export { riskOpen, sInh, sCur, sRes, RISK_APPETITE, RBANDS, rband, ACCEPT_AUTH, RISK_ENT, todayIso, riskNorm, aboveAppetite, riskAcceptWaits, riskAcceptState } from "./riskData";
 export type { BandName, RBand, RiskEnt } from "./riskData";
 import { ACCEPT_AUTH, RBANDS, RISK_APPETITE, rband, sCur, todayIso, riskNorm, type BandName, type RBand } from "./riskData";
 
@@ -114,8 +116,9 @@ export function riskScoreEffect(r: any, next: RiskScores): { withdraws: string }
   return { withdraws: acceptanceBreak(r, next.rl, next.ri) };
 }
 /** After any score change: if the acceptance no longer holds (residual above the accepted band, or above the Board threshold with no evidence)
- *  the risk goes back to Open and the reason is logged. Returns the reason, or null when the acceptance still holds. */
-export function riskRevalidateAcceptance(r: any): string | null {
+ *  the risk goes back to Open, the reason is logged, and the risk's owner and whoever recorded the acceptance are told (`tell` false: the import
+ *  tells each person once for all of them). Returns the reason, or null when the acceptance still holds. */
+export function riskRevalidateAcceptance(r: any, tell = true): string | null {
   const why = acceptanceBreak(r, r.rl, r.ri);
   if (!why) return null;
   const acc = r.acceptance;
@@ -123,6 +126,7 @@ export function riskRevalidateAcceptance(r: any): string | null {
   delete r.acceptance; r.status = "Open"; r.treat = "Mitigate";
   riskLog(r, "Acceptance invalidated: " + why);
   wsLog("risk.acceptance.invalidated", r.id + ": " + why + (acc.board ? " (Board ref " + acc.board.ref + ")" : ""), "Risk");
+  if (tell) tellDemo([r.owner, acc.recordedBy], "risk", `/ws/risk/${r.id}`, acceptanceEndedText(r, why));
   return why;
 }
 /** Drop an acceptance that is waiting for a decision (risk closed or reopened) and withdraw its approval request. */
@@ -136,7 +140,3 @@ export function riskCancelPending(r: any, why: string): boolean {
 }
 /** Open treatment actions (not done, not cancelled) block closing. */
 export const riskOpenActions = (r: any): any[] => (r.actions || []).filter((a: any) => !a.done && !a.cancelled);
-
-export const RISK_CSV_COLS = ["id", "title", "cat", "team", "jur", "owner", "l", "i", "cl", "ci", "rl", "ri", "inherentScore", "currentScore", "residualScore", "rating", "priority", "treat", "status", "review", "identified", "reviewed", "boardRef", "boardDate", "acceptanceState"];
-/* friendly header labels so an exported register re-imports cleanly (export -> edit -> re-import by Risk ID) */
-export const RISK_CSV_HEADERS = ["Risk ID", "Title", "Category", "Team", "Jurisdiction", "Owner", "Likelihood", "Impact", "Current likelihood", "Current impact", "Residual likelihood", "Residual impact", "Inherent score", "Current score", "Residual score", "Rating", "Priority", "Treatment", "Status", "Review", "Identified", "Reviewed", "Board decision ref", "Board decision date", "Acceptance state"];

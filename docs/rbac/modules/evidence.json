@@ -123,7 +123,7 @@
     "**Company Admin, Owner or Risk Analyst** creates an evidence item (they are recorded as the collector) → Pending review → audited `evidence.created`",
     "**Company Admin, Owner or Risk Analyst** uploads a file (at most 4 MB) → the server checks the extension against 10 allowed types, the size, that the content matches the type, and active content (macros, PDF JavaScript, embedded files, external links, CSV formulas, EICAR, image bombs) → stores it in the private bucket under the company's id with its SHA-256 → the item returns to Pending review",
     "**Another Company Admin, Owner or Risk Analyst** (not the collector, a versioner or anyone who attached a file) accepts or rejects it (note of at least 10 characters to reject); a decision on a copy that changed since it was opened is refused",
-    "**Admin, Owner, Risk Analyst or External Auditor (shared items only)** views a file in the viewer or downloads it → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served",
+    "**Admin, Owner, Risk Analyst or External Auditor (shared items only)** views a file in the viewer or downloads it (an Internal Auditor whose role does not open Evidence only views it, stamped with their name) → both are served by Selvara's own server after the same checks, never through a storage link (WS2) → audited `file.viewed` / `file.downloaded` when served",
     "**Company Admin** requests deletion (reason) → **a different Company Admin** approves within 72 hours → tombstone kept, record marked removed, files deleted from storage",
     "WS4: **Company Admin or Owner** requests evidence for a control or a framework requirement from an eligible colleague (due date, instructions, optional expected file types) → the assignee is told in the app and by email (title, due date and link only) → audited `evidence.request.created`",
     "WS4: **the assignee** uploads files to the request (the platform's upload check, then the expected types), may discard a draft, and submits with an optional note → evidence created or versioned, Pending review, the requester as its reviewer unless they contributed → audited `evidence.request.submitted`, `evidence.created` or `evidence.version.created`",
@@ -161,14 +161,14 @@
       "channel": "webhook (company-configured)"
     },
     {
-      "trigger": "Deletion requested, review decision, file added or removed",
-      "recipients": "Nobody (a banner shows a pending deletion on the evidence page)",
-      "channel": "none"
+      "trigger": "Evidence rejected at review",
+      "recipients": "the person who collected it, with the reason, and a My Work item until a new version is uploaded (the assignee of a returned evidence request is told by the request)",
+      "channel": "in-app"
     },
     {
       "trigger": "WS4: evidence requested, reassigned to you, reminder before the due date",
       "recipients": "the assignee",
-      "channel": "in-app notice (with a link to the request) and email (title, due date and link only)"
+      "channel": "in-app notice (with a link to the request) and email (title, due date, company and link only)"
     },
     {
       "trigger": "WS4: evidence submitted for your request; the due date passed; phase 4c: evidence for an external auditor's request that nobody may review yet, or evidence for any request whose named reviewer may no longer review it or whose requester is not an active member and nobody else is named (company admins: assign a reviewer)",
@@ -183,16 +183,26 @@
     {
       "trigger": "Phase 4c follow-up: an external auditor joined a request; a co-requester withdrew; submission, return, acceptance, Overdue, reassignment or cancellation of a request someone joined",
       "recipients": "the assignee and the requester (join, withdraw); the co-requesters (the rest)",
-      "channel": "in-app notice; the assignee's email (title, due date and link only) only when the due date moved earlier"
+      "channel": "in-app notice; the assignee's email (title, due date, company and link only) only when the due date moved earlier"
     },
     {
       "trigger": "Phase 4c follow-up 3: a company admin added an external auditor to a request as a co-requester, or removed one",
       "recipients": "the auditor, the assignee and the requester",
-      "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date and link only)"
+      "channel": "in-app notice (the removed auditor's has no link); the added auditor's email (title, due date, company and link only)"
     },
     {
       "trigger": "Any notice about a request to an External Auditor who made or joined it",
       "recipients": "that auditor, only while the request is in their live engagement scope",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A deletion is approved, rejected or runs out",
+      "recipients": "the person who asked for it; a request that nobody could decide is refused when it is made, naming who is missing",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Evidence accepted for an External Auditor's request on a control or requirement, not shared yet with their live engagement (owner decision of 2026-12-29)",
+      "recipients": "the company admins and the person who created the engagement: share it, with a link to the engagement (never whoever accepted it, who reads at once what comes next: share it, or, when their role does not manage audits, that the company admins were asked to); the auditor learns only that the company still has to share it",
       "channel": "in-app"
     }
   ],
@@ -1208,13 +1218,19 @@
         "admin": "Any file: PDF and pictures drawn in the viewer, email, CSV and TXT as text previews built on the server, Office files: no preview (download only). Audited file.viewed when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
         "auditor": "Only files of the accepted version of evidence shared with their live engagement (BP-013); anything else answers 404, for view and download alike.",
-        "analyst": "Same as admin (GAP-013: a reviewer opens what they review)."
+        "analyst": "Same as admin (GAP-013: a reviewer opens what they review).",
+        "employee": "With the Internal Auditor duty in force: any file, in the viewer only, stamped with their name (email, CSV and text carry the same line above the preview); each view is recorded. Never a download, an export or an evidence package (owner decision of 2026-12-29)."
       },
       "sources": [
         {
           "file": "front-end/src/lib/fileAccess.ts",
           "find": "evidence: { view: [\"admin\", \"owner\", \"analyst\", \"auditor\"], download: [\"admin\", \"owner\", \"analyst\", \"auditor\"] },",
           "what": "the View rule (the same people as Download)"
+        },
+        {
+          "file": "front-end/src/lib/fileAccess.ts",
+          "find": "evidence: [\"internal_auditor\"]",
+          "what": "what the Internal Auditor duty adds: View, for evidence only"
         },
         {
           "file": "front-end/src/server/files/routes.ts",
@@ -1262,7 +1278,8 @@
         "admin": "The file's bytes as an attachment from Selvara's server (no storage link). Audited file.downloaded when served. WS10: also the files of earlier versions (kept when removed), with the same rule, audited against that version.",
         "owner": "Same as admin.",
         "auditor": "Only files of the accepted version of evidence shared with their live engagement (404 otherwise; BP-013).",
-        "analyst": "Same as admin (GAP-013: a reviewer opens what they review)."
+        "analyst": "Same as admin (GAP-013: a reviewer opens what they review).",
+        "employee": "No, with the Internal Auditor duty either: they view files only."
       },
       "sources": [
         {

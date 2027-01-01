@@ -8,3 +8,5 @@ export const ACCESS_REQUESTS: any[] = PRODUCTION ? [] : clone(access.ACCESS_REQU
 export const ACCESS_REVIEWS: any[] = PRODUCTION ? [] : clone(access.ACCESS_REVIEWS);
 /** Mutated by reassignment in the source (`VENDOR_REQS=VENDOR_REQS.filter(...)`); here it is a stable array: use .splice. */
 export const VENDOR_REQS: any[] = PRODUCTION ? [] : clone(vreq.VENDOR_REQS);
+/** Demonstration: the vendor requests already decided, oldest first; the person who asked still sees them in My Work. */
+export const VENDOR_REQS_DECIDED: any[] = [];

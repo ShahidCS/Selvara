@@ -3,6 +3,7 @@ import { Chip, Icon, Listbox, Skeleton, IconAction } from "@/components/ui";
 import { LayerFoot, useLayer } from "@/hooks/useLayer";
 import { apiMessage } from "@/components/kit/serverRequests";
 import { DUTY_LABEL, dutyChangeBlock, isDuty, type Duty } from "@/lib/duties";
+import { RECORDED_ONLY, RECORDED_ONLY_HELP } from "@/lib/dutyEffect";
 import { REASON_MIN, ROLE_LABEL } from "@/lib/rules";
 import { TIER_LABEL } from "@/lib/governance";
 import { bumpData, useData } from "@/lib/store";
@@ -12,6 +13,7 @@ import * as svc from "@/services/team";
    Lead, Risk Committee member or Internal Auditor waits for a second admin. On the Regulated plan, combinations that break segregation of
    duties are refused, and one held from before is shown as not in force. The server decides every rule; this screen explains them. */
 
+const idle = (m: svc.MemberDuties, x: string) => !!m.recordedOnly?.includes(x);
 const label = (x: string) => (isDuty(x) ? DUTY_LABEL[x] : x);
 
 export function Duties() {
@@ -21,13 +23,14 @@ export function Duties() {
   if (err) return <p className="errmsg errmsg-inherit" role="alert"><Icon name="alert" /><span>{err}</span></p>;
   if (!info) return <Skeleton rows={4} />;
   const remove = async (m: svc.MemberDuties, duty: string) => {
-    try { await svc.changeDuty(m.id, duty, false, ""); bumpData(); L.toast(`${m.name} no longer holds ${label(duty)}`); }
+    try { const r = await svc.changeDuty(m.id, duty, false, ""); bumpData(); L.toast(`${m.name} no longer holds ${label(duty)}${r.warning ? `. ${r.warning}` : ""}`); }
     catch (e) { L.toast(apiMessage(e, "Could not remove the duty"), false); }
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <p className="field help" style={{ margin: 0 }}>
         Plan: <strong>{TIER_LABEL[info.tier]}</strong>. A member&apos;s role gives its duties; you can add others. Adding Compliance Lead, Risk Committee member or Internal Auditor needs a second admin&apos;s approval (Requests). Nobody changes their own duties.
+        {" "}A duty marked <strong>{RECORDED_ONLY.toLowerCase()}</strong> does not open a module or let the member decide anything yet.
         {info.tier === "regulated" ? " On the Regulated plan, some duties cannot be held together (below)." : ""}
       </p>
       <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
@@ -41,7 +44,7 @@ export function Duties() {
               {m.effective.length === 0 ? <span style={{ color: "var(--muted)" }}>No duties.</span> : null}
               {m.effective.map((x) => (
                 <span key={x} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-                  <Chip cls={m.preset.includes(x) ? "neutral" : "info"} icon={m.preset.includes(x) ? "dot" : "plus"}>{label(x)}{m.preset.includes(x) ? "" : " (added)"}</Chip>
+                  <Chip cls={m.preset.includes(x) ? "neutral" : "info"} icon={m.preset.includes(x) ? "dot" : "plus"}>{label(x)}{m.preset.includes(x) ? "" : idle(m, x) ? " (added, recorded only)" : " (added)"}</Chip>
                   {!m.preset.includes(x) && !m.me ? <button className="btn btn-ghost sm" aria-label={`Remove ${label(x)} from ${m.name}`} onClick={() => remove(m, x)}><Icon name="x" /></button> : null}
                 </span>
               ))}
@@ -66,11 +69,11 @@ export function Duties() {
   );
 }
 
-function AddDuty({ info, m, close }: { info: svc.DutiesInfo; m: svc.MemberDuties; close: () => void }) {
+export function AddDuty({ info, m, close }: { info: svc.DutiesInfo; m: svc.MemberDuties; close: () => void }) {
   const L = useLayer();
   const options = info.duties.filter((x) => x.extra && !m.effective.includes(x.id)).map((x) => {
     const why = dutyChangeBlock({ self: false, role: m.role, duty: x.id, on: true, stored: m.extra, tier: info.tier, pending: false });
-    return { value: x.id, label: x.label + (x.privileged ? " (needs a second admin)" : ""), disabled: why ?? undefined };
+    return { value: x.id, label: x.label + (x.privileged ? " (needs a second admin)" : "") + (idle(m, x.id) ? " (recorded only)" : ""), disabled: why ?? undefined };
   });
   const first = options.find((o) => !o.disabled)?.value ?? "";
   const [duty, setDuty] = useState(first); const [reason, setReason] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
@@ -81,15 +84,16 @@ function AddDuty({ info, m, close }: { info: svc.DutiesInfo; m: svc.MemberDuties
     setBusy(true);
     try {
       const r = await svc.changeDuty(m.id, duty, true, reason.trim()); close(); bumpData();
-      L.toast(r.pending ? `Request sent: another admin approves giving ${m.name} ${label(duty)} (Requests)` : `${m.name} now holds ${label(duty)}`);
+      L.toast(r.pending ? `Request sent: another admin approves giving ${m.name} ${label(duty)} (Requests)` : `${m.name} now holds ${label(duty)}${r.warning ? `. ${r.warning}` : ""}`);
     } catch (e) { setErr(apiMessage(e, "Could not add the duty")); setBusy(false); }
   };
   if (!first) return <><p>{m.name} cannot take any other duty: their role holds none, or each one is held already or not allowed with their duties.</p><LayerFoot><button className="btn btn-secondary" onClick={close}>Close</button></LayerFoot></>;
   return (
     <>
       <div className="field"><label htmlFor="duty-pick">Duty</label>
-        <Listbox id="duty-pick" label="Duty" value={duty} onChange={(x) => { setDuty(x as Duty); setErr(""); }} describedBy="duty-help duty-err" options={options} /></div>
+        <Listbox id="duty-pick" label="Duty" value={duty} onChange={(x) => { setDuty(x as Duty); setErr(""); }} describedBy={`duty-help duty-err${idle(m, duty) ? " duty-idle" : ""}`} options={options} /></div>
       <p className="field help" id="duty-help">{def?.help}</p>
+      {idle(m, duty) ? <p className="banner info" role="note" id="duty-idle"><Icon name="alert" /><span><strong>{RECORDED_ONLY}.</strong> {RECORDED_ONLY_HELP}</span></p> : null}
       <div className="field"><label htmlFor="duty-reason">Reason{def?.privileged ? ` (at least ${REASON_MIN} characters)` : " (optional)"}</label>
         <textarea className="input" id="duty-reason" rows={3} maxLength={300} value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} aria-invalid={!!err} aria-describedby="duty-help duty-err" /></div>
       <p className="field help errmsg" id="duty-err" role="alert" style={{ display: err ? "flex" : "none" }}><Icon name="alert" /><span>{err}</span></p>

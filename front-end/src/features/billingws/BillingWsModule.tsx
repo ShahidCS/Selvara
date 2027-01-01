@@ -4,6 +4,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { wsLog } from "@/lib/audit";
 import { downloadText, money, num } from "@/lib/format";
 import { safeFileName } from "@/lib/security";
+import { SEATS_CAPTION } from "@/lib/seats";
 import { SUBSCRIPTION, billingCanManage, findInvoice, invoiceText } from "@/services/billing";
 import { useGo, useRoute } from "@/lib/route";
 import { PaymentPage, PlanPage } from "./BillingFormPages";
@@ -57,7 +58,7 @@ function BillingOverview() {
         <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingRight: 2 }}>
           <KpiStrip label="Billing summary">
             <KpiTile label="Plan" value={s.plan} caption={s.cycle + " billing"} />
-            <KpiTile label="Seats" value={s.seatsUsed + " / " + s.seatLimit} delta={spct >= 90 ? { tone: "bad", text: "Near the limit" } : { tone: "flat", text: spct + "% used" }} caption="Workspace members" />
+            <KpiTile label="Seats" value={s.seatsUsed + " / " + s.seatLimit} delta={spct >= 90 ? { tone: "bad", text: "Near the limit" } : { tone: "flat", text: spct + "% used" }} caption={SEATS_CAPTION} />
             <KpiTile label="Next bill" value={s.nextInvoice.replace(/^\d+\s/, "")} caption={money(s.amount) + " due"} />
             <KpiTile label="Invoices" value={s.invoices.length} caption={unpaid ? `${unpaid} not paid` : "All paid"} />
           </KpiStrip>

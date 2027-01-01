@@ -28,7 +28,7 @@ const REVIEWED_FIELDS = [
   "grant.userId (w.data ->> 'userId')", "grant.system (w.data ->> 'system')", "grant.adminLike ((w.data ->> 'level') ~* '^(super.*admin|admin)')",
   // paging phase 2: the account inventory's query
   "grant.status (w.data ->> 'status')", "grant.user (w.data ->> 'user')", "grant.level (w.data ->> 'level')",
-  "access-request.userId (w.data ->> 'userId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
+  "access-request.userId (w.data ->> 'userId')", "access-request.requesterId (w.data ->> 'requesterId')", "access-request.status (w.data ->> 'status')", "access-request.approvalId (w.data ->> 'approvalId')", "access-request.level (w.data ->> 'level')",
   // paging phase 1b
   "access-review.status (w.data ->> 'status')", "access-review.accounts (w.data -> 'accounts')", "contractor.id (w.data ->> 'id')", "contractor.name (w.data ->> 'name')", "contractor.sponsorId (w.data ->> 'sponsorId')", "contractor.email (w.data ->> 'email')", // BP-017
   "delegation.fromId (w.data ->> 'fromId')", "delegation.toId (w.data ->> 'toId')", "delegation.revokedAt (w.data ->> 'revokedAt')", `delegation.until ${NUM("until")}`,
@@ -36,8 +36,8 @@ const REVIEWED_FIELDS = [
   "control.ownerId (w.data ->> 'ownerId')",
   "control.archived coalesce(jsonb_typeof(w.data -> 'archived') = 'object', false)", // BP-015
   "control.exceptionOpen (case when jsonb_typeof(w.data -> 'exceptions') = 'array' then exists (select 1 from jsonb_array_elements(w.data -> 'exceptions') e where (e ->> 'expiryLogged') is distinct from 'true') else false end)",
-  "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`,
-  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')", "evidence.reviewerId (w.data -> 'reviewer' ->> 'userId')", // BP-019
+  "test.controls (w.data -> 'controls')", "test.result (w.data ->> 'result')", `test.syncedAt ${NUM("syncedAt")}`, "test.pending coalesce(jsonb_typeof(w.data -> 'pending') = 'object', false)",
+  "evidence.controls (w.data -> 'controls')", "evidence.reviewStatus (w.data -> 'review' ->> 'status')", "evidence.reviewerId (w.data -> 'reviewer' ->> 'userId')", "evidence.byId (w.data ->> 'byId')", // BP-019
   // paging phase 2: the evidence register's query (the row's own id, for an external auditor's shared evidence)
   "evidence.rowId w.id", "evidence.id (w.data ->> 'id')", "evidence.name (w.data ->> 'name')", "evidence.type (w.data ->> 'type')", "evidence.by (w.data ->> 'by')",
   "evidence.noFile (case when jsonb_typeof(w.data -> 'attachments') = 'array' then jsonb_array_length(w.data -> 'attachments') = 0 else true end)", // BP-016
@@ -67,7 +67,16 @@ const REVIEWED_FIELDS = [
   "trust-chat.whoId (w.data ->> 'whoId')", `trust-chat.atMs ${NUM("atMs")}`, "trust-sub.token (w.data ->> 'token')", "trust-sub.userId (w.data ->> 'userId')", "trust-nda-acceptance.accountId (w.data ->> 'accountId')", "trust-fanout.done coalesce((w.data ->> 'done') = 'true', false)",
   "vendor.nameLower (lower(w.data ->> 'name'))", "vendor-request.status (w.data ->> 'status')", "vendor-request.requesterId (w.data ->> 'requesterId')", "vendor-request.nameLower (lower(w.data ->> 'name'))",
   "vendor-questionnaire.vendorId (w.data ->> 'vendorId')", "vendor-questionnaire.status (w.data ->> 'status')", "vendor-questionnaire.portalEmail (w.data -> 'portal' ->> 'email')",
+  // My Work: what can still be a task
+  "questionnaire.status (w.data ->> 'status')", "questionnaire.assignees (w.data -> 'assignees')", "answer.verified coalesce((w.data ->> 'verified') = 'true', false)", "commitment.status (w.data ->> 'status')",
 ];
+
+describe("what a unit of work passes on when it fails", () => {
+  it("the stand-in as Db.tx: an expected refusal unchanged, any other error as a failed step", async () => {
+    const run = (e: Error) => new MemoryWsStore(new MemoryStore(() => 0)).tx(actor(X), 0, async () => { throw e; }).catch((x: unknown) => x);
+    const no = new WsConflict("Someone else changed it."); expect(await run(no)).toBe(no); expect(await run(new Error("unexpected"))).toMatchObject({ name: "UpstreamError", step: "db.tx" });
+  });
+});
 
 describe("paging phase 1a: the reviewed field registry and the where compiler", () => {
   it("holds exactly the reviewed fields", () => {

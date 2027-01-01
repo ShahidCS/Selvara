@@ -5,6 +5,10 @@ import type { Deps } from "./types";
 import { pstoreOf } from "./closure";
 import { REFERENCE_PRICES, type PriceList } from "./billing";
 import { billingAccountOf } from "./entitlement";
+import { sha256Hex } from "./crypto";
+import { logFailure } from "./errors";
+import { maskEmail } from "./mail";
+import { tellPeople } from "./platformNotices";
 import { seatBlock, seatCounts, type SeatFacts } from "@/lib/seats";
 
 export async function seatFacts(d: Deps, tenantId: string, readAs: string): Promise<SeatFacts | null> {
@@ -26,6 +30,21 @@ export async function seatRefusal(d: Deps, tenantId: string, readAs: string, rol
 export async function seatRefusalAsCompany(d: Deps, tenantId: string, role: string): Promise<string | null> {
   const admin = (await d.dir.members(tenantId, "", "Active")).find((m) => m.role === "admin");
   return admin ? seatRefusal(d, tenantId, admin.userId, role) : null;
+}
+
+const DAY = 86_400_000;
+/** Somebody the company lets in without an invitation (its single sign-on, SCIM) found no free seat. The company's log has it, once a day for an
+ *  address and with the address masked, because the person is not a member; the active Company Admins and Billing admins, who can free or buy a
+ *  seat, are told at most once a day for the company, without the address. A failure is logged and never changes the answer. */
+export async function seatRefused(d: Deps, x: { tenantId: string; email: string; actor: string; how: string; ip: string }): Promise<void> {
+  try {
+    const who = maskEmail(x.email); const { company } = await d.dir.joinPolicy(x.tenantId);
+    if ((await d.store.hit("seat-refused", `${x.tenantId}:${(await sha256Hex(x.email.toLowerCase())).slice(0, 32)}`, DAY)) === 1)
+      await d.store.audit({ at: d.now(), actor: x.actor, actorId: null, tenantId: x.tenantId, action: "member.join.refused", target: `${who}: no free seat (${x.how})`, cat: "Access", space: "ws", ip: x.ip });
+    if ((await d.store.hit("seat-refused", x.tenantId, DAY)) !== 1) return;
+    const people = (await d.dir.members(x.tenantId, "", "Active")).filter((m) => m.role === "admin" || m.role === "billing").map((m) => m.userId);
+    await tellPeople(d, people, { tenantId: x.tenantId, link: "/ws/billingws", text: `Somebody could not join ${company} through ${x.how}: every seat of your plan is taken. Remove a member or revoke an invitation in Team & Rules, or change the plan in Billing. The audit log has each refusal.` });
+  } catch (e) { logFailure("seat refused", e); }
 }
 
 /** An approval that would take a seat, checked again when it is approved (the plan may have filled since the request): an invitation in an

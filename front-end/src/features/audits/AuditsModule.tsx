@@ -40,7 +40,7 @@ export default function AuditsModule({ param: propParam }: { param?: string | nu
       ? <IconAction icon="evidence" label="Information requests" tour="audits-requests" disabled={!pool.length} onClick={() => { setModState("audits.tab", "ir"); go("/ws/audits/" + encodeURIComponent(pool[0].id)); }} />
       : <button className="btn btn-primary" data-tour={whyCannotManage() ? undefined : "audits-add"} disabled={!!whyCannotManage()} title={whyCannotManage() || undefined} onClick={newAudit}><Icon name="plus" />New audit</button>}>
       <KpiStrip label="Audit summary">
-        <KpiTile label="In fieldwork" value={pool.filter((a: Audit) => a.stage === "Fieldwork").length} caption={`${pool.length} audits in total`} />
+        <KpiTile label="In fieldwork" value={pool.filter((a: Audit) => a.stage === "Fieldwork").length} caption={`${pool.length} audit${pool.length === 1 ? "" : "s"} in total`} />
         <KpiTile label="Open findings" value={totalOpen} delta={totalOpen ? { tone: "bad", text: "Needs action" } : undefined} caption="Not yet closed or declined" />
         <KpiTile label="Outstanding requests" value={outstanding} delta={outstanding ? { tone: "watch", text: "Chase owners" } : undefined} caption="Evidence requests (PBC) outstanding" />
         <KpiTile label="Complete" value={pool.filter((a: Audit) => a.stage === "Complete").length} caption="Engagements closed" />

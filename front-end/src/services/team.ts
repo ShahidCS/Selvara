@@ -9,15 +9,19 @@ import { CUSTOM_BOUNDS, acct, isPreset, ruleFor, saveAcct, validCustom } from "@
 import { saveTrustedNets, trustedNets, type TrustedNet } from "@/lib/ipGuard";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
 import { endedBy, registerKind, settle } from "@/lib/approvalFlow";
+import { notifyDemo } from "@/lib/demoNotices";
+import { resumedText, roleChangedText } from "@/lib/memberNotices";
 import { approvals, requestApproval } from "@/lib/approvals";
+import { teamAskedText } from "@/lib/requestPath";
 import { wsLog } from "@/lib/audit";
 import { clampText, isEmail, secureHex } from "@/lib/security";
-import { grantNeedsSecondAdmin, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
+import { grantNeedsSecondAdmin, HOLD_NOBODY, isAssistKind, NEED_SECOND_ADMIN, NEED_SECOND_ADMIN_SETTING, roleChangeBlock, roleChangeNeedsSecondAdmin, secondAdminBlock } from "@/lib/rules";
 import { assertRole, getActor, hasRole, isSamePerson, SodError, SOD } from "@/lib/sod";
 import { bumpData } from "@/lib/store";
 import { ADMIN_ROLE, adminCount, demoDesignation, holdsPrivilegedAccess, isPrivilegedRoleName, memberRole } from "@/lib/teamRoles";
 import { RESUME_TTL_H, resumeBlock, suspendBlock } from "@/lib/suspension";
 import { endDelegationsOf } from "./delegation";
+import { assertDeciders } from "./deciders";
 import { eligibleApprovers, endRecoveryLinks } from "./mfa";
 import { RECOVERY_MEMBER } from "@/lib/passwordRecovery";
 import { apiFetch, viaApi } from "./http";
@@ -25,6 +29,7 @@ import { demoConfirmed } from "./identity";
 import { rolePurpose } from "@/lib/privilegedRequests";
 import type { ResetReview } from "@/lib/resetReview";
 import type { RequirementNotice } from "@/lib/ssoRequirement";
+import type { GovernanceDiff } from "@/lib/governance";
 import { wsMeta } from "./ws";
 import { UPLOAD_MAX_MB, UPLOAD_MIN_MB, uploadLimitBytes } from "@/lib/uploadPolicy";
 
@@ -95,6 +100,15 @@ export function removeApprover(i: number) {
   }, () => apiFetch<string | null>(`/team/approvers/${i}`, { method: "DELETE" }));
 }
 
+/** Demonstration: a Team request for another company admin, and the notice to those who may decide it (server/teamOutcome.ts teamAsked). One
+ *  that no other active admin could approve is refused, as on the server, except an invitation or a role change (Selvara staff decide those there). */
+export function requestTeamApproval(input: Parameters<typeof requestApproval>[0]) {
+  if (!isAssistKind(input.kind)) assertDeciders(["admin"], input.forbid ?? [], input.kind === "team-hold" ? HOLD_NOBODY : input.kind === "team-resume" ? NEED_SECOND_ADMIN : NEED_SECOND_ADMIN_SETTING);
+  const ap = requestApproval(input);
+  for (const name of eligibleApprovers(["admin"], ...(input.forbid ?? []))) notifyDemo(name, teamAskedText(ap.requestedBy, ap.title), "/ws/team/members");
+  return ap;
+}
+
 /* ---------- invitations (72 h) ---------- */
 export interface Invitation { id: string; email: string; role: string; invitedBy: string; createdAt: number; expiresAt: number; status: "Pending" | "Expired" | "Revoked" }
 export const INVITATIONS: Invitation[] = [];
@@ -120,7 +134,7 @@ registerKind("team-role", {
   describe: (a) => `${a.payload.from} → ${a.payload.role}`,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p) return;
-    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role");
+    p.wsRole = String(a.payload.role); endDelegationsOf(p.name, "role"); notifyDemo(p.name, roleChangedText("this company", String(a.payload.from), p.wsRole), null);
     wsLog("member.role.changed", `${p.name}: ${a.payload.from} → ${a.payload.role}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
   },
   closed: (a) => { wsLog("member.role." + a.status.toLowerCase(), `${a.subject} → ${a.payload.role}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
@@ -137,8 +151,8 @@ export function inviteMember(input: { email: string; role: string }) {
     if (!USER_ROLES.includes(input.role)) throw new SodError("Choose a valid role.");
     if (INVITATIONS.some((v) => v.status === "Pending" && v.email === email) || approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-invite" && a.payload.email === email)) throw new SodError("An invitation for this email is already pending.");
     if (grantNeedsSecondAdmin(input.role)) {
-      if (!eligibleApprovers(["admin"]).length) throw new SodError("No eligible second admin to approve a privileged invitation.");
-      requestApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
+      if (!eligibleApprovers(["admin"]).length) throw new SodError(NEED_SECOND_ADMIN);
+      requestTeamApproval({ kind: "team-invite", title: `Invite ${email} as ${input.role}`, subject: email, needs: 1, approverRoles: ["admin"], ttlHours: SOD.INVITE_TTL_H, domain: "ws", payload: { email, role: input.role } });
       wsLog("member.invite.requested", `${email} (${input.role}); second admin approval required`, "Access");
       return { email, role: input.role, pending: true, expiresAt: 0 };
     }
@@ -167,14 +181,14 @@ export function changeMemberRole(personId: string, role: string) {
       pending: approvals.get().list.some((a) => a.status === "Pending" && a.kind === "team-role" && isSamePerson(a.subject, p.name)) });
     if (why) throw new SodError(why);
     const needsSecond = roleChangeNeedsSecondAdmin(from, role);
-    if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none); }
+    if (needsSecond) { const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length, demoDesignation(p) !== "owner" && !p.suspended); if (none) throw new SodError(none); }
     return demoConfirmed(rolePurpose(personId, role), () => { // BP-029, as the server
     if (needsSecond) {
-      const ap = requestApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
+      const ap = requestTeamApproval({ kind: "team-role", title: grantNeedsSecondAdmin(role) ? `Grant ${role} to ${p.name}` : `Change ${p.name} from ${from} to ${role}`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: 72, domain: "ws", payload: { personId: p.id, role, from } });
       wsLog("member.role.requested", `${p.name}: ${from} → ${role}; second admin approval required (${ap.id})`, "Access");
       return { name: p.name as string, pending: true };
     }
-    p.wsRole = role; endDelegationsOf(p.name, "role");
+    p.wsRole = role; endDelegationsOf(p.name, "role"); notifyDemo(p.name, roleChangedText("this company", from, role), null);
     wsLog("member.role.changed", `${p.name}: ${from} → ${role}`, "Access"); bumpData();
     return { name: p.name as string, pending: false };
     });
@@ -202,11 +216,11 @@ export function resumeMember(id: string, reason: string) {
     const text = clampText(reason, 300);
     if (grantNeedsSecondAdmin(memberRole(p)) || holdsPrivilegedAccess(p.name)) {
       const none = secondAdminBlock(eligibleApprovers(["admin"], p.name).length); if (none) throw new SodError(none);
-      const ap = requestApproval({ kind: "team-resume", title: `Resume ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: RESUME_TTL_H, domain: "ws", payload: { personId: id, reason: text } });
+      const ap = requestTeamApproval({ kind: "team-resume", title: `Resume ${p.name} (privileged access)`, subject: p.name, needs: 1, approverRoles: ["admin"], forbid: [p.name], ttlHours: RESUME_TTL_H, domain: "ws", payload: { personId: id, reason: text } });
       wsLog("member.resume.requested", `${p.name}; reason: ${text}; second admin approval required (${ap.id})`, "Access"); bumpData();
       return { pending: true };
     }
-    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${text}`, "Access"); bumpData();
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${text}`, "Access"); notifyDemo(p.name, resumedText("this company"), null); bumpData();
     return { pending: false };
   }, () => post<{ pending: boolean }>(`/ws/members/${encodeURIComponent(id)}/resume`, { reason }));
 }
@@ -214,7 +228,7 @@ registerKind("team-resume", {
   describe: (a) => a.title,
   apply: (a) => {
     const p = DATA.people.find((x) => x.id === a.payload.personId); if (!p?.suspended) return;
-    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); bumpData();
+    delete p.suspended; wsLog("member.resumed", `${p.name}; reason: ${a.payload.reason}; requested by ${a.requestedBy}, approved by ${a.approvals.map((x) => x.by).join(", ")}`, "Access"); notifyDemo(p.name, resumedText("this company"), null); bumpData();
   },
   closed: (a) => { wsLog("member.resume." + a.status.toLowerCase(), `${a.subject}${a.decidedReason ? "; reason: " + a.decidedReason : ""}`, "Access", endedBy(a)); },
 });
@@ -287,13 +301,13 @@ export const disableSso = (reason: string) => post<SsoConnectionView>("/ws/sso/c
 /* SSO phase S4: SCIM provisioning (server/scim.ts). Tokens are approved through the workspace four-eyes engine (/ws/four-eyes). */
 export interface ScimTokenView { id: string; label: string; days: number; ips: string[]; prefix: string; created: string; expires: string; lastUsed: string; uses: number; requestedBy: string; approvalId?: string; status: string; revealable: boolean }
 export interface ScimHeldView { id: string; userId: string; userName: string; person: string; action: "deactivate" | "delete" | "role" | "grant" | "duty"; why: "privileged" | "bulk" | "mapping"; when: string; tokenLabel: string; from?: string; to?: string }
-interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; approvals: { by: string; at: string; reason: string }[] }
+interface WsApproval { id: string; kind: string; title: string; requestedBy: string; requestedById: string; status: ApprovalItem["status"]; createdAt: number; expiresAt: number; decidedReason?: string | null; rejectedBy?: string; approvals: { by: string; at: string; reason: string }[] }
 export interface ScimView { entitled: boolean; canEdit: boolean; enabled: boolean; bulkHold: number; baseUrl: string; me: string; tokens: ScimTokenView[]; held: ScimHeldView[]; linked: number; approvals: WsApproval[]; revealMinutes: number; days: number[] }
 export const getScim = () => apiFetch<ScimView>("/ws/data/scim");
 /** The token requests in the shape of the shared requests table; the server decides who may approve (never the requester). */
 export const scimRequests = async (): Promise<ApprovalItem[]> => {
   const v = await getScim();
-  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null,
+  return v.approvals.map((a) => ({ id: a.id, kind: a.kind, title: a.title, requestedBy: a.requestedBy, status: a.status, createdAt: a.createdAt, expiresAt: a.expiresAt, reason: a.decidedReason ?? null, rejectedBy: a.rejectedBy,
     votes: a.approvals.map((x) => ({ by: x.by, at: Date.parse(x.at), reason: x.reason })), mine: a.requestedById === v.me, block: a.requestedById === v.me ? "Another company admin approves your own request." : null }));
 };
 export const decideScimRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/ws/four-eyes/${encodeURIComponent(id)}/${decision}`, { reason });
@@ -303,7 +317,7 @@ export const revokeScimToken = (id: string) => post<ScimTokenView>(`/ws/scim-tok
 export const decideScimHeld = (id: string, how: "apply" | "discard") => post<{ id: string; status: string; warning?: string }>(`/ws/scim-held/${encodeURIComponent(id)}/${how}`, {});
 /* SSO phase S5: groups and their role mapping (server/scimGroups.ts) */
 export interface ScimGroupView { id: string; displayName: string; members: number; role: string | null; duties: string[]; approvedBy: string | null; approvalId?: string; pendingRole?: string; pendingDuties?: string[] }
-export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean }[]; groups: ScimGroupView[] }
+export interface ScimGroupsView { entitled: boolean; canEdit: boolean; tier: string; roles: { id: string; label: string; reviewed: boolean }[]; duties: { id: string; label: string; help: string; reviewed: boolean; recordedOnly?: boolean }[]; groups: ScimGroupView[] }
 export const getScimGroups = () => apiFetch<ScimGroupsView>("/ws/data/scim-groups");
 export const requestScimMapping = (groupId: string, role: string, duties: string[] = []) => post<{ pending: boolean }>(`/ws/scim-groups/${encodeURIComponent(groupId)}/mapping`, { role, duties });
 /** EDGE-19: retention periods and legal holds of the session's company (company admins; lib/retention.ts). */
@@ -325,7 +339,7 @@ export function requestTrustedNet(netIn: string, labelIn: string) {
     const why = trustedNetBlock(net, label, trustedNets().filter((n) => n.status !== "Removed").map((n) => n.net)); if (why) throw new SodError(why);
     const me = getActor().name;
     const n: TrustedNet = { id: "TN-" + secureHex(3).toUpperCase(), net, label, requestedBy: me, status: "Pending" };
-    const ap = requestApproval({ kind: "team-network", title: `Trust office network ${net} (${label})`, subject: net, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id: n.id, net, label } });
+    const ap = requestTeamApproval({ kind: "team-network", title: `Trust office network ${net} (${label})`, subject: net, needs: 1, approverRoles: ["admin"], ttlHours: 72, domain: "ws", payload: { id: n.id, net, label } });
     n.approvalId = ap.id; trustedNets().push(n); saveTrustedNets();
     wsLog("team.network.requested", `${net} (${label})`, "Access");
     return n;
@@ -365,12 +379,15 @@ export const setDeputy = (userId: string | null) => post<{ deputy: string | null
 export const transferOwner = (userId: string, reason: string) => post<{ pending: true; id: string; assisted: boolean }>("/team/owner-transfer", { userId, reason });
 /** Gap G4: sets or clears a member's manager (any company admin; applies at once, audited). */
 export const setManager = (memberId: string, managerId: string | null) => post<{ manager: string | null }>(`/team/members/${encodeURIComponent(memberId)}/manager`, { managerId });
-export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
-export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
-  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
+export const changeRole = (memberId: string, role: string) => post<{ pending: boolean; id?: string; assisted?: boolean; warning?: string }>(`/team/members/${encodeURIComponent(memberId)}/role`, { role });
+export interface ApprovalItem { id: string; kind: string; title: string; requestedBy: string; status: "Pending" | "Approved" | "Rejected" | "Withdrawn" | "Expired"; createdAt: number; expiresAt: number; reason: string | null; /** Who rejected it; not known for an older one. */ rejectedBy?: string; /** Why the requester asked. */ asked?: string; votes: { by: string; at: number; reason: string }[]; mine: boolean; /** Why you cannot decide it (null: you may). */ block: string | null;
+  /** Selvara platform staff decide it: the company had no second admin who could (migration 0034). */ assisted?: boolean; /** BP-010: a request to close a company: its active legal holds, which refuse the approval. */ holds?: string[]; /** A company's tier and locks: what the request changes. */ governance?: GovernanceDiff; /** An MFA reset: what the approver reads first. */ review?: ResetReview }
 export const listApprovals = () => apiFetch<ApprovalItem[]>("/team/approvals");
 export const decideRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string; warning?: string }>(`/team/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
 export interface InvitationItem { id: string; email: string; role: string; status: "Pending" | "Accepted" | "Revoked" | "Expired"; invitedBy: string; createdAt: number; expiresAt: number; linkAt?: number; approvalId?: string }
+/** What the list calls it: an approved invitation without a link has not been sent (nothing reached the person). */
+export const LINK_NOT_SENT = "Approved, link not sent";
+export const invitationLabel = (i: Pick<InvitationItem, "status" | "approvalId" | "linkAt">): string => (i.status === "Pending" && i.approvalId && !i.linkAt ? LINK_NOT_SENT : i.status);
 export const listInvitations = () => apiFetch<InvitationItem[]>("/team/invitations");
 /** The link comes back once (only its hash is stored). Admin and owner invitations come back `pending` until a second admin approves them. */
 /** The server emails the invitation link (`emailed`); the link never comes back to the browser. `mail` says why it was not sent. */
@@ -389,7 +406,7 @@ export interface GovernanceSetting {
   setBy: string | null; setAt: number | null; reason: string | null; /** Kept but not in force now, and why ("Single sign-on required" only). */ paused?: string;
   pending: { id: string; to: string | number; requestedBy: string; expiresAt: number; assisted?: boolean } | null;
 }
-export interface GovernanceInfo { tier: "standard" | "regulated"; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
+export interface GovernanceInfo { tier: "standard" | "regulated"; /** No other active Company Admin could approve a change. */ alone: boolean; canEdit: boolean; isOwner: boolean; delegates: string[]; settings: GovernanceSetting[] }
 export const governance = () => apiFetch<GovernanceInfo>("/team/governance");
 export const setGovernanceSetting = (key: string, value: string | number, reason: string) =>
   post<{ pending: boolean; id?: string; value?: string | number; assisted?: boolean }>(`/team/governance/${encodeURIComponent(key)}`, { value, reason });
@@ -399,8 +416,9 @@ export const setGovernanceDelegate = (userId: string, delegated: boolean) => pos
    decides every rule (lib/duties.ts): who may change them, the toxic combinations on the Regulated plan, and which additions a second admin approves. */
 export interface DutyDef { id: string; label: string; help: string; extra: boolean; privileged: boolean }
 export interface MemberDuties { id: string; name: string; role: string; me: boolean; preset: string[]; extra: string[]; effective: string[]; inactive: { duty: string; why: string }[];
+  /** The duties that open or decide nothing for this member today (lib/dutyEffect.ts). */ recordedOnly?: string[];
   pending: { id: string; duty: string; requestedBy: string; expiresAt: number } | null }
 export interface DutiesInfo { tier: "standard" | "regulated"; duties: DutyDef[]; toxic: { a: string; b: string; why: string }[]; members: MemberDuties[] }
 export const duties = () => apiFetch<DutiesInfo>("/team/duties");
 export const changeDuty = (memberId: string, duty: string, on: boolean, reason: string) =>
-  post<{ pending: boolean; id?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });
+  post<{ pending: boolean; id?: string; /** What to do next: nobody holds the duty any more, or a request waits for the member. */ warning?: string }>(`/team/members/${encodeURIComponent(memberId)}/duties`, { duty, on, reason });

@@ -100,3 +100,17 @@ test("the approver reviews a staged import field by field, then approves it", as
   expect(api.failures).toEqual([]);
   expect(s.errors).toEqual([]); await s.close();
 });
+
+test("the importer, a Risk Analyst, reads the changes of their import and withdraws it; a colleague is offered neither", async ({ browser, baseURL }) => {
+  test.setTimeout(300_000);
+  const api = new ApiServer(baseURL!); await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const owen = await api.member("owen@northwind.example", "owner", "Owen Hart");
+  const lee = await api.member("lee@northwind.example", "analyst", "Lee Park"); const sam = await api.member("sam@northwind.example", "analyst", "Sam Lind");
+  await ok(api, "POST", "ws/risks", { title: "Phishing of staff", desc: "Staff receive phishing emails", cat: "People", ownerId: owen.id, treat: "Mitigate", l: 3, i: 3, rl: 2, ri: 2 }, lee.cookie);
+  await ok(api, "POST", "ws/risks/import", { fileName: "register-q4.csv", scale: "1-5", rows: [{ id: "RK-01", title: "Phishing of staff", cat: "People", owner: "Owen Hart", l: 4, i: 3, rl: 2, ri: 2, treat: "Mitigate" }] }, lee.cookie);
+  const open = async (cookie: string) => { const x = await as(browser, api, cookie, "/ws/risk"); await x.page.getByRole("tab", { name: "Register" }).click(); const panel = x.page.getByRole("region", { name: "Pending imports" }); await expect(panel).toBeVisible({ timeout: 30_000 }); return { ...x, panel }; };
+  const other = await open(sam.cookie); await expect(other.panel.getByRole("button", { name: "Approve", exact: true })).toBeDisabled(); await expect(other.panel.getByRole("button", { name: /Withdraw|Review changes/ })).toHaveCount(0); await other.close();
+  const mine = await open(lee.cookie); await mine.panel.getByRole("button", { name: "Review changes" }).click(); await expect(mine.panel.getByTestId("risk-import-diff")).toContainText("Imported: 4", { timeout: 30_000 });
+  await expect(mine.panel.getByRole("button", { name: "Approve", exact: true })).toBeDisabled(); await mine.panel.getByRole("button", { name: "Withdraw" }).click();
+  await expect(mine.page.getByText("Import withdrawn. No risk was changed.")).toBeVisible({ timeout: 30_000 }); await expect(mine.page.getByRole("region", { name: "Pending imports" })).toHaveCount(0, { timeout: 30_000 });
+  expect(mine.errors).toEqual([]); await mine.close();
+});

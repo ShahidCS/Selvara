@@ -156,15 +156,15 @@
     }
   ],
   "steps": [
-    "**Admin or Owner** publishes a document (name; On request, NDA at once, or Public through a four-eyes request) and attaches its file (checked, stored privately).",
-    "To make a document public, an **Admin or Owner** requests it → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.",
+    "**Admin or Owner** adds a document (a name; it starts as On request, NDA) and attaches its file (checked, stored privately).",
+    "To make a document public, an **Admin or Owner** requests it once its file is attached → a different **Admin or Owner** who did not last edit it approves with a reason within 24 h → Public; subscribers of the public page are emailed.",
     "**Admin or Owner** chooses which sections outsiders see (immediate; showing the live control status needs a second Admin or Owner) and asks to turn the anonymous page on (a second Admin or Owner approves).",
     "A **Trust Center Visitor or Vendor Contact** member, or a verified visitor of the public page, asks for \"Documents under NDA\" with a reason → an **Admin or Owner** who is not the requester chooses which documents under NDA to grant and approves, or denies → the requester is told (in-app for members, email for visitors).",
     "The requester accepts the NDA for themselves → the acceptance is kept as its own record and a copy of the terms is emailed to them (BP-037) → views or downloads the granted documents through the server (audited when served, WS2).",
     "**Admin or Owner** revokes an account, one viewer or one document of a viewer with a reason, blocks or unblocks domains, switches the chatbot, reads the chat log, viewer activity and history."
   ],
   "sod": [
-    "Making a document public (trust.publish): approved by an Admin or Owner who is not the requester and not the document's last editor (checked again when applied), reason of 10+ characters, 24 hours. A new file on a public document sends it back to On request, NDA until approved again. Making private is immediate (safe direction).",
+    "Making a document public (trust.publish): approved by an Admin or Owner who is not the requester and not the document's last editor (checked again when applied), reason of 10+ characters, 24 hours. It needs a file when it is asked for and when it is approved; a public document without a file stays listed, is marked Needs a file for the company and is not emailed. A new file on a public document sends it back to On request, NDA until approved again. Making private is immediate (safe direction).",
     "Turning the anonymous page on (trust.public-page) and showing the live control status (trust.section-controls): a second Admin or Owner, not the requester, 24 hours. Turning off and hiding are immediate.",
     "Approving access: an Admin or Owner who is not the requester (member id, or their own address for a public request), never for an address of any company member through the public page, never by the person who unblocked the requester's domain, never for a blocked domain (the refusal is audited). One approver. The approver must choose at least one document under NDA; approval never marks an NDA signed.",
     "Denying access, revoking an account, blocking a domain, switching the chatbot and publishing as On request, NDA: one Admin or Owner, immediate. Unblocking needs a reason of 10+ characters.",
@@ -192,12 +192,12 @@
     },
     {
       "trigger": "A document's publication is approved and committed",
-      "recipients": "verified subscribers of the public page (while the page is on)",
-      "channel": "email (outbox, each with an unsubscribe link)"
+      "recipients": "verified subscribers of the public page (while the page is on and shows its documents; only documents that are public and have a file)",
+      "channel": "email (in batches, each with an unsubscribe link; turning the page or its documents off ends the emails still waiting, audited trust.updates.stopped)"
     },
     {
-      "trigger": "A four-eyes request (publish, public page, control status) is approved or rejected",
-      "recipients": "its requester",
+      "trigger": "A four-eyes request (publish, public page, control status) is approved, rejected or runs out",
+      "recipients": "its requester; a request that nobody could decide is refused when it is made",
       "channel": "in-app"
     },
     {
@@ -211,12 +211,12 @@
       "channel": "in-app (opens the Trust Center)"
     },
     {
-      "trigger": "A viewer is revoked, or a document is taken back from them",
+      "trigger": "An account or a viewer is revoked, or a document is taken back from them (whoever still held documents: a visitor, or an active member whose role opens the Trust Center; never the person who did it)",
       "recipients": "the viewer, without the reason",
       "channel": "email (and in-app for members)"
     },
     {
-      "trigger": "A new NDA version that current viewers must accept takes effect; an approved version is withdrawn or replaced (one whose number was taken meanwhile gets the next free number, and everyone accepts it again)",
+      "trigger": "A new NDA version that current viewers must accept takes effect (visitors, and active members whose role opens the Trust Center); an approved version is withdrawn or replaced (one whose number was taken meanwhile gets the next free number, and everyone accepts it again)",
       "recipients": "the viewers who must accept again, once; whoever asked for and approved the version",
       "channel": "email; in-app"
     }
@@ -293,12 +293,16 @@
     {
       "case": "File upload rejected",
       "behaviour": "Document files go through the platform's upload check (server/upload, WS5): a clean file name, documents, spreadsheets, presentations or email only (no pictures), the company's size limit (4 MB at most), content matching the extension, no active content or encryption (email attachments checked the same way), and the malware scanner when one is configured. Every refusal: 422 in plain words, audited as file.refused (with the surface and a reason code) and logged as a security event. A file cannot be changed while the document's publication awaits approval (400)."
+    },
+    {
+      "case": "A document without a recorded publication day",
+      "behaviour": "A document records the day it was made public when its publication is approved. The updates list shows that day (\"published\"). A document made public before days were recorded shows the day it was added (\"added\"); a publication day is never made up."
     }
   ],
   "specific": [
     {
       "q": "Who publishes content, and does publishing need a second person?",
-      "a": "Company Admins and Owners. A document published as \"On request, NDA\" is listed at once (outsiders see only a count). Making a document Public needs a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers made public with a second approval (Questionnaires, BP-039), and none while the FAQ section is hidden."
+      "a": "Company Admins and Owners. A new document is \"On request, NDA\" and is listed at once (outsiders see only a count). Making a document Public needs its file and a second Admin or Owner who is not the requester and not the document's last editor (four-eyes trust.publish, 24 h); a new file on a public document sends it back to NDA until approved again; making private is immediate. Sections: hiding or showing FAQ, sub-processors, updates and documents is immediate by one person; showing the live control status needs a second Admin or Owner. Turning the anonymous public page on needs a second Admin or Owner; off is immediate. FAQ and chatbot answers come only from library answers made public with a second approval (Questionnaires, BP-039), and none while the FAQ section is hidden."
     },
     {
       "q": "Gated document access requests: who can ask and how?",
@@ -428,8 +432,8 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Publish a document (unique name): On request, NDA at once; Public only through four-eyes.",
-        "owner": "Publish a document (unique name): On request, NDA at once; Public only through four-eyes."
+        "admin": "Add a document (unique name): On request, NDA at once; Public later, once its file is attached and a second person agreed.",
+        "owner": "Add a document (unique name): On request, NDA at once; Public later, once its file is attached and a second person agreed."
       },
       "sources": [
         {
@@ -439,8 +443,8 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "payload: { resourceId: id, mode: \"new\" }, needs: 1, approverRoles: [\"admin\", \"owner\"], forbid: [me.id]",
-          "what": "Public needs a second person"
+          "find": "if (b.access === \"Public\") invalid(NEEDS_FILE);",
+          "what": "a new document has no file yet, so it is never Public at once"
         }
       ]
     },
@@ -496,7 +500,7 @@
       "sources": [
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "const wasPublic = x.access === \"Public\"; if (wasPublic) { x.access = \"On request, NDA\"; delete x.approvedBy; }",
+          "find": "const wasPublic = x.access === \"Public\"; if (wasPublic) { x.access = \"On request, NDA\"; delete x.approvedBy; delete x.publishedAt; }",
           "what": "re-approval after a change"
         }
       ]
@@ -1096,7 +1100,7 @@
         },
         {
           "file": "front-end/src/server/ws/trust.ts",
-          "find": "viewOnly: tier === \"regulated\" && !!x.sensitive",
+          "find": "=> tier === \"regulated\" && !!x.sensitive;",
           "what": "view-only on the Regulated tier"
         }
       ]
@@ -1261,10 +1265,10 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
-        "owner": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
-        "vendor": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log).",
-        "viewer": "20 questions an hour per member; answered only from library answers made public, otherwise passed to the security team (the chat log)."
+        "admin": "20 questions an hour per member; answered only from library answers made public, otherwise the answer says that no published answer was found and what to do next, and the question is kept in the chat log. Nobody is told and no reply is promised.",
+        "owner": "20 questions an hour per member; answered only from library answers made public, otherwise the answer says that no published answer was found and what to do next, and the question is kept in the chat log. Nobody is told and no reply is promised.",
+        "vendor": "20 questions an hour per member; answered only from library answers made public, otherwise the answer says that no published answer was found and what to do next, and the question is kept in the chat log. Nobody is told and no reply is promised.",
+        "viewer": "20 questions an hour per member; answered only from library answers made public, otherwise the answer says that no published answer was found and what to do next, and the question is kept in the chat log. Nobody is told and no reply is promised."
       },
       "sources": [
         {

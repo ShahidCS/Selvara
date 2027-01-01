@@ -5,14 +5,14 @@
 import { STALE_COPY } from "@/lib/rulesWs";
 import { randomUUID } from "node:crypto";
 import type { Db, Tx } from "../db";
-import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, type ApprovalRow, type ApprovalStatus } from "../directory";
-import { PassThrough, UpstreamError, logWarning } from "../errors";
+import { auditArgs, auditSql, loadApprovals, loadWsApprovalsById, loadWsPendingApprovals, REJECT_SQL, type ApprovalRow, type ApprovalStatus } from "../directory";
+import { PassThrough, UpstreamError, logWarning, upstream } from "../errors";
 import type { AuditRow, NoticeRow, Store } from "../types";
 import type { MemoryStore } from "../memory";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
-import { Tracker, approvalRecord, type AuditExtra } from "./structured";
+import { Tracker, approvalRecord, type AuditExtra, type HookFact } from "./structured";
 import { cmpC, compileWhere, groupField, groupValue, type Where } from "./fields";
-import { connectionFree, holding } from "../connGuard";
+import { SecondConnection, connectionFree, holding } from "../connGuard";
 import type { Duty } from "@/lib/duties";
 import type { Tier } from "@/lib/governance";
 
@@ -43,8 +43,8 @@ export function logCapped(actor: Actor, kind: string): void {
 /** Who acts: always from the session, never from the request. `role` is the base company role (admin, owner, analyst, ...). */
 export interface Actor { id: string; name: string; role: string; tenantId: string; ip: string; /** Duties in force (0037; lib/duties.ts) and the plan tier, read once per request. */ duties?: Duty[]; tier?: Tier; /** An Internal Auditor reading a module their role does not open: GET only. */ readOnly?: boolean; /** Phase 3c-1c: the kinds whose list had more than WS_LIST_LIMIT records in this request (the export route passes it to the list routes it runs, server/ws/exports.ts); the list returned the first WS_LIST_LIMIT. */ capped?: Set<string>; /** EDGE-18: the version of the record named in the path that the person loaded (X-Record-Version); checked once per request. */ expect?: { id: string; version: number; done?: boolean }; /** EDGE-16: the viewer's IANA time zone (validated), for "today"; undefined means UTC. */ tz?: string; /** Filled after a commit with what was audited (webhook events, server/ws/webhooks.ts) and the record each entry names, if any (the delegation expiries to tell, server/ws/delegation.ts). */ committed?: Committed[] }
 /** One audit entry a unit of work committed: its action, its target and the record it names (recordKind and recordId, as stored). */
-export interface Committed { action: string; target: string; recordKind?: string; recordId?: string }
-const committedOf = (e: AuditRow): Committed => ({ action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
+export interface Committed { action: string; target: string; recordKind?: string; recordId?: string; hook?: HookFact }
+const committedOf = (e: AuditRow, hook?: HookFact): Committed => ({ ...(hook ? { hook } : {}), action: e.action, target: e.target, ...(e.recordKind && e.recordId ? { recordKind: e.recordKind, recordId: e.recordId } : {}) });
 export interface Rec<T = Record<string, unknown>> { id: string; data: T; version: number; /** WS7: when and by whom the record was created and last changed, from the row (server-set; migration 0025) */ stamps?: RecStamps }
 /** A record's server stamps: ISO 8601 UTC instants; people by user id and display name (null: someone without an account, or "System"). */
 export interface RecStamps { createdAt: string; createdBy: string | null; createdByName: string | null; updatedAt: string; updatedBy: string | null; updatedByName: string | null; /** created before 0025: the creator was derived from the audit log, or is unknown */ backfilled: boolean }
@@ -156,6 +156,8 @@ export interface WsTx {
   countMany(kind: string, where: Where, named: Readonly<Record<string, Where>>): Promise<{ total: number; counts: Record<string, number> }>;
   /** The next number of a per-company sequence, starting after `start`. */
   next(kind: string, start: number): Promise<number>;
+  /** Where that sequence stands now, without taking a number (0 before the first). */
+  counted(kind: string): Promise<number>;
   /** An entry in the company's log; `system` attributes it to "System" (an expiry noticed during someone else's action). WS7: the entry
    *  also names its record and what changed (structured.ts: from what this unit of work wrote, or as `extra` says), and the delegator. */
   audit(action: string, target: string, cat?: string, system?: boolean, extra?: AuditExtra): Promise<void>;
@@ -179,8 +181,9 @@ export interface WsTx {
   /** The roles these people hold in this company now: active members only (suspended, removed or unknown: left out). */
   activeRoles(userIds: readonly string[]): Promise<Map<string, string>>;
   /** An in-app notice for one person, about this company (phase 4a: it shows in their feed while they work in it), with the internal page
-   *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once. */
-  notify(userId: string, text: string, link?: string): Promise<void>;
+   *  of its record when there is one ("/ws/work/ER-3"). Sent only once the change has committed; the same text to the same person once.
+   *  A notice holds 300 characters; `max` is for the one kind that is sent whole: a note a person approved word for word (NOTE_NOTICE_MAX). */
+  notify(userId: string, text: string, link?: string, max?: number): Promise<void>;
   /** The company's own audit log, newest first: entries before chain number `before` (all when null), at most `limit`. */
   auditPage(before: number | null, limit: number): Promise<CompanyAuditEntry[]>;
   /** GAP-071: the same, only entries made from `fromMs` (inclusive) to `toMs` (exclusive). The caller decides who may read which period. */
@@ -232,8 +235,11 @@ const checkKind = (k: string) => { if (!KIND_RE.test(k)) throw new Error("bad ki
 
 /** A unit of work's notices are written this many at a time, once it has committed. */
 export const NOTICE_CHUNK = 500;
-const noticeRows = (ns: readonly { userId: string; text: string; link: string | null }[], at: number, tenantId: string): NoticeRow[] =>
-  ns.map((n) => ({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at, text: n.text.slice(0, 300), tenantId, link: n.link }));
+export const NOTICE_MAX = 300, NOTE_NOTICE_MAX = 1400;
+type Told = { userId: string; text: string; link: string | null };
+const addNotice = (to: Told[], userId: string, full: string, link: unknown, max = NOTICE_MAX) => { const text = full.slice(0, max); if (!to.some((n) => n.userId === userId && n.text === text)) to.push({ userId, text, link: noticeLink(link) }); };
+const noticeRows = (ns: readonly Told[], at: number, tenantId: string): NoticeRow[] =>
+  ns.map((n) => ({ id: randomUUID().replace(/-/g, "").slice(0, 12), userId: n.userId, at, text: n.text, tenantId, link: n.link }));
 /** Writes notices in one statement. When a row is refused (class 23: a person who was erased meanwhile), only that one is left out: the
  *  halves are tried again. Any other error drops them (never tried again: some may be there); a notice never fails the change it is about. */
 async function putNotices(store: Pick<Store, "insertNotices">, rows: readonly NoticeRow[]): Promise<void> {
@@ -246,7 +252,7 @@ async function putNotices(store: Pick<Store, "insertNotices">, rows: readonly No
 export class PgWsStore implements WsStore {
   constructor(private db: Db, private store: Store) {}
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
-    const store = this.store; const notices: { userId: string; text: string; link: string | null }[] = []; const done: Committed[] = [];
+    const store = this.store; const notices: Told[] = []; const done: Committed[] = [];
     const by = isUuid(actor.id) ? actor.id : null; // the record's last writer (null for someone without an account); the database sets it again (0025)
     const track = new Tracker(); const readOnly = opts.readOnly === true;
     try {
@@ -391,10 +397,13 @@ export class PgWsStore implements WsStore {
               on conflict (tenant_id, kind) do update set n = greatest(ws_counters.n, $3) + 1 returning n`, [actor.tenantId, kind, start]);
             return Number(r[0].n);
           },
+          async counted(kind) {
+            checkKind(kind); const r = await q.query<{ n: string }>("select n from ws_counters where tenant_id = $1 and kind = $2", [actor.tenantId, kind]); return Number(r[0]?.n ?? 0);
+          },
           async audit(action, target, cat, system, extra) {
             const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf });
             await q.query(auditSql, auditArgs(e));
-            done.push({ ...committedOf(e), target });
+            done.push({ ...committedOf(e, extra?.hook), target });
           },
           async request(a) {
             const r = await q.query<{ id: string }>(`insert into approvals (tenant_id, kind, title, subject_ref, payload, needs, approver_roles, forbid, requested_by, created_ms, expires_ms, domain)
@@ -411,14 +420,14 @@ export class PgWsStore implements WsStore {
             try { await q.query("insert into approval_votes (approval_id, by_user, at_ms, reason) values ($1, $2, $3, $4)", [id, actor.id, now, reason]); }
             catch (e) { if (e instanceof UpstreamError && e.code === "42501") throw new WsRefused("Segregation of duties: you cannot approve this request."); throw e; } // the database's own guard (0003)
           },
-          async setApproval(id, status, reason) { await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
+          async setApproval(id, status, reason) { if (status === "Rejected" && isUuid(actor.id)) await q.query(REJECT_SQL, [id, reason ?? null, actor.id]); else await q.query("update approvals set status = $2, decided_reason = coalesce($3, decided_reason) where id = $1", [id, status, reason ?? null]); },
           async forbidApprover(id, userId) { if (isUuid(userId)) await q.query("update approvals set forbid = array_append(forbid, $2::uuid) where id = $1 and status = 'Pending' and not ($2::uuid = any (forbid))", [id, userId]); },
           async activeRoles(ids) {
             const ask = [...new Set(ids)].filter(isUuid); if (!ask.length) return new Map();
             const r = await q.query<{ user_id: string; role: string }>("select user_id, role from memberships where tenant_id = $1 and user_id = any($2::uuid[]) and status = 'Active'", [actor.tenantId, ask]);
             return new Map(r.map((x) => [x.user_id, x.role]));
           },
-          async notify(userId, text, link) { if (isUuid(userId) && !notices.some((n) => n.userId === userId && n.text === text)) notices.push({ userId, text, link: noticeLink(link) }); }, // sent only once the change has committed
+          async notify(userId, text, link, max) { if (isUuid(userId)) addNotice(notices, userId, text, link, max); }, // sent only once the change has committed
           async auditPage(before, limit) {
             const r = await q.query(`select chain_n, at_ms, actor, action, target, cat, hash, prev_hash, hash_v, pii_hash, redacted_ms, on_behalf_of from audit_log where tenant_id = $1 and chain_n is not null
               and ($2::bigint is null or chain_n < $2) order by chain_n desc limit $3`, [actor.tenantId, before, Math.min(500, Math.max(1, limit))]);
@@ -475,11 +484,11 @@ export class MemoryWsStore implements WsStore {
   constructor(private store: Store) { (store as MemoryStore).workspaceRequests = () => this.st.requests; }
   private key = (t: string, k: string, i: string) => `${t}\u0000${k}\u0000${i}`;
   async tx<T>(actor: Actor, now: number, work: (t: WsTx) => Promise<T>, opts: WsTxOptions = {}): Promise<T> {
-    const st = this.st; const key = this.key;
-    const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
+    const st = this.st; const key = this.key; const team = () => (this.store as MemoryStore).teamRequests?.() ?? []; // one table in the database
+    const snap = { rows: structuredClone([...st.rows]), counters: new Map(st.counters), requests: structuredClone(st.requests), team: team().map((r) => ({ r, status: r.status })), log: (this.store as unknown as { auditLog: AuditRow[] }).auditLog.length };
     const store = this.store;
     const person = async (id: string) => (await store.profileById(id))?.person ?? "";
-    const pending: AuditRow[] = []; const pending2: { userId: string; text: string; link: string | null }[] = [];
+    const pending: AuditRow[] = []; const hooks = new Map<AuditRow, HookFact>(); const pending2: Told[] = [];
     const track = new Tracker(); const by = isUuid(actor.id) ? actor.id : null; // as the database's stamp trigger (0025): the session's person
     const nameOf = async (id: string | null | undefined) => (id ? (await store.profileById(id))?.person ?? null : null);
     /** The company's audit log in the stand-in (MemoryStore), oldest first: numbered in order, with its own hashes. */
@@ -576,7 +585,8 @@ export class MemoryWsStore implements WsStore {
         r.deleted = now; r.version += 1; r.updated = Math.max(now, r.updated ?? r.created); r.updatedBy = by; track.write(kind, id, r.data, null);
       },
       async next(kind, start) { const k = `${actor.tenantId}\u0000${kind}`; const n = Math.max(st.counters.get(k) ?? 0, start) + 1; st.counters.set(k, n); return n; },
-      async audit(action, target, cat, system, extra) { pending.push(entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf })); },
+      async counted(kind) { return st.counters.get(`${actor.tenantId}\u0000${kind}`) ?? 0; },
+      async audit(action, target, cat, system, extra) { const e = entry(actor, now, action, target, cat, system, { ...track.claim(action, target, extra), onBehalfOf: extra?.onBehalfOf }); if (extra?.hook) hooks.set(e, extra.hook); pending.push(e); },
       async request(a) {
         const id = randomUUID();
         const row = { tenantId: actor.tenantId, forbidIds: a.forbid, id, kind: a.kind, title: a.title, subject: a.subject, payload: a.payload, needs: a.needs, approverRoles: a.approverRoles, forbid: a.forbid,
@@ -591,7 +601,7 @@ export class MemoryWsStore implements WsStore {
         return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && kinds.includes(r.kind) && want.has(r.id.toLowerCase())).sort(byCreated));
       },
       async pendingApprovals(kinds, expired, limit) {
-        return structuredClone(st.requests.filter((r) => r.tenantId === actor.tenantId && (kinds === null || kinds.includes(r.kind)) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
+        return structuredClone([...st.requests, ...team()].filter((r) => r.tenantId === actor.tenantId && (kinds === null || kinds.includes(r.kind)) && r.status === "Pending" && (expired ? r.expiresAt <= now : r.expiresAt > now))
           .sort(byCreated).slice(0, Math.max(1, Math.min(10_000, Math.floor(limit)))));
       },
       async vote(id, reason) {
@@ -599,10 +609,10 @@ export class MemoryWsStore implements WsStore {
         if (r.requestedBy === actor.id || r.forbidIds.includes(actor.id)) throw new WsRefused("Segregation of duties: you cannot approve this request."); // the database trigger's rule
         r.votes.push({ by: actor.id, byName: await person(actor.id), at: now, reason });
       },
-      async setApproval(id, status, reason) { const r = st.requests.find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; },
+      async setApproval(id, status, reason) { const r = [...st.requests, ...team()].find((x) => x.id === id)!; r.status = status; if (reason) r.decidedReason = reason; if (status === "Rejected" && actor.id) r.rejectedBy = await person(actor.id); },
       async forbidApprover(id, userId) { const r = st.requests.find((x) => x.id === id)!; if (r.status !== "Pending" || r.forbid.includes(userId)) return; r.forbid = [...r.forbid, userId]; r.forbidIds = r.forbid; },
       async activeRoles(ids) { return new Map(((store as MemoryStore).memberRoles?.(actor.tenantId) ?? []).filter((m) => ids.includes(m.userId)).map((m) => [m.userId, m.role])); },
-      async notify(userId, text, link) { if (!pending2.some((n) => n.userId === userId && n.text === text)) pending2.push({ userId, text, link: noticeLink(link) }); },
+      async notify(userId, text, link, max) { addNotice(pending2, userId, text, link, max); },
       async auditPage(before, limit) { return memoryLog().filter((x) => before == null || x.chainN < before).reverse().slice(0, limit); },
       async auditPeriod(fromMs, toMs, before, limit) { return memoryLog().filter((x) => x.at >= fromMs && x.at < toMs && (before == null || x.chainN < before)).reverse().slice(0, Math.min(500, Math.max(1, limit))); },
       async auditVerify() { return (store as unknown as MemoryStore).auditStatus?.(actor.tenantId).firstBad ?? null; },
@@ -624,12 +634,12 @@ export class MemoryWsStore implements WsStore {
       const out = await holding({ owner: null, what: "a workspace unit of work (d.ws.tx)", tenantId: actor.tenantId, userId: actor.id }, () => work(versioned(opts.readOnly === true ? readOnlyTx(t) : t)));
       for (const e of pending) await store.audit(e);
       await store.insertNotices(noticeRows(pending2, now, actor.tenantId));
-      actor.committed?.push(...pending.map(committedOf));
+      actor.committed?.push(...pending.map((e) => committedOf(e, hooks.get(e))));
       return out;
     } catch (e) {
-      st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests;
+      st.rows = new Map(snap.rows); st.counters = snap.counters; st.requests = snap.requests; for (const x of snap.team) x.r.status = x.status;
       rewindAudit(store, snap.log);
-      throw e;
+      throw e instanceof UpstreamError || e instanceof PassThrough || e instanceof SecondConnection ? e : upstream("db.tx", e); // as db.ts Db.tx: only these pass unchanged
     }
   }
 }

@@ -5,13 +5,13 @@ import { DATA } from "@/lib/data";
 import { esc } from "@/lib/format";
 import { longDate } from "@/lib/greeting";
 import { getMe } from "@/lib/audit";
-import { fwReadiness } from "@/lib/frameworks";
-import { RISK_APPETITE, metrics, risksAboveAppetite, sCur } from "@/lib/metrics";
+import { readinessRows, frameworksInScope } from "@/lib/frameworks";
+import { RISK_APPETITE, issueDueDays, metrics, openAudits, openIssues, pctText, risksAboveAppetite, sCur } from "@/lib/metrics";
 import { RISK_APPETITE_LABEL, RISK_BOARD_THRESHOLD } from "@/lib/rulesWs";
 import { API_ON } from "@/lib/rbac";
 import { appStore } from "@/lib/store";
 import { wsLog } from "@/lib/audit";
-import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, type BoardPackItems } from "@/lib/reportPacks";
+import { BOARD_PACK, BOARD_PACK_ITEMS, boardLeft, boardRows, listedIssues, type BoardPackItems } from "@/lib/reportPacks";
 import { apiFetch } from "@/services/http";
 import { demoPackCheck, demoPackDone } from "@/services/exports";
 
@@ -57,8 +57,9 @@ export async function exportedBoardPack(stepUp?: string): Promise<BoardPackItems
 /** The demonstration's items, from its in-browser data. */
 export const demoBoardItems = (may: (mod: string) => boolean, left: BoardPackItems["left"] = []): BoardPackItems => ({
   risks: may("risk") ? risksAboveAppetite().slice(0, BOARD_PACK_ITEMS).map((r) => ({ id: r.id, title: r.title, owner: r.owner, treat: r.treat, score: sCur(r) })) : null,
-  issues: may("issues") ? DATA.issues.filter((i) => i.status !== "Closed").slice(0, BOARD_PACK_ITEMS).map((i) => ({ id: i.id, title: i.title, sev: i.sev, owner: i.owner, due: i.due })) : null,
-  audits: may("audits") ? DATA.audits.filter((a) => a.stage !== "Complete").map((a) => ({ name: a.name, fw: a.fw, auditor: a.auditor, stage: a.stage, progress: a.progress })) : null, left });
+  issues: may("issues") ? listedIssues(openIssues(), (i) => issueDueDays(i.due), BOARD_PACK_ITEMS).map((i) => ({ id: i.id, title: i.title, sev: i.sev, owner: i.owner, due: i.due })) : null,
+  audits: may("audits") ? openAudits().map((a) => ({ name: a.name, fw: a.fw, auditor: a.auditor, stage: a.stage, progress: a.progress })) : null, left,
+  of: { ...(may("risk") ? { risks: risksAboveAppetite().length } : {}), ...(may("issues") ? { issues: openIssues().length } : {}) } });
 /** "file": a downloaded document, opened from disk without the site's CSP, so it carries its own <style> and print button.
  *  "tab": opened in a new tab from a blob: address, which inherits the site's CSP (no inline style or script). Its markup
  *  has no <style>, style attribute or onclick; the app applies them from its own code once the tab has loaded
@@ -70,16 +71,19 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
   const ME = getMe();
  const M=metrics();const now=new Date();const T=packTokens();
  const dateStr=longDate(now);
- const fwRows=[...DATA.frameworks].map(f=>({f,r:fwReadiness(f.id)})).sort((a,b)=>b.r-a.r);
- const fwBars=fwRows.map(({f,r})=>`<div class="bp-bar"><span class="bp-bar-l">${esc(f.name)}</span><span class="bp-track"><span class="bp-fill" ${tab?`data-w="${r}"`:`style="width:${r}%"`}></span></span><span class="bp-bar-v">${r}%</span></div>`).join("");
+ /* the frameworks in scope, highest readiness first; one nobody has assessed says so */
+ const scoped=readinessRows(frameworksInScope());const fwRows=[...scoped.filter(x=>x.assessed).reverse(),...scoped.filter(x=>!x.assessed)];
+ const fwBars=fwRows.map(({label,value:r,text})=>`<div class="bp-bar"><span class="bp-bar-l">${esc(label)}</span><span class="bp-track"><span class="bp-fill" ${tab?`data-w="${r}"`:`style="width:${r}%"`}></span></span><span class="bp-bar-v">${esc(text)}</span></div>`).join("")||'<p class="bp-empty">No frameworks in scope.</p>';
  const covHead=`<tr><th class="bp-rowh"></th>${COV_CATS.map(c=>`<th class="bp-covh">${esc(c[0])}</th>`).join("")}</tr>`;
  const covBody=COV_FW.map(([fid,fn])=>`<tr><th class="bp-rowh">${esc(fn)}</th>${COV_CATS.map(([,cats])=>{const r=covCell(fid,cats);return r?`<td class="bp-cov" ${tab?`data-bg="${_covShade(r.pct,T)}"`:`style="background:${_covShade(r.pct,T)}"`}>${r.pct}%</td>`:'<td class="bp-cov bp-na">—</td>';}).join("")}</tr>`).join("");
  /* the detail of the areas this person may export; for the others the pack gives totals only, with the reason */
  const whyLeft=(m: string)=>items.left.find(x=>x.mod===m)?.why??"You don't have permission to export this data";
  const hidden=(m: string,n: number,what: string)=>`<tr><td colspan="5" class="bp-empty">${n} ${what}. ${esc(whyLeft(m))}, so the detail is not included.</td></tr>`;
+ /* under a list: how many of the total it shows, and where the rest is */
+ const shown=(n: number|undefined,of: number|undefined,what: string,where: string)=>!n?"":`<p class="bp-note">${n} of ${Math.max(n,of??n)} ${what} listed.${(of??n)>n?` The full list is in ${where}.`:""}</p>`;
  const riskRows=!items.risks?hidden("risk",M.aboveAppetite,"risks above appetite (watch level)"):items.risks.length?items.risks.map(r=>`<tr><td class="bp-id">${esc(r.id)}</td><td>${esc(r.title)}</td><td>${esc(r.owner)}</td><td>${esc(r.treat)}</td><td class="bp-ctr"><span class="bp-score">${Number(r.score)}</span></td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No risks currently above appetite (watch level).</td></tr>`;
  const issRows=!items.issues?hidden("issues",M.openIssues,"open issues"):items.issues.length?items.issues.map(i=>`<tr><td class="bp-id">${esc(i.id)}</td><td>${esc(i.title)}</td><td><span class="bp-sev bp-sev-${String(i.sev||'').toLowerCase().replace(/[^a-z]/g,'')}">${esc(i.sev)}</span></td><td>${esc(i.owner)}</td><td>${esc(i.due)}</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No open issues.</td></tr>`;
- const audRows=!items.audits?hidden("audits",DATA.audits.filter(a=>a.stage!=='Complete').length,"audits in progress"):items.audits.length?items.audits.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.fw)}</td><td>${esc(a.auditor)}</td><td>${esc(a.stage)}</td><td class="bp-ctr">${Number(a.progress)}%</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No audits in progress.</td></tr>`;
+ const audRows=!items.audits?hidden("audits",openAudits().length,"audits in progress"):items.audits.length?items.audits.map(a=>`<tr><td>${esc(a.name)}</td><td>${esc(a.fw)}</td><td>${esc(a.auditor)}</td><td>${esc(a.stage)}</td><td class="bp-ctr">${Number(a.progress)}%</td></tr>`).join(""):`<tr><td colspan="5" class="bp-empty">No audits in progress.</td></tr>`;
  const WORD: Record<string,string>={bad:"Needs action",warn:"Watch",good:"On track"};
  const kpi=(v: any,l: any,tone?: string)=>`<div class="bp-kpi${tone?' bp-kpi-'+tone:''}"><div class="bp-kpi-v">${v}</div><div class="bp-kpi-l">${l}</div>${tone&&WORD[tone]?`<div class="bp-kpi-s">${WORD[tone]}</div>`:""}</div>`;
  const css=`*{box-sizing:border-box;margin:0;padding:0}
@@ -113,7 +117,7 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
   .bp-bar-l{flex:0 0 200px;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .bp-track{flex:1 1 auto;height:8px;background:var(--line2);border-radius:999px;overflow:hidden}
   .bp-fill{display:block;height:100%;background:var(--t);-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .bp-bar-v{flex:0 0 42px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;font-size:13px}
+  .bp-bar-v{flex:0 0 90px;white-space:nowrap;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;font-size:13px}
   table{border-collapse:collapse;width:100%;font-size:13px}
   .bp-table th{text-align:left;font-size:12px;font-weight:600;color:var(--mut);padding:7px 9px;border-bottom:1.5px solid var(--line)}
   .bp-table td{padding:8px 9px;border-bottom:1px solid var(--line2);vertical-align:top}
@@ -127,7 +131,7 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
   .bp-rowh{text-align:left!important;font-size:12px!important;text-transform:none!important;letter-spacing:0!important;color:var(--ink)!important;font-weight:600;background:var(--line2);white-space:nowrap;padding:8px 10px!important;border-bottom:1px solid #fff}
   .bp-cov{font-weight:600;color:var(--t-d);padding:9px 4px;border:1px solid #fff;font-variant-numeric:tabular-nums;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .bp-na{background:var(--line2);color:var(--mut);font-weight:500}
-  .bp-sev{font-weight:600;font-size:12px}.bp-sev-high{color:var(--bad)}.bp-sev-medium{color:var(--warn)}.bp-sev-low{color:var(--mut)}
+  .bp-sev{font-weight:600;font-size:12px}.bp-sev-critical,.bp-sev-high{color:var(--bad)}.bp-sev-medium{color:var(--warn)}.bp-sev-low{color:var(--mut)}
   .bp-note{font-size:12px;color:var(--mut);margin-top:8px}
   .bp-foot{border-top:1px solid var(--line);margin-top:8px;padding-top:14px;font-size:12px;color:var(--mut)}
   .bp-foot b{color:var(--warn)}
@@ -144,8 +148,8 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
    </div>
    <div class="bp-body">
      <div class="bp-section"><div class="bp-h"><span class="n">1</span><h2>Executive summary</h2></div>
-       <p class="bp-lede">${M.overdueControls} control${M.overdueControls===1?'':'s'} failing and ${M.openIssues} open issue${M.openIssues===1?'':'s'} need attention; ${M.aboveAppetite} risk${M.aboveAppetite===1?'':'s'} sit above the risk appetite (watch level). Weighted compliance stands at ${M.compliance}%.</p>
-       <div class="bp-kpis">${kpi(M.compliance+'%','Weighted compliance','accent')}${kpi(M.openRisks,'Open risks, '+M.aboveAppetite+' above appetite (watch level)','warn')}${kpi(M.overdueControls,'Controls failing','bad')}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due','warn')}</div>
+       <p class="bp-lede">${M.overdueControls} control${M.overdueControls===1?'':'s'} failing and ${M.openIssues} open issue${M.openIssues===1?'':'s'} need attention; ${M.aboveAppetite} risk${M.aboveAppetite===1?'':'s'} sit above the risk appetite (watch level). ${M.compliance===null?`Weighted compliance is not available: ${M.complianceAbout.toLowerCase()}`:`Weighted compliance stands at ${M.compliance}%`}.</p>
+       <div class="bp-kpis">${kpi(pctText(M.compliance),'Weighted compliance. '+M.complianceAbout,'accent')}${kpi(M.openRisks,'Open risks, '+M.aboveAppetite+' above appetite (watch level)',M.aboveAppetite?'warn':undefined)}${kpi(M.overdueControls,'Controls failing',M.overdueControls?'bad':undefined)}${kpi(M.openIssues,'Open issues')}${kpi(M.upcomingAudits,'Upcoming audits','accent')}${kpi(M.vendorDue,'Vendor reviews due',M.vendorDue?'warn':undefined)}</div>
      </div>
      <div class="bp-section"><div class="bp-h"><span class="n">2</span><h2>Framework readiness</h2></div>${fwBars}</div>
      <div class="bp-section"><div class="bp-h"><span class="n">3</span><h2>Control coverage</h2></div>
@@ -154,9 +158,9 @@ export function boardPackHTML(kind: BoardPackKind, items: BoardPackItems): strin
      </div>
      <div class="bp-section"><div class="bp-h"><span class="n">4</span><h2>Risks above appetite (watch level)</h2></div>
        <p class="bp-lede">${RISK_APPETITE_LABEL}: ${RISK_APPETITE}. An open risk whose current score is ${RISK_APPETITE} or more needs treatment. Separately, Board approval is needed to accept a residual score above ${RISK_BOARD_THRESHOLD}: that is the most that can be accepted without the Board.</p>
-       <table class="bp-table"><thead><tr><th>ID</th><th>Risk</th><th>Owner</th><th>Treatment</th><th class="bp-ctr">Current</th></tr></thead><tbody>${riskRows}</tbody></table></div>
+       <table class="bp-table"><thead><tr><th>ID</th><th>Risk</th><th>Owner</th><th>Treatment</th><th class="bp-ctr">Current</th></tr></thead><tbody>${riskRows}</tbody></table>${shown(items.risks?.length,items.of?.risks,'risks above appetite','Risk register')}</div>
      <div class="bp-section"><div class="bp-h"><span class="n">5</span><h2>Open issues</h2></div>
-       <table class="bp-table"><thead><tr><th>ID</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Due</th></tr></thead><tbody>${issRows}</tbody></table></div>
+       <table class="bp-table"><thead><tr><th>ID</th><th>Issue</th><th>Severity</th><th>Owner</th><th>Due</th></tr></thead><tbody>${issRows}</tbody></table>${shown(items.issues?.length,items.of?.issues,'open issues','Issues')}</div>
      <div class="bp-section"><div class="bp-h"><span class="n">6</span><h2>Audits in motion</h2></div>
        <table class="bp-table"><thead><tr><th>Audit</th><th>Framework</th><th>Auditor</th><th>Stage</th><th class="bp-ctr">Progress</th></tr></thead><tbody>${audRows}</tbody></table></div>
      <div class="bp-foot"><b>Draft only.</b> This pack is generated from the current Selvara workspace${API_ON?"":" and contains sample data"}. Compliance and risk outputs require review and approval by qualified compliance, legal or risk personnel before use or distribution. Generated ${esc(dateStr)} · Information Security — Confidential.</div>

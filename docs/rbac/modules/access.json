@@ -135,14 +135,14 @@
   ],
   "notifications": [
     {
-      "trigger": "Request denied or approved at the first (only) stage",
-      "recipients": "the requester",
-      "channel": "in-app"
+      "trigger": "A request is approved or denied, at the first or the second stage",
+      "recipients": "the requester (with the reason of a denial); the person who approved the first stage is told of the second decision",
+      "channel": "in-app (opens Access, or My Work for a role that does not open Access)"
     },
     {
-      "trigger": "Second-stage approval or denial",
-      "recipients": "nobody is told",
-      "channel": "none"
+      "trigger": "A request ran out before it was decided",
+      "recipients": "the requester, once; the person who approved the first stage too, when the second stage ran out",
+      "channel": "in-app"
     },
     {
       "trigger": "Pending requests",
@@ -475,7 +475,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Deny at either stage with the same people rules and a reason; the requester is told at the first stage only.",
+        "admin": "Deny at either stage with the same people rules and a reason; the requester is told at both stages.",
         "owner": "As Company Admin."
       },
       "sources": [

@@ -4,6 +4,7 @@ import { Chip, DataTable, Icon, When, type DTColumn } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
 import { entryInstant } from "@/lib/audit";
 import { isoDay } from "@/lib/grcSod";
+import { LOG_WITHHELD } from "@/lib/engagementWork";
 import { logPeriodBlock } from "@/lib/rulesWs";
 import { bumpData } from "@/lib/store";
 import * as svc from "@/services/audits";
@@ -14,7 +15,7 @@ import { attempt } from "./util";
    page they read is recorded, so nothing is read until they ask. The server checks every rule again. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const LOG_NOTE = "The auditor reads only entries made in this period, only while their access is live, and never entries that name another engagement. Each page they read is recorded in the audit log.";
+const LOG_NOTE = "The auditor reads only entries made in this period, only while their access is live, and never entries that name another engagement. They do not read who decided a control exception, or why. Each page they read is recorded in the audit log.";
 const periodChip = (p: svc.LogShare | null) => (p ? <Chip cls="info" icon="check">{`Shared: ${p.from} to ${p.to}`}</Chip> : <Chip cls="neutral" icon="dot">Not shared</Chip>);
 
 /** Management's view: the period shared, and for a Company Admin the dates to share (or change) and Stop sharing. */
@@ -24,7 +25,7 @@ export function LogShareSection({ L, a, editable }: { L: LayerApi; a: any; edita
   const why = from && to ? logPeriodBlock(from, to, isoDay()) : "Choose the first and last day of the period.";
   const same = !!p && p.from === from && p.to === to;
   const share = () => attempt(L, async () => { await svc.setLogShare(a.id, { from, to }); L.toast(`Audit log ${from} to ${to} shared with the auditor`); fromSaved(); toSaved(); bumpData(); });
-  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); fromSaved(); toSaved(); bumpData(); });
+  const stop = () => attempt(L, async () => { await svc.setLogShare(a.id, null); L.toast("The audit log is no longer shared"); fromSaved(""); toSaved(""); bumpData(); });
   return (
     <section aria-labelledby="sh-h-log" style={{ marginBottom: 18 }}>
       <div className="sectitle" id="sh-h-log" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>Audit log {periodChip(p)}</div>
@@ -67,7 +68,7 @@ export function AuditorLogSection({ L, a }: { L: LayerApi; a: any }) {
   return (
     <section aria-labelledby="sh-h-log" style={{ marginBottom: 18 }}>
       <div className="sectitle" id="sh-h-log" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>Audit log {periodChip(p)}</div>
-      <p className="field help" style={{ margin: "0 0 8px" }}>{p ? `Entries made from ${p.from} to ${p.to}, shared by ${p.by}. Entries that name another engagement are left out. Each page you read is recorded in the company's audit log.` : "Management has not shared any of the audit log with this engagement."}</p>
+      <p className="field help" style={{ margin: "0 0 8px" }}>{p ? `Entries made from ${p.from} to ${p.to}, shared by ${p.by}. Entries that name another engagement are left out. ${LOG_WITHHELD} Each page you read is recorded in the company's audit log.` : "Management has not shared any of the audit log with this engagement."}</p>
       {p && rows === null ? <button className="btn btn-secondary sm" disabled={!!why || busy} title={why || undefined} onClick={() => load(null)}><Icon name="audits" />Show audit log entries</button> : null}
       {rows !== null ? (
         <>

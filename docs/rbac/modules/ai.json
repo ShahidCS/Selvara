@@ -121,7 +121,8 @@
     "Impact assessment: approver/returner is not the submitter, the author, the system owner or anyone who owned the system while the assessment was open.",
     "Review completion: not the registrant, not the system owner and not anyone who owned the system during that review.",
     "Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).",
-    "The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved."
+    "The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved.",
+    "A guardrail change or an archiving is refused when it is asked for while no other active admin or owner, apart from the system's owner, could approve it (owner decision 2026-12-30; draft for compliance review)."
   ],
   "deletion": [
     "No delete route. Archiving (four-eyes) makes a system read-only; there is no restore.",
@@ -149,9 +150,14 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Guardrail or archive requested",
-      "recipients": "no notice (listed in the module's approvals and the bell)",
+      "trigger": "Classification to confirm, impact assessment submitted, or guardrail or archive requested",
+      "recipients": "the people who may decide it see it in My Work; no notice is sent",
       "channel": "none"
+    },
+    {
+      "trigger": "A guardrail or archive request runs out",
+      "recipients": "the requester, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -472,18 +478,18 @@
       },
       "sources": [
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (me.id === a.euState.draftById || me.id === a.ownerId) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiConfirmBlock",
           "what": "classification confirmer"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiAssessmentDecideBlock",
           "what": "assessment approver"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (me.id === a.registeredById || me.id === a.ownerId) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiReviewBlock",
           "what": "review completer"
         },
         {
@@ -1039,18 +1045,18 @@
           "what": "an owner change keeps the outgoing owner on each open decision"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (a.euState.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiConfirmBlock",
           "what": "a former owner cannot confirm the classification"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (f.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiAssessmentDecideBlock",
           "what": "nor approve or return the impact assessment"
         },
         {
-          "file": "front-end/src/server/ws/ai.ts",
-          "find": "if (a.formerOwnerIds?.includes(me.id)) refuse(",
+          "file": "front-end/src/lib/workItems.ts",
+          "find": "export const aiReviewBlock",
           "what": "nor complete the review"
         }
       ],

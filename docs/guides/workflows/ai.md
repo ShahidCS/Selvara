@@ -131,6 +131,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - Review completion: not the registrant, not the system owner and not anyone who owned the system during that review.
 - Guardrail change and archive: four-eyes; approver is not the requester and not the system owner (database trigger also refuses the requester and forbidden people).
 - The system owner can be changed by any admin or owner at once, without approval; the outgoing owner stays excluded from every decision that was open on the system when ownership moved.
+- A guardrail change or an archiving is refused when it is asked for while no other active admin or owner, apart from the system's owner, could approve it (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 
@@ -145,7 +146,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Impact assessment approved or returned | the submitter | in-app |
 | Guardrail or archive request approved or rejected | the requester | in-app |
 | Signal raised as a risk or issue | the system owner (as risk or issue owner) when not the actor | in-app |
-| Guardrail or archive requested | no notice (listed in the module's approvals and the bell) | none |
+| Classification to confirm, impact assessment submitted, or guardrail or archive requested | the people who may decide it see it in My Work; no notice is sent | none |
+| A guardrail or archive request runs out | the requester, once | in-app |
 
 ## 9. Audit log events
 

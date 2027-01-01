@@ -3,8 +3,9 @@
 import { recordIdIn } from "@/lib/recordPath";
 import { scalarText } from "@/server/text";
 import { fewApproversText, validTimeZone } from "@/lib/rulesWs";
-import { approvalBlock } from "@/lib/rules";
-import { AUDITOR_READ_MODS, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
+import { approvalBlock, isAssisted } from "@/lib/rules";
+import { PLATFORM_STAFF } from "@/lib/assistedReset";
+import { dutyReads, NO_COMPLIANCE_LEAD, NO_VENDOR_LEAD, deciderBase, decidesByDuty, dutiesOf, isNoRole, isProgrammeKind, leadsProgramme, sitsOnCommittee } from "@/lib/duties";
 import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
 import roles from "@/data/roles.json";
 import { REAUTH_MS } from "@/lib/accountSecurity";
@@ -13,6 +14,7 @@ import type { Deps } from "../types";
 import type { ApprovalRow, MemberRow } from "../directory";
 import { WsConflict, WsRefused, type Actor, type Rec, type WsTx } from "./store";
 import type { Where } from "./fields";
+import { OWN_EXPIRY, requestExpiredText, requestHome, requestPath } from "@/lib/requestPath";
 import { approvalRecord } from "./structured";
 
 type H = (d: Deps, r: Req) => Promise<Res>;
@@ -26,7 +28,7 @@ export const baseOf = (a: Actor, x: { kind: string; approverRoles: string[] }) =
 export const modAllowed = (role: string, mod: string): boolean => { const m = MODS[role]?.ws; return m === "*" || (Array.isArray(m) && m.includes(mod)); };
 /** A module this person reads only by the Internal Auditor duty in force (`a.duties` holds effective duties only): their role does not open it,
  *  and they change nothing there (SOD_MATRIX section 25). */
-export const readsByDuty = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => !modAllowed(a.role, mod) && !!a.duties?.includes("internal_auditor") && AUDITOR_READ_MODS.includes(mod);
+export const readsByDuty = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => dutyReads((m) => modAllowed(a.role, m), a.duties ?? [], mod);
 /** Whether this person reads the module's records at all, by their role or by that duty: the one test for what a read may show them. */
 export const readsModule = (a: Pick<Actor, "role" | "duties">, mod: string): boolean => modAllowed(a.role, mod) || readsByDuty(a, mod);
 
@@ -50,7 +52,7 @@ export const noApproverText = (me: Actor, kind: string, standard: string): strin
  *  person asking) are left without the request's `forbid` list than the approvals it needs. */
 export function assertApprovers(me: Actor, eligible: readonly Member[], x: { kind: string; forbid: readonly string[]; needs: number; none: string }): void {
   const left = eligible.filter((m) => !x.forbid.includes(m.id)).length; if (left >= x.needs) return;
-  invalid(left ? fewApproversText(x.needs, left) : noApproverText(me, x.kind, x.none));
+  invalid(left ? fewApproversText(x.needs, left, me.tier === "regulated" && isProgrammeKind(x.kind)) : noApproverText(me, x.kind, x.none));
 }
 
 export const ok = (body?: unknown): Res => ({ status: body === undefined ? 204 : 200, body });
@@ -144,13 +146,14 @@ export const STEP_UP = "Confirm your password first.";
 export const needsOf = (a: { needs: number; payload: Record<string, unknown> }): number => {
   const n = a.payload?.needsTotal; return typeof n === "number" && Number.isInteger(n) && n > a.needs && n <= 5 ? n : a.needs;
 };
-/** Four-eyes requests as the browser's engine shows them (names, not ids). `block`: why the reader cannot decide a pending one now, by the
- *  decision's own rule (their id, role, duties and plan tier), or null; the decision buttons follow it (lib/decisionWhy.ts). */
-export async function approvalsView(t: WsTx, kinds: string[], names: Map<string, string>) {
+/** Four-eyes requests as the browser's engine shows them (names, not ids; a request Selvara decided names no person there). `block`: why the reader cannot decide a pending one now, by the
+ *  decision's own rule (their id, role, duties and plan tier), or null; the decision buttons follow it (lib/decisionWhy.ts). `rejecter`: also
+ *  who rejected one, for a list that only the company's admins read. */
+export async function approvalsView(t: WsTx, kinds: string[], names: Map<string, string>, rejecter = false) {
   return (await t.approvals(kinds)).map((x) => ({
     id: x.id, kind: x.kind, title: x.title, subject: x.subject ?? undefined, requestedBy: x.requestedByName, requestedById: x.requestedBy, requestedByRole: "", payload: x.payload,
-    needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
-    status: x.status === "Pending" && x.expiresAt <= t.now ? "Expired" : x.status, createdAt: x.createdAt, expiresAt: x.expiresAt, decidedReason: x.decidedReason, domain: "ws" as const,
+    needs: needsOf(x), approverRoles: x.approverRoles, forbid: x.forbid.map((f) => names.get(f) ?? f), approvals: x.votes.map((v) => ({ by: isAssisted(x.approverRoles) ? PLATFORM_STAFF : v.byName, at: new Date(v.at).toISOString(), reason: v.reason })),
+    status: x.status === "Pending" && x.expiresAt <= t.now ? "Expired" : x.status, createdAt: x.createdAt, expiresAt: x.expiresAt, decidedReason: x.decidedReason, ...(rejecter && x.rejectedBy ? { rejectedBy: x.rejectedBy } : {}), domain: "ws" as const,
     ...(x.status === "Pending" ? { block: approvalBlock({ key: t.actor.id, base: baseOf(t.actor, x) }, { status: x.status, expiresAt: x.expiresAt, approverRoles: x.approverRoles, requestedBy: x.requestedBy, forbid: x.forbid, votes: x.votes.map((v) => v.by) }, t.now) } : {}),
   }));
 }
@@ -193,7 +196,34 @@ export async function sweepDue<T>(t: WsTx, kind: string, where: Where, fn: (rec:
   }, { batch: opts.batch ?? SWEEP_BATCH });
   return { changed, more };
 }
-/** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, and returns them. Every pending request is
+/** How long after it ran out a request is still told to the person who made it: one recorded later than that (an old one, found late) is only recorded. */
+export const EXPIRED_TOLD_MS = 7 * 86_400_000;
+/** The page a request opens on for someone with this role: its own page when they open its module, else My Work, else none. */
+export function requestLink(role: string | undefined, a: Pick<ApprovalRow, "kind" | "subject" | "payload">): string | undefined {
+  const mod = requestHome(a.kind); return recordPath(role, mod ?? "work", mod ? requestPath(a.kind, mod, a.subject, a.payload) : "/ws/work");
+}
+/** Tells one person about a request, with its page: an active member whose role opens it or My Work, and never the person acting (`ranOut`:
+ *  nobody acted, the time ran out, so it is news also to the one whose visit records it). A request of Team & Rules names people and addresses:
+ *  only to somebody whose role still opens that page. */
+export async function tellAbout(t: WsTx, userId: string | null | undefined, a: Pick<ApprovalRow, "kind" | "subject" | "payload">, text: string, ranOut = false): Promise<boolean> {
+  if (!userId || (!ranOut && userId === t.actor.id)) return false;
+  const role = (await t.activeRoles([userId])).get(userId); if (requestHome(a.kind) === "team" && !(role && modAllowed(role, "team"))) return false;
+  const link = requestLink(role, a); if (!link) return false;
+  await t.notify(userId, text, link); return true;
+}
+/** Where a role reads about a record: `path` when it opens the module, else My Work; undefined for a role that opens neither (an External
+ *  Auditor, a vendor contact, a viewer), who is told nothing about it. */
+export const recordPath = (role: string | undefined, mod: string, path: string): string | undefined => (role && modAllowed(role, mod) ? path : role && modAllowed(role, "work") ? "/ws/work" : undefined);
+/** Tells people about a record, each once, with the page they read it on (recordPath): active members only, and never the person acting (`ranOut`:
+ *  nobody acted, the time ran out). */
+export async function tellAboutRecord(t: WsTx, ids: Iterable<string | null | undefined>, mod: string, path: string, text: string, ranOut = false): Promise<void> {
+  const who = [...new Set([...ids].filter((x): x is string => !!x && (ranOut || x !== t.actor.id)))]; if (!who.length) return;
+  for (const [id, role] of await t.activeRoles(who)) { const link = recordPath(role, mod, path); if (link) await t.notify(id, text, link); }
+}
+/** Whether the person who asked is told here that nobody decided their request in time. */
+export const tellsExpiry = (a: Pick<ApprovalRow, "kind" | "expiresAt">, now: number): boolean => !OWN_EXPIRY.test(a.kind) && now - a.expiresAt <= EXPIRED_TOLD_MS;
+/** Marks pending requests of these kinds that ran out as Expired, once, with their audit entry, tells the person who asked (kinds with a
+ *  sweep of their own tell it there), and returns them. Every pending request is
  *  found (by status and expiry, oldest first, in batches), not only those among the newest 200 (paging phase 1c). `clock` (milliseconds,
  *  monotonic) is for tests. */
 export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => number = monotonic): Promise<ApprovalRow[]> {
@@ -203,7 +233,8 @@ export async function sweepApprovals(t: WsTx, kinds: string[], clock: () => numb
     for (const a of batch) {
       if (clock() > until) return out; // the rest wait for the next request
       seen.add(a.id); await t.setApproval(a.id, "Expired"); out.push(a);
-      await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, "Approval", true, { record: approvalRecord(a) });
+      await t.audit(`approval.${a.kind}.expired`, `${a.title} (${a.id})`, a.kind.startsWith("team-") ? "Access" : "Approval", true, { record: approvalRecord(a) });
+      if (tellsExpiry(a, t.now)) await tellAbout(t, a.requestedBy, a, requestExpiredText(a.title), true);
     }
     if (batch.length < SWEEP_BATCH) break;
   }

@@ -11,7 +11,9 @@ import { clampText } from "@/lib/security";
 import { IMPORT_DIFF_GONE, IMPORT_DIFF_PAGE, importDiffBlock, importDiffCounts, type ImportDiff } from "@/lib/riskImportDiff";
 import { convertedCount, importScaleBlock, scaleLogText, type ImportScale } from "@/lib/riskImportScale";
 import { applyImport, importDiffRows, riskVersion, type Parsed } from "@/features/risk/import/convert";
+import { RISK_NO_REGISTER_ADMIN } from "@/lib/requestPath";
 import { apiFetch, viaApi } from "@/services/http";
+import { assertDeciders } from "@/services/deciders";
 import { wsPost } from "@/services/ws";
 
 export const IMPORT_KIND = "risk.import";
@@ -33,6 +35,7 @@ export function commitRiskImport(rows: Parsed[], fileName: string, scale: Import
       const fn = clampText(fileName, 120);
       if (!nUpd) return applyImport(rows, fileName, wsLog, getActor().name, scale);
       // each updated risk's fingerprint, so its approver is told when one changed after staging (owner decision 2026-12-06, item 5)
+      assertDeciders(["admin"], [], RISK_NO_REGISTER_ADMIN);
       const before = Object.fromEntries(live.filter((r) => r._apply?.mode === "Update").map((r) => [r._apply!.id, riskVersion(DATA.risks.find((x) => x.id === r._apply!.id))]));
       const ap = requestApproval({
         kind: IMPORT_KIND, title: "Risk import " + fn + ": " + nNew + " new, " + nUpd + " update" + (nUpd !== 1 ? "s" : ""), subject: fn,

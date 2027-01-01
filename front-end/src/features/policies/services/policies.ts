@@ -16,11 +16,13 @@ import { actsAs, onBehalfOf } from "@/lib/delegation";
 import { approvals, requestApproval, getApproval, sweepExpired } from "@/lib/approvals";
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
-import { approveReason, ownerReason, editorsOf, excludedFrom, isPublisher, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
+import { approveReason, emergencyNotesOf, ownerReason, editorsOf, excludedFrom, isPublisher, nextReason, nextSole, queueReason, reviewRequestOf } from "@/lib/policyApprovals";
 import { POLICY_APPROVE_KIND, cleanVer, nextMinor, policyApproveTitle, policyEmergencyBlock, policyPublisherBlock, policyReviewExpired, policyReviewExpiredText, policyUnapprovedBlock, requestWindowH } from "@/lib/rulesWs";
 import { isPolicyInForce, policyBaseStatus, policyStatusOf, readPolicyStatus, type PolicyStatus } from "@/lib/policyStatus";
 import { demoPolicyWindowH } from "@/services/policyWindow";
 import { bumpData } from "@/lib/store";
+import { tellDemo } from "@/lib/demoTell";
+import { emergencyDecidedText, emergencyLapsedText, policyApprovedText, policyPublishedText } from "@/lib/requestPath";
 import {
   addBusinessDays, addMonths, eligiblePeople, fmtDay, guard, iAm, isoDay, parseIso, personByName, reasonText, roleReason, samePerson, selfReason,
 } from "@/lib/grcSod";
@@ -31,7 +33,7 @@ import { reasonBlock } from "@/lib/rules";
 import { loadWorkspace, wsPatch, wsPost } from "@/services/ws";
 import { assertNotFrozen, inAuditorScope } from "@/services/audits";
 import {
-  emergencyRepeatBlock, emergencyVersionOf, emergencyWaitingBlock, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
+  emergencyNobodyLog, emergencyRepeatBlock, emergencyVersionOf, nextApprovalLog, nextApprovalNote, emergencyWaitingBlock, normalApprovalBlock, noteNormalApproval, previousVersion, restoreApproved, restoreBlock, unapprovedInForce, unapprovedText, unwindEmergency, unwoundText, type UnapprovedInForce,
 } from "@/lib/policyEmergency";
 import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, NO_TEXT_EXCEPTION, NO_TEXT_PUBLISH, NO_TEXT_SUBMIT, policyTextBlock } from "@/lib/policyText";
 
@@ -39,6 +41,8 @@ import { APPROVAL_FIELDS, NO_TEXT_APPROVE, NO_TEXT_APPROVER, NO_TEXT_EMERGENCY, 
 /** Production: the same change on the server (under /api/ws), then the workspace reloads. */
 const send = <T,>(method: string, path: string, body: unknown = {}) => (method === "PATCH" ? wsPatch<T>(`/ws${path}`, body) : wsPost<T>(`/ws${path}`, body));
 const enc = encodeURIComponent;
+/** Owner decision 2026-12-30: what the logs add when this person may only because nobody else could approve the version ("": it does not apply). */
+const soleLog = (p: any, ...names: (string | undefined)[]) => { const s = nextSole(p, ...names); return s ? `; ${nextApprovalLog(s.name, s.change)}` : ""; };
 
 export type VersionStatus = "Draft" | "In review" | "Approved" | "Published" | "Superseded";
 export interface PolicyVersion {
@@ -130,6 +134,7 @@ export function lapseEmergencies(): void {
     const what = unwind(p, x, "lapsed");
     p.changeLog.push({ at: today(), ver: x.ver, by: "Deadline passed", action: `Emergency exception ${x.id} expired`, reason: what });
     wsLog("policy.exception.expired", `${p.id} v${x.ver} ${x.id}: ${what}`, "Policy", "System");
+    tellDemo([x.by, p.owner], "policies", `/ws/policies/${p.id}`, emergencyLapsedText(p, what), true);
   }
 }
 
@@ -264,11 +269,11 @@ export function submitForReview(id: string, approverName: string) {
     const p = need(id); guard(whyCannotSubmit(p)); assertNotFrozen("policy", id, "policy submit"); const w = workVersion(p) as PolicyVersion;
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
-    guard(policyPublisherBlock(isPublisher(w, person.name)));
+    guard(policyPublisherBlock(isPublisher(w, person.name)), nextReason(p, person.name)); const sole = soleLog(p, person.name);
     w.status = "In review"; w.approver = person.name; w.approverRole = person.roleName; w.submittedAt = today();
     closeReview(w, "Withdrawn", "Superseded: submitted again"); openReview(p, w); // one open request per version
-    syncTop(p); log(p, w.ver, "Submitted for review", "Approver: " + person.name);
-    wsLog("policy.submitted", `${p.id} v${w.ver} → approver ${person.name}`, "Policy");
+    syncTop(p); log(p, w.ver, "Submitted for review", "Approver: " + person.name + sole);
+    wsLog("policy.submitted", `${p.id} v${w.ver} → approver ${person.name}${sole}`, "Policy");
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/submit`, { approver: approverName }));
 }
@@ -281,11 +286,11 @@ export function setApprover(id: string, approverName: string) {
     guard(roleReason("naming an approver", "admin", "owner"), isPolicyOwner(p) ? null : `Only the policy owner (${p.owner}) can name the approver.`, policyTextBlock(w, NO_TEXT_APPROVER));
     const person = personByName(approverName, "admin", "owner"); if (!person) throw new SodError("Choose an approver with the admin or owner role.");
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
-    guard(policyPublisherBlock(isPublisher(w, person.name)));
+    guard(policyPublisherBlock(isPublisher(w, person.name)), nextReason(p, person.name)); const sole = soleLog(p, person.name);
     const was = w.approver; w.approver = person.name; w.approverRole = person.roleName;
     // renaming the approver moves the request: the earlier one is closed with the reason (a version without one gets its first one here)
     closeReview(w, "Withdrawn", `Superseded: the approver is now ${person.name}${was && !samePerson(was, person.name) ? ` (was ${was})` : ""}`); openReview(p, w); syncTop(p);
-    log(p, w.ver, "Approver named", person.name); wsLog("policy.approver.named", `${p.id} v${w.ver} → ${person.name}`, "Policy");
+    log(p, w.ver, "Approver named", person.name + sole); wsLog("policy.approver.named", `${p.id} v${w.ver} → ${person.name}${sole}`, "Policy");
     return true;
   }, () => send<any>("POST", `/policies/${enc(id)}/approver`, { approver: approverName }));
 }
@@ -306,11 +311,11 @@ export function changeApprover(id: string, approverName: string, reason: string)
     guard(selfReason("you cannot name yourself as the approver", person.name));
     if (w.approver && samePerson(w.approver, person.name)) throw new SodError(`${person.name} is already the approver.`);
     if (editorsOf(w).some((e) => samePerson(e, person.name))) throw new SodError("Segregation of duties: the approver cannot be the author or a last editor.");
-    guard(policyPublisherBlock(isPublisher(w, person.name)));
+    guard(policyPublisherBlock(isPublisher(w, person.name)), nextReason(p, person.name)); const sole = soleLog(p, person.name);
     if (samePerson(person.name, p.owner)) throw new SodError("Segregation of duties: the approver cannot be the policy owner or the person who submitted it.");
     const was = w.approver || "nobody"; w.approver = person.name; w.approverRole = person.roleName; syncTop(p);
-    log(p, w.ver, "Approver changed", `${was} → ${person.name}: ${r}`);
-    wsLog("policy.approver.changed", `${p.id} v${w.ver}, approved by ${w.approvedBy || "an earlier approver"}: ${was} → ${person.name}; reason: ${r}`, "Policy");
+    log(p, w.ver, "Approver changed", `${was} → ${person.name}: ${r}${sole}`);
+    wsLog("policy.approver.changed", `${p.id} v${w.ver}, approved by ${w.approvedBy || "an earlier approver"}: ${was} → ${person.name}; reason: ${r}${sole}`, "Policy");
     return { approver: person.name };
   }, () => send<{ ver: string; approver: string }>("POST", `/policies/${enc(id)}/approver-change`, { approver: approverName, reason }));
 }
@@ -334,13 +339,15 @@ export async function openForReview(id: string): Promise<PolicyReading> {
   const p = need(id); guard(roleReason("opening a policy version for a decision", "admin", "owner")); lapsedNow(id);
   const w = workVersion(p);
   if (!w || (w.status !== "In review" && w.status !== "Approved")) throw new SodError("Only a version in review, or approved and waiting to be published, is opened for a decision.");
+  const acts = !!w.approver && actsAs(w.approver, reviewRequestOf(w)) && !queueReason(w); const names = w.status === "In review" && acts ? [getActor().name, w.approver] : [];
+  const why = nextReason(p, ...names), sole = nextSole(p, ...names); // while an emergency change is undecided
   const { hash, at } = await serveDemo(p.id, w); const prev = previousOf(p, w); const d = DRAFTS.get(draftKey(p.id, w.ver));
   return {
     mode: "review", id: p.id, name: w.name, ver: w.ver, hash, body: w.body, owner: p.owner, status: w.status, approver: w.approver, submittedAt: w.submittedAt,
     approvedBy: w.approvedBy, approvedOnBehalfOf: w.approvedOnBehalfOf, approvedAt: w.approvedAt, effective: w.effective,
     previous: prev ? { ver: prev.ver, name: prev.name, body: prev.body } : null, feedback: [],
     draft: d ? { remarks: d.remarks, at: d.at, stale: d.hash !== hash } : null,
-    actsAsApprover: !!w.approver && actsAs(w.approver, reviewRequestOf(w)) && !queueReason(w), onBehalfOf: w.approver ? onBehalfOf(w.approver) : null,
+    actsAsApprover: acts, onBehalfOf: w.approver ? onBehalfOf(w.approver) : null, ...(why ? { approveWhy: why } : sole ? { nextNote: nextApprovalNote(sole.name, sole.change) } : {}),
     bindingBroken: !!w.approvedHash && w.approvedHash !== hash, viewedAt: at,
   };
 }
@@ -417,13 +424,15 @@ export async function approveVersion(id: string, input: { reason: string; effect
     if (eff < today()) throw new SodError("The effective date cannot be in the past.");
     if (parseIso(eff).getTime() > Date.now() + 90 * 86400_000) throw new SodError("The effective date can be at most 90 days ahead.");
     const hash = assertReadDemo(p.id, w.ver, now, input.hash);
+    const asker = getApproval(w.requestId ?? "")?.requestedBy; const sole = soleLog(p, getActor().name, w.approver);
     if (reviewRequestOf(w)) engineApprove(w.requestId!, reason); // the request's approval (the engine's checks again); the version keeps the outcome
     const read = w.ver; if (w.ver.startsWith("0.")) w.ver = "1.0";
     if (w.ver !== read) carryDemoView(p.id, read, w.ver, hash); // the same content, under its new number
     const proxy = w.approver ? onBehalfOf(w.approver) : null; // acting for the named approver through a delegation
     w.status = "Approved"; w.approvedBy = getActor().name; w.approvedOnBehalfOf = proxy || undefined; w.approvedAt = today(); w.approvalReason = reason; w.effective = eff; w.approvedHash = hash;
-    syncTop(p); log(p, w.ver, "Approved (immutable)", proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason); DRAFTS.delete(draftKey(p.id, read));
-    wsLog("policy.approved", `${p.id} v${w.ver} by ${w.approvedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}, effective ${eff}`, "Policy");
+    syncTop(p); log(p, w.ver, "Approved (immutable)", (proxy ? `${reason} (on behalf of ${proxy}, by delegation)` : reason) + sole); DRAFTS.delete(draftKey(p.id, read));
+    wsLog("policy.approved", `${p.id} v${w.ver} by ${w.approvedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}, effective ${eff}${sole}`, "Policy");
+    tellDemo([asker, p.owner], "policies", `/ws/policies/${p.id}`, policyApprovedText(getActor().name, p.id, w));
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/approve`, input));
 }
@@ -455,6 +464,7 @@ export async function publishVersion(id: string, hash?: string) {
     p.acceptance = { required: 42, done: 0 };
     log(p, w.ver, "Published", "Effective " + (w.effective || today()) + (prev ? "; v" + prev.ver + " superseded (kept in history)" : ""));
     wsLog("policy.published", `${p.id} v${w.ver} by ${w.publishedBy}${proxy ? ` on behalf of ${proxy} (delegation)` : ""}` + (prev ? `, supersedes v${prev.ver}` : ""), "Policy");
+    tellDemo([getApproval(w.requestId ?? "")?.requestedBy, p.owner], "policies", `/ws/policies/${p.id}`, policyPublishedText(getActor().name, p.id, w));
     return { ver: w.ver };
   }, () => send<any>("POST", `/policies/${enc(id)}/publish`, hash ? { hash } : {}).catch(async (e) => { if ((e as { status?: number })?.status === 409) await loadWorkspace(); throw e; })); // 409: back in review on the server
 }
@@ -479,9 +489,9 @@ export function emergencyPublish(id: string, reason: string) {
     p.exceptions.push({ id: exId, ver: w.ver, by: me.name, at: today(), reason: r, dueBy: isoDay(due), approvalId: ap.id, status: "Pending" } as PolicyException);
     w.status = "Published"; w.emergency = true; w.exceptionId = exId; w.effective = today(); w.publishedBy = me.name; w.publishedAt = today(); w.approver = undefined;
     syncTop(p); p.body = w.body; p.review = fmtDay(addMonths(new Date(), w.cycle)); p.acceptance = { required: 42, done: 0 };
-    log(p, w.ver, "EMERGENCY publish (exception " + exId + ")", r);
-    wsLog("policy.emergency.published", `${p.id} v${w.ver} by ${me.name}; exception ${exId} (${ap.id}) due ${isoDay(due)}`, "Policy");
-    return { exId, dueBy: isoDay(due) };
+    log(p, w.ver, "EMERGENCY publish (exception " + exId + ")", r); const warning = emergencyNotesOf(p).waiting[exId]; // nobody could decide it now: accepted, and said
+    wsLog("policy.emergency.published", `${p.id} v${w.ver} by ${me.name}; exception ${exId} (${ap.id}) due ${isoDay(due)}${warning ? emergencyNobodyLog(isoDay(due)) : ""}`, "Policy");
+    return { exId, dueBy: isoDay(due), ...(warning ? { warning } : {}) };
   }, () => send<any>("POST", `/policies/${enc(id)}/emergency`, { reason }));
 }
 
@@ -525,6 +535,7 @@ export async function decideException(id: string, exId: string, decision: "appro
     const what = decision === "reject" ? unwind(p, x, "rejected") : "";
     if (what) log(p, x.ver, "Emergency change taken out of force", what);
     wsLog("policy.exception." + (decision === "approve" ? "approved" : "rejected"), `${p.id} v${x.ver} ${x.id} by ${me}${what ? `; ${what}` : ""}`, "Policy");
+    tellDemo([x.by, p.owner], "policies", `/ws/policies/${p.id}`, emergencyDecidedText(me, p, x, decision === "reject" ? String(reason) : undefined));
     return x;
   }, () => send<any>("POST", `/policies/${enc(id)}/exceptions/${enc(exId)}`, { decision, reason, ...(hash ? { hash } : {}) }));
 }

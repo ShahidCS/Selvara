@@ -231,6 +231,30 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(ids(await tx((t) => t.find("incident", { closedAt: { gte: 0 } })))).toEqual(["I1", "I5"]);
     });
 
+    it("My Work's fields: a test's pending Pass, who collected evidence, a questionnaire's state and people, an answer's verification, a commitment's state", async () => {
+      await h.ws.tx(h.X, h.t0 + 9, async (t) => {
+        for (const [id, data] of [["WT1", { pending: { byId: "u1" } }], ["WT2", {}], ["WT3", { pending: null }], ["WT4", { pending: "yes" }], ["WT5", { pending: [] }]] as const) await t.insert("test", id, data);
+        for (const [id, data] of [["WE1", { byId: "wu1", review: { status: "Rejected" } }], ["WE2", { byId: "wu2", review: { status: "Rejected" } }], ["WE3", { byId: "wu1", review: { status: "Accepted" } }], ["WE4", { byId: "wu1" }]] as const) await t.insert("evidence", id, data);
+        for (const [id, data] of [["WQ1", { status: "Complete", assignees: [{ id: "u1", name: "One" }] }], ["WQ2", { status: "In progress", assignees: [{ id: "u2", name: "Two" }, { id: "u1", name: "One" }] }], ["WQ3", { assignees: [{ id: "u1", name: "One" }] }], ["WQ4", { status: "In progress" }], ["WQ5", { status: "In progress", assignees: [] }]] as const) await t.insert("questionnaire", id, data);
+        for (const [id, data] of [["WA1", { verified: true }], ["WA2", { verified: false }], ["WA3", {}], ["WA4", { verified: null }]] as const) await t.insert("answer", id, data);
+        for (const [id, data] of [["WC1", { status: "Review" }], ["WC2", { status: "OK" }], ["WC3", {}]] as const) await t.insert("commitment", id, data);
+      });
+      const w = (xs: Rec[]) => ids(xs).filter((id) => /^W[A-Z]\d$/.test(id));
+      expect(w(await tx((t) => t.find("test", { pending: true })))).toEqual(["WT1"]); expect(w(await tx((t) => t.find("test", { pending: false })))).toEqual(["WT2", "WT3", "WT4", "WT5"]);
+      expect(w(await tx((t) => t.find("evidence", { reviewStatus: "Rejected", byId: "wu1" })))).toEqual(["WE1"]);
+      expect(w(await tx((t) => t.find("questionnaire", { status: { not: "Complete" }, assignees: { contains: [{ id: "u1" }] } })))).toEqual(["WQ2", "WQ3"]);
+      expect(w(await tx((t) => t.find("answer", { verified: false })))).toEqual(["WA2", "WA3", "WA4"]); expect(w(await tx((t) => t.find("commitment", { status: "Review" })))).toEqual(["WC1"]);
+    });
+
+    it("a sequence is read without taking a number, and a person's own access requests are found", async () => {
+      expect(await h.ws.tx(h.X, h.t0 + 9, async (t) => {
+        const seen = [await t.counted("counted-check"), await t.next("counted-check", 0), await t.next("counted-check", 0), await t.counted("counted-check"), await t.counted("counted-check")];
+        for (const [id, requesterId] of [["AR-901", "u1"], ["AR-902", "u2"], ["AR-903", "u1"]] as const) await t.insert("access-request", id, { id, requesterId });
+        return seen;
+      })).toEqual([0, 1, 2, 2, 2]);
+      expect(ids(await tx((t) => t.find("access-request", { requesterId: "u1" })))).toEqual(["AR-901", "AR-903"]);
+    });
+
     it("phase 1b: a scan resumes after a record's cursor, either way, and refuses a cursor that is not one", async () => {
       const from = await tx(async (t) => cursorOf((await t.getMany("grant", ["G-9"]))[0]));
       expect(from).toEqual({ createdMs: h.t0 + 1, id: "G-9" });

@@ -110,7 +110,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Automatic when any recipient is external; one pending request per pack; expires after 24 h. · Control, Policy & Risk Owner: As admin. |
 | Approve | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not their own request (server rule and database trigger); pending and not expired; reason of 10+ characters. · Control, Policy & Risk Owner: Approver role is admin only. |
-| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as Approve; reason of 10+ characters; the requester is not notified. · Control, Policy & Risk Owner: Approver role is admin only. |
+| Reject / return | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same checks as Approve; reason of 10+ characters; the requester is told, with the reason. · Control, Policy & Risk Owner: Approver role is admin only. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Generate a catalogue pack (CSV or text, draft). Needs the export permission of every area whose data the pack holds, and a fresh confirmation when the company's step-up list holds one of those exports (Access by default). · Control, Policy & Risk Owner: As Company Admin, where the company lets Owners export the pack's data (the default). |
@@ -143,8 +143,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| External distribution approved | the requester | in-app |
-| External distribution rejected, withdrawn or expired | — | none |
+| External distribution or a report domain is approved or rejected | the requester, with the reason of a rejection | in-app |
+| A request runs out before it is decided | the requester, once (a request that nobody could decide is refused when it is made) | in-app |
 | Scheduled pack due | the schedule's recipients | none (email delivery not implemented) |
 | A company email domain is asked for | the other active Company Admins, who also find it in My Work | in-app (opens Reports) |
 | A company email domain is verified | the Company Admin who asked | in-app (opens Reports) |

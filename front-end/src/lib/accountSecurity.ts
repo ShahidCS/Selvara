@@ -3,7 +3,7 @@
    The real service keeps all of this server-side; nothing here is a control on its own. Rules: docs/security/SOD_MATRIX.md section 12. */
 import { secureHex, randInt } from "./security";
 import { bumpData } from "./store";
-import { localWhen } from "./format";
+import { localWhen, utcWhen } from "./format";
 import type { StoredPasskey } from "./webauthn";
 
 const MIN = 60_000;
@@ -134,12 +134,12 @@ export async function verifyChallenge(c: { seed: string; nonce: number } | undef
 }
 
 /* ---------- password reset links ---------- */
-/** LINK_MS (SEC-17): a reset link works only within 60 minutes of the request, and not after the password changes in any other way. */
-export const RESET = { TTL_MS: 15 * MIN, MAX_PER_HOUR: 3, CODE_TRIES: 5, LINK_MS: 60 * MIN };
+/** LINK_MS (SEC-17): a reset link works only within 15 minutes of the request, and not after the password changes in any other way. */
+export const RESET = { LINK_MIN: 15, LINK_MS: 15 * MIN, MAX_PER_HOUR: 3, CODE_TRIES: 5 };
 export function createReset(email: string): ResetLink {
   const s = acct();
   s.resets.forEach((r) => { if (r.email === email) r.used = true; }); // a new link replaces older ones
-  const link: ResetLink = { token: secureHex(16), email, expires: Date.now() + RESET.TTL_MS, codeFails: 0 };
+  const link: ResetLink = { token: secureHex(16), email, expires: Date.now() + RESET.LINK_MS, codeFails: 0 };
   s.resets.push(link); saveAcct(); return link;
 }
 export const findReset = (token: string) => acct().resets.find((r) => r.token === token && !r.used && r.expires > Date.now()) || null;
@@ -170,11 +170,20 @@ export const MFA = { TICKET_MS: 5 * MIN, TRIES: 5, RECOVERY_CODES: 10, MAX_APPS:
  *  REAUTH_MS of a sign-in in which the identity provider reported its own second factor (server/core.ts ssoFirstApp). */
 export const SSO_APP_AGAIN = "Sign out, sign in again with single sign-on, then add the app within 5 minutes. If you have a Selvara password, you can enter it instead.";
 export const PASSKEY_NEEDS_APP = "Add an authenticator app first. A passkey can be used instead of its code, but the app stays your fallback.";
+const givenLabel = (v: unknown) => (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, MFA.LABEL_MAX).trim();
 /** The name a person gives an authenticator app: printable text, trimmed, at most LABEL_MAX characters; a default when empty. */
 export const appLabel = (v: unknown, have: number) => {
-  const l = (typeof v === "string" ? v : "").replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, MFA.LABEL_MAX);
+  const l = givenLabel(v);
   return l || (have ? `Authenticator app ${have + 1}` : "Authenticator app");
 };
+/** The name of a new passkey: as an app's, else the device it was added on; numbered when the person already has one of that name. */
+export const passkeyLabel = (v: unknown, device: string, have: readonly { label: string }[]) => {
+  const l = givenLabel(v) || device; let n = 1; let out = l;
+  while (have.some((k) => k.label === out)) out = `${l} (${++n})`;
+  return out;
+};
+/** Which passkey was removed, in the audit entry and the person's notice. */
+export const passkeyGone = (k: { label: string; createdAt: number }) => ({ audit: `Passkey removed · ${k.label}, added ${utcWhen(k.createdAt)}`, notice: `The passkey "${k.label}", added ${utcWhen(k.createdAt)}, was removed from your account.` });
 const tickets = new Map<string, Ticket>();
 export function newTicket(t: Omit<Ticket, "id" | "expires" | "tries">): Ticket {
   const k: Ticket = { ...t, id: secureHex(16), expires: Date.now() + MFA.TICKET_MS, tries: 0 }; tickets.set(k.id, k); return k;

@@ -119,6 +119,11 @@ describe("a Critical gate request needs enough people who could approve it", () 
     dir.memberships.find((m) => m.userId === ana.id)!.role = "employee"; const now = await eligible(); expect(now.map((m) => m.id).sort()).toEqual([ana.id, owen.id].sort());
     const me = { id: casey.id, name: "Casey Morgan", role: "admin", tenantId: ACME, ip: "", tier: "regulated" as const }; const x = { kind: "vendor.gate", needs: 1, none: "none" };
     expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, jordan.id] })).not.toThrow(); expect(() => assertApprovers(me, now, { ...x, forbid: [owen.id, ana.id] })).toThrow(/^No Compliance Lead/);
+    // some could approve, but too few: the way out names people who count on this plan, never one more Company Admin
+    const few = { ...x, forbid: [ana.id], needs: 2 }; const start = "This needs approval from 2 other people, and only 1 active person could approve it now.";
+    expect(() => assertApprovers(me, now, few)).toThrow(`${start} Invite or resume a Process Owner, or give a colleague who is not a Risk Analyst the Compliance Lead duty in Team & Rules › Duties, or ask for fewer approvers.`);
+    expect(() => assertApprovers(me, now, { ...few, kind: "assistant.agent.recertify" })).toThrow(`${start} Resume or invite an admin or owner first, or ask for fewer approvers.`);
+    expect(() => assertApprovers({ ...me, tier: "standard" }, now, few)).toThrow(`${start} Resume or invite an admin or owner first, or ask for fewer approvers.`);
   });
 });
 

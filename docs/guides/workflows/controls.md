@@ -111,7 +111,7 @@ stateDiagram-v2
 
 1. **Company Admin or Owner** adopts controls from the library (up to 200 at once, one owner) or creates a custom control → status Needs evidence → audited
 2. **Company Admin or Owner** maps the control to framework requirements → readiness counts it
-3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail
+3. **Company Admin or Owner** builds a manual test linked to a control; **Risk Analyst, Admin or Owner** who does not own a control the test covers records its result with a note → the control's status follows its tests → `control.failed` webhook on Fail; no issue is opened by itself: the page of a failing control lists the open issues linked to it, or says that there is none, and offers a new one
 4. For a control without tests, **its owner** (admin or owner role) changes the status with a reason and records an attestation statement
 5. **Company Admin or Owner** requests an exception (reason, compensating control, expiry up to 12 months) → **a different admin or owner**, neither the requester nor the control owner, approves or rejects with a reason within 14 days
 6. **Risk Analyst, Admin or Owner** asks the owner for evidence → in-app notice to the owner (nothing else is tracked)
@@ -125,7 +125,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | View (list) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | View (detail) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | External Auditor: Only controls shared with an engagement assigned to them while access is live, and tests linked to them (linked ids filtered); no member list or member ids. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Custom control (owner: any active member) or manual test. · Control, Policy & Risk Owner: Same as admin. |
-| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
+| Edit | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only mappings can be added or removed; title and domain cannot be changed after creation (no route). Status, attestation and owner are separate actions. · Control, Policy & Risk Owner: Same as admin. |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Assign / reassign | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Same route as Change owner. · Control, Policy & Risk Owner: Same route as Change owner. |
 | Submit for review | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -167,18 +167,22 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 - A control is archived, not deleted (BP-015): archiving keeps the record and its history, and a second admin or owner approves a restore. Only a custom control that nothing ever used can be deleted, with a reason.
 - Tests: an admin or owner deactivates a manual test; the row is kept with deleted_ms (soft delete) and the database refuses any later change, so it cannot be restored; linked controls re-derive their status. Integration tests are removed only by disconnecting the integration. When a control's last check goes (unlinked, its integration disconnected, or its last manual test deactivated), a Pass falls to Needs evidence, unless accepted, unexpired evidence that someone other than its owner accepted supports it, or an audit engagement holds the control frozen; its owner is told (owner decision 2026-12-29).
 - Exceptions and attestations stay on the control record; nothing is deleted.
-- A control-side mapping to a free-text requirement code cannot be removed; catalogue mappings are removed from the framework side (unmap).
+- A mapped requirement code is removed on the control's page (Remove beside the code), by whoever may add one; a catalogue code can also be removed on the framework's page (unmap). The dialog suggests the framework's codes and warns about one it does not know: it is kept as Unresolved and never counts towards readiness.
 
 ## 8. Notifications
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Evidence requested on a control | the control owner | in-app |
-| Control set to Fail manually, or a manual test result recorded as Fail | the company's webhook subscribers (control.failed) | webhook (company-configured) |
-| Exception requested, approved, rejected or expired | Nobody (the request shows on the control page) | none |
+| Control set to Fail manually, a test result recorded as Fail (by a person or a sync), or a control moved to Fail by a check already failing when it was linked | the company's webhook subscribers (control.failed), once for each failure | webhook (company-configured) |
+| Exception approved, rejected or expired undecided | the person who asked for it, with the reason of a rejection (also shown on the control page). An external auditor reads the outcome of an exception or a restore, on the page, in its Activity, in the shared audit log and in the evidence package, never who decided it or why; a request that nobody could decide is refused when it is made | in-app |
 | A control starts to fail (BP-014) | the control owner, one notice for the controls that changed together; the company admins instead while the owner is not an active member. Not the person who acted (except after an integration sync, or when they are the only active admin to tell), and not again while it stays Fail | in-app |
 | A control changes owner, is archived or is restored | the old and the new owner (change of owner); the owner (archived, restored); never the person who acted | in-app |
 | A Pass fell to Needs evidence because its last check went | the control's owner (one notice for all their controls; the company admins when the owner is suspended or gone), unless they made the change | in-app |
+| A control leaves Pass because accepted evidence stopped counting (it expired, was changed or was deleted) | the control's owner, in one notice that names every control of theirs that left Pass together (the company admins when the owner is not an active member), unless they made the change. The evidence's collector and reviewer are told of the expiry as well. Whoever's role does not open the page gets no link and is told whom to ask | in-app |
+| A test Pass is recorded that needs sign-off | everyone who may sign it off: active Company Admins, Process Owners and Risk Analysts who did not record it and own no control it covers; it is also a decision in their My Work | in-app |
+| A Pass waits for sign-off (on the test's due and overdue days, and once a week) | the same people, in one notice for all that wait for them; the company admins when nobody who may sign it off is active. It never lapses. After a Pass was returned the control owners, and once overdue their managers, are told at the next run what the test needs | in-app, scheduler job 1 |
+| A waiting Pass is confirmed or returned | the person who recorded it | in-app |
 
 ## 9. Audit log events
 
@@ -192,11 +196,13 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | control.status.followed-tests | Status re-derived from tests | actor of the triggering request, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;', IP &lt;IP&gt; |
 | control.exception.requested / approved / rejected / withdrawn / expired (+ approval.control.exception.*) | Exception lifecycle | actor (System for expiry), time, target with control, exception and request ids, expiry, reason, IP &lt;IP&gt; |
 | control.mapping.added | Mapping added from the control | actor, time, target '&lt;id&gt; → &lt;framework&gt; &lt;ref&gt;', IP &lt;IP&gt; |
+| control.mapping.removed | A mapped code removed on the control | actor, time, target '&lt;id&gt; ✕ &lt;framework&gt; &lt;ref&gt;', IP &lt;IP&gt; |
 | control.owner.changed | Owner changed | actor, time, target '&lt;id&gt;: &lt;from&gt; → &lt;to&gt;', IP &lt;IP&gt; |
 | control.evidence.requested | Evidence requested from the owner | actor, time, target '&lt;id&gt; from &lt;owner&gt; by &lt;name&gt;', IP &lt;IP&gt; |
 | test.created / test.run / test.result.recorded / test.deactivated / tests.synced | Test lifecycle | actor (System for a stale automated test), time, target (test id/name, result and note for a result), IP &lt;IP&gt;; test.run names the result and when it was recorded (GAP-006) |
 | controls.soa.exported / controls.matrix.exported / control.workpaper.exported | A document is generated, with its rows and data areas (controls.soa.exported is the Control list; the action keeps its earlier name) | actor, time, target computed by the server (control count or control id), IP &lt;IP&gt; |
 | control.archived / control.restore.requested / control.restored / control.deleted (+ approval.control.restore.*) | Archive, restore and delete (BP-015) | actor, time, target with the control id, reason, what was linked when it was archived, requester and approver, IP &lt;IP&gt; |
+| test.signoff.reminded | a Pass still waits for sign-off (once a week) | System, the test, when the Pass was recorded and by whom |
 
 ## 10. Edge cases
 
@@ -212,7 +218,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 **Who maps controls to frameworks?**
 
-A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review.
+A Company Admin or Owner (role), from either side: on the control (POST ws/controls/:id/mappings: any framework and a free-text requirement code; a catalogue requirement also counts towards readiness; the same route with on: false removes a code) or on the framework requirement (map/unmap). Adopting from the library brings the library's mappings. Not limited to the control's owner, and no review.
 
 **Who changes implementation status?**
 
@@ -238,7 +244,7 @@ The public demonstration runs on synthetic data in the browser. Where it differs
 - Demonstration 'Run now' simulates a run; production only re-evaluates, and adds 'Record result' for manual tests.
 - Demonstration 'Create Tasklane ticket' makes a simulated ticket; production disables it (no ticketing integration).
 - The demonstration compares the control owner and the exception requester by name; production by user id.
-- The demonstration lets requirement and control mappings drift; production keeps both sides in step.
+- In the demonstration a mapping changed on the framework's page does not change the control's own list; one changed on the control's page changes both, as in production.
 
 ## Known gaps
 

@@ -4,7 +4,9 @@ import { useLayer } from "@/hooks/useLayer";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { TRUSTED_LABEL_MAX, trustedNetBlock } from "@/lib/trustedNets";
 import { bumpData, useData } from "@/lib/store";
+import { unlessTyped } from "@/lib/unlessTyped";
 import * as svc from "@/services/team";
+import { useClosingWhy, WhileClosing } from "@/components/kit/ClosingBanner";
 
 /* GAP-064 (CONTROLS AUTH-07; SOD_MATRIX section 12): the company's trusted office networks in production. A company admin requests one; a
    different company admin approves it under Requests, and only then is it trusted; removing one is immediate. A trusted network lifts the
@@ -14,7 +16,7 @@ import * as svc from "@/services/team";
 interface Row { key: string; net: string; label: string; trusted: boolean; requestedBy: string; approvedBy: string; when: number; id?: string }
 
 export function ApiTrustedNetworks() {
-  const L = useLayer(); const v = useData();
+  const L = useLayer(); const v = useData(); const closing = useClosingWhy();
   const [data, setData] = useState<svc.TrustedNetsView | null>(null); const [loadErr, setLoadErr] = useState("");
   const [net, setNet] = useState(""); const [label, setLabel] = useState(""); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const load = () => svc.getTrustedNets().then((x) => { setData(x); setLoadErr(""); }, (e) => setLoadErr(apiMessage(e, "Could not load the trusted networks")));
@@ -30,7 +32,7 @@ export function ApiTrustedNetworks() {
     e.preventDefault(); setErr("");
     const block = trustedNetBlock(net, label, rows.map((r) => r.net)); if (block) { setErr(block); return; }
     setBusy(true);
-    try { await svc.requestTrustedNet(net.trim(), label.trim()); setNet(""); setLabel(""); L.toast(`Request sent: a different company admin approves trusting ${net.trim()} (Requests)`); await load(); bumpData(); }
+    try { await svc.requestTrustedNet(net.trim(), label.trim()); setNet(unlessTyped(net, "")); setLabel(unlessTyped(label, "")); L.toast(`Request sent: a different company admin approves trusting ${net.trim()} (Requests)`); await load(); bumpData(); }
     catch (x) { setErr(apiMessage(x, "Could not request the network")); }
     finally { setBusy(false); }
   };
@@ -56,14 +58,14 @@ export function ApiTrustedNetworks() {
       </p>
       <DataTable<Row> id="team-trusted-networks" label="Trusted office networks" rows={rows} rowKey={(r) => r.key} rowLabel={(r) => `${r.net} (${r.label})`}
         columns={cols} emptyText="No trusted networks. Nothing is exempt from the network block."
-        rowActions={(r) => [{ label: `Remove ${r.net}`, run: () => void remove(r), whyNot: r.trusted ? null : "Not trusted yet: approve, reject or withdraw it under Requests." }]} />
-      <form onSubmit={request} noValidate style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end", marginTop: 8, maxWidth: 640 }}>
+        rowActions={(r) => [{ label: `Remove ${r.net}`, run: () => void remove(r), whyNot: closing ?? (r.trusted ? null : "Not trusted yet: approve, reject or withdraw it under Requests.") }]} />
+      <WhileClosing><form onSubmit={request} noValidate style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end", marginTop: 8, maxWidth: 640 }}>
         <div className="field" style={{ margin: 0 }}><label htmlFor="atn-net">Address or /24 network</label>
           <input className="input num" id="atn-net" placeholder="203.0.113.0/24" maxLength={18} value={net} onChange={(e) => { setNet(e.target.value); setErr(""); }} aria-invalid={!!(err || why)} aria-describedby={err || why ? "atn-err" : undefined} /></div>
         <div className="field" style={{ margin: 0 }}><label htmlFor="atn-label">Office</label>
           <input className="input" id="atn-label" maxLength={TRUSTED_LABEL_MAX} placeholder="Head office" value={label} onChange={(e) => { setLabel(e.target.value); setErr(""); }} /></div>
         <button type="submit" className="btn btn-secondary" disabled={busy}><Icon name="check" />Request</button>
-      </form>
+      </form></WhileClosing>
       <p className="field help" id="atn-err" role="alert" style={{ color: "var(--bad-ink)", display: err || why ? "block" : "none", marginTop: 6 }}>{err || why ? <><Icon name="alert" /> {err || why}</> : null}</p>
     </section>
   );

@@ -10,17 +10,19 @@
    BP-013: a change to accepted evidence keeps what was accepted (`accepted`), which is what an external auditor sees until the newer version
    is accepted. BP-016: only an item with a file is accepted, and never while the malware scan of a file is unfinished or found something;
    files nobody scanned need the reviewer's confirmation, recorded with the acceptance. */
+import { NO_OTHER_ADMIN, evidenceRejectedText, requestDecidedText } from "@/lib/requestPath";
 import { randomUUID } from "node:crypto";
 import {
   EVIDENCE_DELETE_REASONS, EVIDENCE_DELETE_TTL_H, EVIDENCE_ERROR_DAYS, EVIDENCE_FILES_PER_ITEM, evidenceDeleteReason, evidenceRetentionBlock, EVIDENCE_HOLD_BLOCK, EVIDENCE_TYPES, EVIDENCE_KINDS, evidenceKindOf, isEvidenceKind, evidenceDecideDeleteBlock, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceReviewBlock, EVIDENCE_REMOVE_NOTE,
   archivedControlBlock, evidenceReviewerRoleBlock, evidenceWriteBlock, isoDayOf, textBlock, addMonthsIso,
   recordTitleBlock,
+  manageAuditBlock,
 } from "@/lib/rulesWs";
 import { resolveRetention } from "@/lib/retention";
 import { settingOf, type SettingValue } from "@/lib/governance";
 import { approvalBlock, reasonBlock } from "@/lib/rules";
 import type { Deps } from "../types";
-import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole } from "./common";
+import { approvalsView, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf, decidingRole, tellAbout, tellAboutRecord, assertApprovers, approversFor } from "./common";
 import { assertEvidenceOpen, assertNotFrozen, auditorScope, scopeGuard, withoutMemberIds } from "./audits";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
@@ -29,7 +31,7 @@ import { fileCan } from "@/lib/fileAccess";
 import type { FileSurfaceDef } from "../files/routes";
 import { onEvidenceDeleted, onEvidenceReviewed, requestsOfEvidence } from "./evidenceRequests";
 import { controlsUsed, evidenceStopped, type Control } from "./assurance";
-import { erReviewerBlock } from "@/lib/evidenceRequests";
+import { erReviewerBlock, erShareFor } from "@/lib/evidenceRequests";
 import { auditorVersion, evidenceFilesBlock, keepAccepted, unscannedFiles, type AcceptedVersion } from "@/lib/evidenceVersions";
 
 export interface Attachment { id: string; name: string; size: string; bytes: number; by: string; byId: string; at: string; path: string; sha256: string; type: string; /** WS5: the malware scan of the file (absent before phase 1a) */ scan?: ScanRecord }
@@ -128,7 +130,7 @@ export function evidenceRoutes(h: WsHelpers) {
   const data = wsRoute(h, "evidence", async (d, _r, c) => { const names = namesOf(await membersOf(d, c.actor)); return ok(await tx(d, c, async (t) => { // members read before the unit of work (connGuard.ts)
     await sweepApprovals(t, DEL);
     const scope = await auditorScope(t); const sees = (id: string) => !scope || scope.evidence.has(id); // an auditor: only what is shared with them
-    const can = fileCan("evidence", c.actor.role); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
+    const can = fileCan("evidence", c.actor.role, c.actor.duties); // WS2: what the viewer offers on each file (a hint; GET files/evidence/... decides)
     // newest first, as the register shows them; file paths stay on the server
     const items = (await t.list<Evidence>("evidence")).filter((x) => sees(x.id)).map((x) => { // BP-013: an auditor, the accepted version
       const v = evidenceView(scope ? auditorRow(x) : x, can); // members also read that the named reviewer is not active (suspended, or gone), so the screen offers to name another
@@ -171,7 +173,8 @@ export function evidenceRoutes(h: WsHelpers) {
     // BP-002, BP-013: evidence added after the freeze, or never accepted, is still reviewed; and gets the version or file it lacks
     const late = what === "review" ? await assertEvidenceOpen(d, me, id, "review") : what === "versions" ? await assertEvidenceOpen(d, me, id, "new version", true) : "";
     const ret = what === "delete-requests" ? await evidenceRetention(d, me.tenantId, me.id) : null; const held = !!ret?.held;
-    const ms = what === "reviewer" || what === "versions" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
+    const ms = what === "reviewer" || what === "versions" || what === "review" ? await membersOf(d, me) : []; // read before the unit of work (connGuard.ts)
+    const admins = what === "delete-requests" ? await approversFor(d, me, "evidence", { kind: "evidence.delete", approverRoles: ["admin"] }) : [];
     const g = what === "review" ? await governanceIn(d, me) : null; // phase 4c: evidence validity, read before the unit of work
     return tx(d, c, async (t) => {
       const rec = await item(t, id); const e = rec.data;
@@ -195,8 +198,9 @@ export function evidenceRoutes(h: WsHelpers) {
         if (decision === "Accepted") delete e.accepted; // BP-013: the item itself is what auditors see again
         await t.update("evidence", id, e, rec.version);
         await t.audit(decision === "Accepted" ? "evidence.accepted" : "evidence.rejected", `${id} v${e.ver} by ${me.name} (collector ${e.by})${until ? `; valid until ${until}` : ""}${blind ? `; ${blind} file${blind === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}${late}`);
-        await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note); // WS4: closes or returns the request it answers
-        return ok(e);
+        const { returned, toShare } = await onEvidenceReviewed(t, e, decision as "Accepted" | "Rejected", note, ms); // WS4: closes or returns the request it answers
+        if (decision === "Rejected" && !returned.includes(e.byId)) await tellAboutRecord(t, [e.byId], "evidence", `/ws/evidence/${id}`, evidenceRejectedText(me.name, e, note)); // the assignee of a request it answers is told there
+        return ok({ ...e, ...erShareFor(toShare, !manageAuditBlock(me.role)) });
       }
       if (what === "versions") {
         refuse(evidenceWriteBlock(me.role));
@@ -211,6 +215,7 @@ export function evidenceRoutes(h: WsHelpers) {
         refuse(evidenceRequestDeleteBlock(me.role, !!pending), held ? EVIDENCE_HOLD_BLOCK : null);
         const reason = txt(r.body.reason, 500); const bad = textBlock(reason, 15); if (bad) invalid(bad);
         // GAP-090: younger than the retention period only as the uploaded-by-mistake exception (checked again when a second admin approves)
+        assertApprovers(me, admins, { kind: "evidence.delete", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
         const category = evidenceDeleteReason(r.body.category); const today = isoDayOf(t.now);
         const rule = evidenceRetentionBlock({ uploaded: uploadedOn(e), asked: today, today, months: ret!.months, reason: category }); refuse(rule.block);
         const a = await t.request({ kind: "evidence.delete", title: `Delete evidence ${id} ${e.name}`, subject: id, payload: { evidenceId: id, reason, category }, needs: 1, approverRoles: ["admin"], forbid: [], ttlMs: EVIDENCE_DELETE_TTL_H * 3600_000 });
@@ -232,7 +237,7 @@ export function evidenceRoutes(h: WsHelpers) {
         e.reviewer = { userId: to.id, name: to.name, at: isoUtc(t.now), by: me.name, byId: me.id };
         await t.update("evidence", id, e, rec.version);
         await t.audit("evidence.reviewer.assigned", `${id} v${e.ver}: ${to.name} by ${me.name}`);
-        if (to.id !== me.id) await t.notify(to.id, `${me.name} asked you to review evidence ${id} ${e.name.slice(0, 80)}.`);
+        if (to.id !== me.id) await t.notify(to.id, `${me.name} asked you to review evidence ${id} ${e.name.slice(0, 80)}.`, `/ws/evidence/${id}`);
         return ok(e);
       }
       return missing("Action");
@@ -261,7 +266,7 @@ export function evidenceRoutes(h: WsHelpers) {
       const reason = txt(r.body.reason, 300); const bad = reasonBlock(reason); if (bad) invalid(bad);
       if (decision === "reject") {
         await t.setApproval(a!.id, "Rejected", reason); await t.audit("approval.evidence.delete.rejected", `${a!.title} (${a!.id}); reason: ${reason}`, "Approval");
-        delete e.deleteRequest; await t.update("evidence", id, e, rec.version); await t.audit("evidence.delete.rejected", `${id} (${a!.id}) by ${me.name}`);
+        delete e.deleteRequest; await t.update("evidence", id, e, rec.version); await t.audit("evidence.delete.rejected", `${id} (${a!.id}) by ${me.name}`); await tellAbout(t, a!.requestedBy, a!, requestDecidedText(me.name, a!.title, "rejected", reason));
         return ok(true);
       }
       refuse(held ? EVIDENCE_HOLD_BLOCK : null); // the request stays pending; it can still be rejected or withdrawn
@@ -275,6 +280,7 @@ export function evidenceRoutes(h: WsHelpers) {
       await onEvidenceDeleted(t, e); // WS4: a submitted request waits for its assignee again
       if (rule.exception) await t.audit("evidence.deleted.uploaded_in_error", `${id} v${e.ver}; ${EVIDENCE_DELETE_REASONS[category]}, before the retention period ends (${rule.deletableFrom}); requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
       else await t.audit("evidence.deleted", `${id} v${e.ver}; requested by ${a!.requestedByName}, approved by ${me.name} (${a!.id})`);
+      await tellAboutRecord(t, [a!.requestedBy], "evidence", "/ws/evidence", requestDecidedText(me.name, a!.title, "approved"));
       await evidenceStopped(t, e, ms, { why: "was deleted", counted: e.review.status === "Accepted" }); // BP-007
       gone = all.map((f) => f.path);
       return ok(true);

@@ -99,22 +99,6 @@
    ]
   }
  ],
- "RISK_JUR": {
-  "RK-03": "UAE",
-  "RK-07": "EU",
-  "RK-10": "UAE",
-  "RK-12": "Pakistan",
-  "RK-08": "Global"
- },
- "CAT_TEAM": {
-  "Technology": "Engineering",
-  "People": "Security",
-  "Third party": "Vendor risk",
-  "AI": "Data science",
-  "Operational": "Operations",
-  "Compliance": "Compliance",
-  "AML": "Financial crime"
- },
  "ACCEPT_AUTH": {
   "Low": "Risk owner",
   "Medium": "Department head",

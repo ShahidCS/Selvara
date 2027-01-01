@@ -16,7 +16,10 @@ export const revokeGrant = (id: string) => post<void>(`/team/support/grants/${en
 /* ---------- the platform's side (Customers & Usage) ---------- */
 export interface LiveGrant { id: string; companyId: string; ref: string; name: string; reason: string; grantedBy: string; createdAt: number; expiresAt: number }
 export interface SupportSession { id: string; company: { id: string; ref: string; name: string }; ticket: string; reason: string; startedAt: number; expiresAt: number }
-export const getPlatformSupport = () => apiFetch<{ grants: LiveGrant[]; session: SupportSession | null }>("/admin/support");
+/** The person's latest support session once it is over, and why. */
+export interface EndedSession { id: string; company: { ref: string; name: string }; why: "company" | "inactive" | "time" | "self" }
+export const endedText = (e: EndedSession) => (e.why === "company" ? `${e.company.name} ended this access. Ask its admin for a new support grant if you still need it.` : e.why === "inactive" ? `Support access to ${e.company.name} ended because the company is suspended or closed.` : e.why === "time" ? `The support session in ${e.company.name} ran out. Open a new one if you still need it.` : `The support session in ${e.company.name} has ended.`);
+export const getPlatformSupport = () => apiFetch<{ grants: LiveGrant[]; session: SupportSession | null; ended?: EndedSession | null }>("/admin/support");
 export const openSession = (ref: string, reason: string, ticket: string, minutes: number) => post<{ session: SupportSession }>("/admin/support/open", { ref, reason, ticket, minutes });
 /** These two act on the open support session: they name the company it was open for when this page showed it (ACC-13), so a session another tab
  *  opened on another company is neither read nor ended from here. */

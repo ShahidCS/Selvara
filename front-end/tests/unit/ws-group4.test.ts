@@ -206,7 +206,9 @@ describe("questionnaires", () => {
 describe("trust center", () => {
   it("publish needs a second person; access requests are by the member, never approved by the person who unblocked; NDA before private files", async () => {
     const { jordan, casey, owen, val, priya } = await team();
-    const pub = body<{ id: string; pending: boolean }>(await call("POST", "ws/trust/resources", { name: "SOC 2 report", access: "Public" }, jordan.cookie));
+    const { id: soc } = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "SOC 2 report" }, jordan.cookie));
+    expect((await call("POST", `ws/trust/resources/${soc}/file`, { name: "soc2.pdf" }, jordan.cookie, onePagePdf())).status).toBe(200);
+    const pub = body<{ pending: boolean }>(await call("POST", `ws/trust/resources/${soc}/visibility`, {}, jordan.cookie));
     expect(pub.pending).toBe(true);
     const tdata = async (cookie: string) => body<Record<string, unknown> & { resources: { id: string; access: string; publishPending?: string }[]; requests: { id: string }[]; approvals: { id: string }[]; accounts: { id: string; nda: string; status: string }[]; public: { account: { nda: string } | null; faq: unknown[] } }>(await call("GET", "ws/data/trust", {}, cookie));
     const ap = (await tdata(jordan.cookie)).approvals[0];
@@ -257,7 +259,7 @@ describe("trust center", () => {
     expect((await four(casey.cookie, pa.id, "approve")).status).toBe(200);
     expect((await ask()).ans).toBe("In the EU.");
     expect((await tdata(val.cookie)).public.faq).toEqual([{ q: "Where is customer data hosted?", a: "In the EU." }]);
-    for (const a of ["trust.resource.publish_requested", "trust.publish.applied", "trust.access.requested", "trust.domain.unblocked", "trust.access.approved", "trust.nda.accepted", "file.downloaded", "trust.account.revoked"]) expect(log(a).length, a).toBeGreaterThan(0);
+    for (const a of ["trust.visibility.publish_requested", "trust.publish.applied", "trust.access.requested", "trust.domain.unblocked", "trust.access.approved", "trust.nda.accepted", "file.downloaded", "trust.account.revoked"]) expect(log(a).length, a).toBeGreaterThan(0);
   });
 });
 
@@ -272,7 +274,8 @@ describe("review findings (group 4 cross-check)", () => {
     expect((await vendor(casey.cookie, "V-001")).gate).toBe("Blocked");
     // trust: replacing a public file sends it back to "on request" until approved again
     const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
-    const id = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "SOC 2 summary", access: "Public" }, jordan.cookie)).id;
+    const id = body<{ id: string }>(await call("POST", "ws/trust/resources", { name: "SOC 2 summary" }, jordan.cookie)).id;
+    expect((await call("POST", `ws/trust/resources/${id}/file`, { name: "draft.pdf" }, jordan.cookie, pdf)).status).toBe(200); await call("POST", `ws/trust/resources/${id}/visibility`, {}, jordan.cookie);
     expect((await call("POST", `ws/trust/resources/${id}/file`, { name: "soc2.pdf" }, casey.cookie, pdf)).status).toBe(400); // publication pending
     const tap = body<{ approvals: { id: string }[] }>(await call("GET", "ws/data/trust", {}, jordan.cookie)).approvals[0];
     await four(casey.cookie, tap.id, "approve");

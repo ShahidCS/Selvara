@@ -16,6 +16,7 @@ import type { ApprovalRow } from "./directory";
 import type { PActor, PTx, PlatStore } from "./platstore";
 import type { Deps } from "./types";
 import { WsConflict, WsRefused } from "./ws/store";
+import { namesThem } from "@/lib/soleAdmin";
 
 export const ERASE_KIND = "platform-account-erase";
 export const ERASURE_GRACE_MS = 14 * 86_400_000;
@@ -88,6 +89,12 @@ export async function requestErasure(d: Deps, email: string): Promise<{ userId: 
   if (!p) return { error: "No account with that email address." };
   const bad = await eraseBlock(d, p.id); if (bad) return { error: bad };
   return { userId: p.id, masked: maskEmail(p.email) };
+}
+
+/** The logs and the request keep why an erasure was asked for, decided or cancelled, so that text does not say who it is about. Null: it does not. */
+export async function erasureReasonBlock(d: Deps, userId: string, reason: string): Promise<string | null> {
+  const p = await d.store.profileById(userId); if (!p) return null;
+  return namesThem(reason, p.person) || reason.toLowerCase().includes(p.email.toLowerCase()) ? "Leave the person's name and address out of the reason: the log keeps it after the erasure." : null;
 }
 
 export async function cancelErasure(d: Deps, t: PTx, userId: string, by: string, reason: string) {

@@ -5,13 +5,18 @@
      the live control status, which the company turns on itself, with a second admin's or owner's approval.
    - Documents: Public documents are listed by name. Documents under NDA are counted, never named, until they are granted to the person
      looking (their company's account, which they are a viewer of). */
+/** The newest five public documents of the page's Updates: a document is listed with the day it was published. One published before that day
+ *  was recorded is listed as added, with the day it was added: no publication day is made up for it. */
+export const recentUpdates = (docs: readonly { name: string; access: string; at?: string; publishedAt?: string }[]): { at: string; title: string }[] =>
+  docs.filter((x) => x.access === "Public" && (x.publishedAt ?? x.at)).map((x) => ({ key: x.publishedAt ?? x.at!, title: `${x.name} ${x.publishedAt ? "published" : "added"}` }))
+    .sort((a, b) => b.key.localeCompare(a.key)).slice(0, 5).map((x) => ({ at: x.key.slice(0, 10), title: x.title }));
 export type TrustSection = "faq" | "subprocessors" | "updates" | "controls" | "documents";
 export type TrustSections = Record<TrustSection, boolean>;
 export const TRUST_SECTIONS: { key: TrustSection; label: string; hint: string }[] = [
   { key: "documents", label: "Documents", hint: "Public documents by name, and how many documents are under NDA (their names stay hidden until granted)." },
   { key: "faq", label: "Frequently asked questions", hint: "Library answers made public. While hidden, the chatbot does not answer from them either." },
   { key: "subprocessors", label: "Sub-processors", hint: "Vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical." },
-  { key: "updates", label: "Updates", hint: "Your last five public publications." },
+  { key: "updates", label: "Updates", hint: "Your last five public documents, newest first." },
   { key: "controls", label: "Live control status", hint: "Pass or In review per control domain, computed live. Turning it on needs a second admin or owner." },
 ];
 /** The sections a company publishes; anything missing takes the default (all on, except the live control status). */
@@ -23,12 +28,28 @@ export const sectionLabel = (k: TrustSection) => TRUST_SECTIONS.find((x) => x.ke
 /** What a request that names no document asks for, and how documents under NDA are shown before they are granted. */
 export const NDA_DOCS = "Documents under NDA";
 export const isNdaDoc = (access: string) => access !== "Public";
+/** Whether a person's request for documents under NDA waits for a decision (one at a time; a holder may ask again to keep their access). */
+export const ndaAsked = (requests: { resource: string; status: string }[]) => requests.some((r) => r.resource === NDA_DOCS && r.status === "Pending");
 export const ndaCountText = (n: number) => `${n} document${n === 1 ? "" : "s"} under NDA`;
 /** The documents a person may see by name: public ones, and those under NDA granted to them (`granted` holds their references). */
 export function visibleDocs<T extends { access: string }>(docs: T[], granted: (d: T) => boolean): { listed: T[]; ndaHidden: number } {
   const listed = docs.filter((d) => !isNdaDoc(d.access) || granted(d));
   return { listed, ndaHidden: docs.length - listed.length };
 }
+
+/* ---------- making a document public ---------- */
+/** Shown when a document without a file is asked to be made public (or its publication is approved): the file comes first. */
+export const NEEDS_FILE = "Attach the document's file first, then ask to make it public.";
+export const publishBlock = (hasFile: boolean): string | null => (hasFile ? null : NEEDS_FILE);
+
+/* ---------- a question without a published answer ---------- */
+/** Whether documents under NDA can be asked for on the page: its Documents section is shown, one is listed, and the person is known or can
+ *  confirm an address (`mail`). */
+export const canAskDocs = (o: { shown: boolean; nda: boolean; known: boolean; mail: boolean }) => o.shown && o.nda && (o.known || o.mail);
+/** What the person who asked is told: nobody replies here, and what to do instead (`documents`: documents under NDA can be
+ *  asked for on the page, canAskDocs; `known`: they are signed in or confirmed their email address). */
+export const noAnswerText = (o: { documents: boolean; known: boolean }) => `There is no published answer to this question, and nobody replies to questions here. ${
+  o.documents ? `${o.known ? "Request" : "Confirm your email address, then request"} the documents you need, or ask your contact at the company.` : "Ask your contact at the company."}`;
 
 /* ---------- who asks for documents under NDA (BP-038) ---------- */
 /** How the person asking stands to the company. */

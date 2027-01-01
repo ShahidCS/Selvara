@@ -70,6 +70,7 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
 const OTHER_STORES: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, number>>>>>> = {
   "src/server/admin8.ts": { t: { "billing-entry": 3, "billing-account": 3, "billing-invoice": 1, "billing-plan-answer": 1, "billing-plan-request": 1, "billing-checkout": 2 } },
   "src/server/billing.ts": { t: { "billing-rate": 1 } },
+  "src/server/closureNotices.ts": { t: { "company-closure": 1 } },
   "src/server/closure.ts": { t: { "company-closure": 2 } },
   "src/server/erasure.ts": { t: { "account-erasure": 1 } },
   "src/server/platform.ts": { t: { "company-closure": 1 } },

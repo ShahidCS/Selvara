@@ -7,6 +7,7 @@ import { ROLE_LABEL } from "@/lib/rules";
 import { DUTY_LABEL, isDuty } from "@/lib/duties";
 import { bumpData, useData } from "@/lib/store";
 import * as svc from "@/services/team";
+import { useClosingWhy } from "@/components/kit/ClosingBanner";
 
 /* SSO phase S4 (docs/architecture/SSO_SCIM_PLAN.md section 4.7; SOD_MATRIX section 36): SCIM provisioning. The Company Owner, or an admin
    they delegated settings to, asks for a token; another company admin approves it; the requester sees it once. Changes the identity provider
@@ -25,7 +26,7 @@ const CHANGE_TEXT = (r: svc.ScimHeldView) => r.action === "delete" ? "Remove" : 
   : r.action === "duty" ? `Give the ${isDuty(r.to) ? DUTY_LABEL[r.to] : r.to} duty to` : `Give ${ROLE_LABEL[r.to ?? ""] ?? r.to} to`;
 
 export function ApiScimProvisioning() {
-  const L = useLayer(); const v = useData();
+  const L = useLayer(); const v = useData(); const closing = useClosingWhy();
   const [data, setData] = useState<svc.ScimView | null>(null); const [loadErr, setLoadErr] = useState("");
   const load = useCallback(() => svc.getScim().then((x) => { setData(x); setLoadErr(""); }, (e) => setLoadErr(apiMessage(e, "Could not load provisioning"))), []);
   useEffect(() => { void load(); }, [load, v]);
@@ -80,12 +81,12 @@ export function ApiScimProvisioning() {
       <DataTable<svc.ScimTokenView> id="team-scim-tokens" label="SCIM tokens" rows={data.tokens} rowKey={(r) => r.id} rowLabel={(r) => r.label} columns={tokenCols}
         emptyText="No tokens yet. Ask for one, then give it and the base URL to your identity provider."
         rowActions={(r) => [
-          ...(r.revealable ? [{ label: `Open "${r.label}" (shown once)`, run: () => reveal(r) }] : []),
-          { label: `Revoke "${r.label}"`, run: () => revoke(r), whyNot: ["Revoked", "Expired", "Not approved"].includes(r.status) ? "This token is no longer active." : null },
+          ...(r.revealable ? [{ label: `Open "${r.label}" (shown once)`, run: () => reveal(r), whyNot: closing }] : []),
+          { label: `Revoke "${r.label}"`, run: () => revoke(r), whyNot: closing ?? (["Revoked", "Expired", "Not approved"].includes(r.status) ? "This token is no longer active." : null) },
         ]} />
       <p className="field help" style={{ marginTop: 8 }}>
         {data.canEdit
-          ? <button type="button" className="btn btn-secondary" onClick={ask} disabled={open >= SCIM_TOKENS_ACTIVE_MAX}><Icon name="plus" />Ask for a token</button>
+          ? <button type="button" className="btn btn-secondary" onClick={ask} title={closing ?? undefined} disabled={!!closing || open >= SCIM_TOKENS_ACTIVE_MAX}><Icon name="plus" />Ask for a token</button>
           : <><Icon name="access" /> {noEdit}</>}
         {data.canEdit && open >= SCIM_TOKENS_ACTIVE_MAX ? <> At most {SCIM_TOKENS_ACTIVE_MAX} tokens: revoke one first.</> : null}
       </p>
@@ -96,8 +97,8 @@ export function ApiScimProvisioning() {
       <DataTable<svc.ScimHeldView> id="team-scim-held" label="Held changes" rows={data.held} rowKey={(r) => r.id} rowLabel={(r) => r.person} columns={heldCols}
         emptyText="Nothing is waiting. Changes that need a company admin appear here."
         rowActions={(r) => [
-          { label: `${r.action === "grant" || r.action === "duty" ? "Ask a second admin" : "Apply"}: ${CHANGE_TEXT(r).toLowerCase()} ${r.person}`, run: () => void decide(r, "apply"), whyNot: r.userId === data.me ? "Another company admin decides a change about you." : null },
-          { label: "Discard", run: () => void decide(r, "discard"), whyNot: r.userId === data.me ? "Another company admin decides a change about you." : null },
+          { label: `${r.action === "grant" || r.action === "duty" ? "Ask a second admin" : "Apply"}: ${CHANGE_TEXT(r).toLowerCase()} ${r.person}`, run: () => void decide(r, "apply"), whyNot: closing ?? (r.userId === data.me ? "Another company admin decides a change about you." : null) },
+          { label: "Discard", run: () => void decide(r, "discard"), whyNot: closing ?? (r.userId === data.me ? "Another company admin decides a change about you." : null) },
         ]} />
       <p className="field help" style={{ marginTop: 6 }}>{data.linked} {data.linked === 1 ? "person is" : "people are"} linked to the identity provider. Erasing a person&apos;s account stays with Selvara support.</p>
     </section>
@@ -172,7 +173,7 @@ function Revoke({ t, close }: { t: svc.ScimTokenView; close: () => void }) {
 /** SSO phase S5: the groups the identity provider pushed, and the role each maps to. The Company Owner or a delegated admin asks for a
  *  mapping; another admin approves it (Requests). Company Admin and Billing admin are never given by a group directly. */
 function ScimGroups() {
-  const L = useLayer(); const v = useData();
+  const L = useLayer(); const v = useData(); const closing = useClosingWhy();
   const [data, setData] = useState<svc.ScimGroupsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; svc.getScimGroups().then((x) => { if (on) { setData(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the groups")); }); return () => { on = false; }; }, [v]);
   if (err) return <p role="alert" style={{ color: "var(--bad-ink)" }}><Icon name="alert" /> {err}</p>;
@@ -197,7 +198,7 @@ function ScimGroups() {
       </p>
       <DataTable<svc.ScimGroupView> id="team-scim-groups" label="Groups" rows={data.groups} rowKey={(r) => r.id} rowLabel={(r) => r.displayName} columns={cols}
         emptyText="No groups yet. Assign groups to the Selvara app in your identity provider and push them."
-        rowActions={(r) => [{ label: `Map ${r.displayName} to a role or duties`, run: () => map(r), whyNot: noEdit ?? (r.approvalId !== undefined ? "A change to this mapping is waiting for approval." : null) }]} />
+        rowActions={(r) => [{ label: `Map ${r.displayName} to a role or duties`, run: () => map(r), whyNot: closing ?? noEdit ?? (r.approvalId !== undefined ? "A change to this mapping is waiting for approval." : null) }]} />
     </>
   );
 }
@@ -225,7 +226,7 @@ function MapGroup({ g, data, close }: { g: svc.ScimGroupView; data: svc.ScimGrou
         {data.duties.map((x) => (
           <label key={x.id} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: 6 }} title={x.help}>
             <input type="checkbox" checked={duties.includes(x.id)} onChange={(e) => { setErr(""); setDuties(e.target.checked ? [...duties, x.id] : duties.filter((y) => y !== x.id)); }} />
-            <span>{x.label}{x.reviewed ? <span className="field help" style={{ margin: 0 }}> (a second admin approves it for each person)</span> : null}</span>
+            <span>{x.label}{x.reviewed ? <span className="field help" style={{ margin: 0 }}> (a second admin approves it for each person)</span> : null}{x.recordedOnly ? <span className="field help" style={{ margin: 0 }}> (recorded only: it opens and decides nothing yet)</span> : null}</span>
           </label>
         ))}
       </fieldset>

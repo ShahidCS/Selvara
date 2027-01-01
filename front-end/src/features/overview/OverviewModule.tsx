@@ -7,11 +7,10 @@ import { PostureBrief } from "./PostureBrief";
 import { AuditorOverview } from "./AuditorOverview";
 import { MyQueue } from "./MyQueue";
 import { baseRole } from "@/lib/sod";
-import { DATA } from "@/lib/data";
 import { appStore, useData } from "@/lib/store";
-import { fwAssessed, readinessRows } from "@/lib/frameworks";
+import { frameworksInScope, readinessRows } from "@/lib/frameworks";
 import { ComplianceBandLegend } from "@/components/kit/ComplianceBand";
-import { metrics, openAudits, overdueIssues as listOverdueIssues, overdueVendors as listOverdueVendors } from "@/lib/metrics";
+import { metrics, openAudits, openIssuesBySeverity, pctText, overdueIssues as listOverdueIssues, overdueVendors as listOverdueVendors } from "@/lib/metrics";
 import { getMe } from "@/lib/audit";
 import { BOARD_PACK } from "@/lib/reportPacks";
 import { attempt } from "@/components/kit/sodKit";
@@ -74,10 +73,8 @@ function PostureOverview() {
   const queueFirst = ["owner", "analyst"].includes(baseRole(role)) && can("work");
   const live = (d: ReturnType<typeof tile>) => (API_ON ? undefined : d); // the demonstration's month-on-month texts are not real history
   const M = metrics();
-  const fwRank = readinessRows(DATA.frameworks, 8);
-  const anyAssessed = DATA.frameworks.some((f) => fwAssessed(f.id));
-  const sev: Record<string, number> = { High: DATA.issues.filter((i) => i.sev === "High").length, Medium: DATA.issues.filter((i) => i.sev === "Medium").length, Low: DATA.issues.filter((i) => i.sev === "Low").length };
-  const sevMax = Math.max(1, ...Object.values(sev));
+  const fwRank = readinessRows(frameworksInScope(), 8);
+  const sevs = openIssuesBySeverity();
   // R34: the trend follows the period chosen here or on Reports (demonstration history only; production has none stored yet)
   const per = usePeriod(); const rise = DEMO_RISE[per]; const tk = periodTicks(per);
   const openTrend = demoSeries(M.openRisks, tk.length, -rise.risks, 0, 999);
@@ -123,7 +120,7 @@ function PostureOverview() {
       <div className="scroll" style={{ flex: "1 1 auto", minHeight: 0, display: "flex", flexDirection: "column", gap: 14 }}>
       {queueFirst ? <MyQueue /> : null}
       <KpiStrip label="Posture summary">
-        <KpiTile label="Weighted compliance" value={anyAssessed ? M.compliance + "%" : "—"} delta={live(tile("good", `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}`))} caption={anyAssessed ? "Across frameworks in scope" : "Not assessed yet"} />
+        <KpiTile label="Weighted compliance" value={pctText(M.compliance)} delta={M.compliance === null ? undefined : live(tile("good", `+${rise.compliance} pt${rise.compliance === 1 ? "" : "s"}`))} caption={M.complianceAbout} />
         <KpiTile label="Open risks" value={M.openRisks} delta={live(rise.risks ? tile("good", `${rise.risks} fewer`) : tile("flat", "No change"))} caption={`${M.aboveAppetite} above appetite (watch level)`} />
         <KpiTile label="Controls failing" value={M.overdueControls} delta={live(tile("bad", "1 more this week"))} caption="Need remediation" />
         <KpiTile label="Open issues" value={M.openIssues} delta={live(tile("flat", "No change"))} caption="Not yet closed" />
@@ -141,13 +138,14 @@ function PostureOverview() {
             {API_ON ? <p className="field help" style={{ margin: 0 }}>{M.openRisks} open risk{M.openRisks === 1 ? "" : "s"}, {M.aboveAppetite} above the risk appetite (watch level). The trend for {periodRange(per)} appears here once daily figures have been recorded.</p>
               : <LineChart title={`Open risks, ${periodRange(per)}`} data={openTrend.map((v, i) => ({ label: tk[i].label, value: v }))} unit="" />}
             <div className="hr" />
-            <HBarList title="Open issues by severity" rows={([["High", "bad"], ["Medium", "warn"], ["Low", "muted"]] as const).map(([s, tone]) => ({ label: s, value: sev[s], tone }))} max={sevMax} />
+            <HBarList title="Open issues by severity" rows={sevs} max={Math.max(1, ...sevs.map((s) => s.value))} />
           </div>
         </div>
         <div className="card">
           <div className="c-head"><h2>Framework readiness</h2>{can("frameworks") ? <div className="r"><button className="btn btn-ghost sm" onClick={() => go("/ws/frameworks")}>View all</button></div> : null}</div>
           <div className="c-body scroll">
-            <HBarList title="Lowest readiness first" rows={fwRank} max={100} legend={fwRank.some((r) => r.assessed) ? <ComplianceBandLegend /> : undefined} />
+            {fwRank.length ? <HBarList title="Lowest readiness first" rows={fwRank} max={100} legend={fwRank.some((r) => r.assessed) ? <ComplianceBandLegend /> : undefined} />
+              : <Empty compact icon="frameworks" title="No frameworks in scope yet" />}
           </div>
         </div>
         <div className="card" data-tour="overview-attention">

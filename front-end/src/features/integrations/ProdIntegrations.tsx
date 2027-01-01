@@ -113,12 +113,13 @@ function ConnectionList() {
   );
 }
 
-function SetupForm({ c }: { c: Conn }) {
+export function SetupForm({ c }: { c: Conn }) {
   const L = useLayer();
   const [v, setV, saved] = useRecordField<Record<string, string>>(c, Object.fromEntries(c.fields.map((f: Conn) => [f.key, c.config?.[f.key] ?? ""])));
   const choices: { id: string; label: string }[] = c.verified?.choices ?? [];
   const [pick, setPick] = useState(() => new URLSearchParams(typeof window === "undefined" ? "" : window.location.search).get("installation") ?? choices[0]?.id ?? "");
   const needsSignIn = !!c.verify || (c.provider !== "aws" && c.provider !== "okta" && !c.verified);
+  const old = !!c.verify && !!c.verified && !c.verified.fresh; // the sign-in counts for an hour
   const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); L.toast("Copied"); } catch { L.toast("Copy did not work here. Select the text and copy it yourself.", "info"); } };
   const go = async () => {
@@ -133,7 +134,7 @@ function SetupForm({ c }: { c: Conn }) {
       {c.externalId ? <div className="field"><label htmlFor="int-ext">External id (for the role&apos;s trust policy)</label><div style={{ display: "flex", gap: 8 }}><input className="input num" id="int-ext" readOnly value={c.externalId} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.externalId)} /></div></div> : null}
       {c.jwk ? <div className="field"><label htmlFor="int-jwk">Public key for Okta (JSON)</label><div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><textarea className="input num" id="int-jwk" readOnly rows={3} value={c.jwk} style={{ fontSize: "var(--type-body-sm-size)" }} /><IconAction icon="copy" label="Copy" sm onClick={() => copy(c.jwk)} /></div><p className="field help">Selvara keeps the matching private key sealed; it is never shown.</p></div> : null}
       {c.verify ? <div><a className="btn btn-primary" href={c.verify.url}><Icon name="access" />{c.verify.label}</a><p className="field help">You return here afterwards. Selvara keeps only what the provider says about your organisation, never your password.</p></div> : null}
-      {c.verified ? <p className="field help" style={{ margin: 0 }}><Chip cls="ok" icon="check">Organisation confirmed</Chip> by {c.verified.by}, {c.verified.at}{c.verified.config ? `: ${Object.values(c.verified.config).join(", ")}` : ""}</p> : null}
+      {c.verified ? <p className="field help" style={{ margin: 0 }}>{old ? <><Chip cls="warn" icon="clock">Confirm again</Chip> The earlier sign-in is more than an hour old. {c.verify.label} again, then test and request approval. It was confirmed</> : <Chip cls="ok" icon="check">Organisation confirmed</Chip>} by {c.verified.by}, {c.verified.at}{c.verified.config ? `: ${Object.values(c.verified.config).join(", ")}` : ""}</p> : null}
       {choices.length > 1 ? <div className="field"><label htmlFor="int-inst">Installation</label><Select id="int-inst" value={pick} onChange={(e) => setPick(e.target.value)}>{choices.map((ch) => <option key={ch.id} value={ch.id}>{ch.label} (installation {ch.id})</option>)}</Select></div> : null}
       {c.fields.map((f: Conn) => (
         <div className="field" key={f.key}><label htmlFor={`int-${f.key}`}>{f.label} <span style={{ color: "var(--bad-ink)" }}>*</span></label>
@@ -141,7 +142,7 @@ function SetupForm({ c }: { c: Conn }) {
           <p className="field help" id={`int-${f.key}-help`}>{f.help}</p></div>
       ))}
       {err ? <p className="field help errmsg" role="alert"><Icon name="alert" /><span>{err}</span></p> : null}
-      <div className="btngrp"><button className="btn btn-primary" disabled={busy || c.status === "Pending approval" || (needsSignIn && !c.verified)} onClick={go}><Icon name="check" />{busy ? "Testing…" : c.status === "Pending approval" ? "Waiting for approval" : "Test and request approval"}</button></div>
+      <div className="btngrp"><button className="btn btn-primary" disabled={busy || c.status === "Pending approval" || (needsSignIn && !c.verified) || old} onClick={go}><Icon name="check" />{busy ? "Testing…" : c.status === "Pending approval" ? "Waiting for approval" : "Test and request approval"}</button></div>
       <p className="field help" style={{ margin: 0 }}>Selvara makes one small read to test the connection. Nothing is read regularly until a second admin approves.</p>
     </div></div>
   );

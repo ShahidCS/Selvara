@@ -1,7 +1,7 @@
 import { Chip, DataTable, Icon, KpiStrip, KpiTile, Page, type DTColumn, RowActions } from "@/components/ui";
 import { DATA, FRAMEWORK_REQS } from "@/lib/data";
 import { setModState, useApp, useData } from "@/lib/store";
-import { useFwEdits, REQ_PAGE, fwAssessed, fwBand, fwBandOf, fwCanAdmin, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
+import { useFwEdits, REQ_PAGE, fwAssessed, fwBand, fwBandOf, fwCanAdmin, fwGaps, fwReadiness, fwScopeIn, fwScore, fwSnoozed, NOT_ASSESSED } from "@/lib/frameworks";
 import { useGo, useRoute } from "@/lib/route";
 import { uiMessage } from "@/lib/grcSod";
 import { useSyncExternalStore } from "react";
@@ -77,7 +77,7 @@ function FrameworksList() {
   const inScope = frameworks.filter((f) => fwScopeIn(f.id));
   const assessed = inScope.filter((f) => fwAssessed(f.id));
   const avg = assessed.length ? Math.round(assessed.reduce((a, f) => a + fwReadiness(f.id), 0) / assessed.length) : null;
-  const gaps = inScope.reduce((a, f) => { const sc = fwScore(f.id); return a + (sc ? sc.cnt["Not met"] + sc.cnt["Not assessed"] : f.gaps || 0); }, 0);
+  const gaps = inScope.reduce((a, f) => { const g = fwGaps(f.id); return a + (g ? g.n : f.gaps || 0); }, 0);
   const snoozed = frameworks.filter((f) => fwSnoozed(f.id)).length;
 
   /* One line per framework: the full name, publisher, version and counts of requirements and mapped controls are on the framework's own page. */
@@ -120,7 +120,7 @@ function FrameworksList() {
       <KpiStrip label="Library summary">
         <KpiTile label="In the library" value={frameworks.length} caption={`${inScope.length} in scope`} />
         <KpiTile label="Average readiness" value={avg === null ? "—" : avg + "%"} caption={avg === null ? "Not assessed yet" : `${assessed.length} assessed frameworks in scope`} />
-        <KpiTile label="Open gaps" value={gaps} delta={gaps ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption="Not met or not assessed" />
+        <KpiTile label="Open gaps" value={gaps} delta={gaps ? { tone: "watch", text: "To close" } : { tone: "good", text: "None" }} caption="Not met, partly met or not assessed" />
         <KpiTile label="Snoozed" value={snoozed} caption="Paused, not scored as due" />
       </KpiStrip>
       {/* Regulatory content stays draft until a person qualified in compliance has reviewed it (organisation rule) */}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AttachmentActions } from "@/components/kit/Attachment";
+import { TrustDocActions } from "@/components/kit/TrustDocActions";
 import { memberFile } from "@/services/files";
 import { AIPanel, Chip, FormMessage, Icon, Page, StatusChip, Table, Empty } from "@/components/ui";
 import type { LayerApi } from "@/components/shell/LayerProvider";
@@ -7,13 +7,14 @@ import { DATA } from "@/lib/data";
 import { getMe, wsLog } from "@/lib/audit";
 import { bumpData, useData } from "@/lib/store";
 import { clampText } from "@/lib/security";
-import { TRUST, TRUST_SUBPROC, TRUST_UPDATES } from "@/lib/trustData";
-import { ndaCountText, visibleDocs } from "@/lib/trustSections";
+import { TRUST, TRUST_SUBPROC } from "@/lib/trustData";
+import { canAskDocs, ndaAsked, ndaCountText, visibleDocs } from "@/lib/trustSections";
 import * as svc from "@/features/trust/services/trust";
 import { NdaAcceptForm, RequestAccessForm, SubscribeForm } from "./TrustModals";
 import { useSyncExternalStore } from "react";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { g4Meta } from "@/services/ws";
 
 const FAIL = "Something went wrong. Please try again.";
@@ -34,8 +35,11 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
   const ctrls: [string, string][] = API_ON ? pub?.controls ?? [] : LIVE_CTRLS;
   const acct = API_ON ? pub?.account ?? null : null;
   // production: the documents the server shows this person; the demonstration: public ones, and documents under NDA only counted
-  const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: true, open: t.access === "Public" })), () => false);
+  const demoDocs = visibleDocs(DATA.trust.map((t) => ({ id: String(t.id ?? t.name), name: String(t.name), access: String(t.access), file: !t.needsFile, open: t.access === "Public" })), () => false);
   const docs = API_ON ? pub?.documents ?? [] : demoDocs.listed; const ndaCount = API_ON ? pub?.ndaCount ?? 0 : demoDocs.ndaHidden;
+  const updates = show.documents ? svc.publicUpdates() : []; // they name documents, so there are none while documents are hidden (the server sends none)
+  const asked = ndaAsked(pub?.myRequests ?? []); const holds = API_ON && show.documents && !!acct?.access.length;
+  const canAsk = canAskDocs({ shown: show.documents, nda: !!ndaCount || holds, known: true, mail: false });
   const requestNda = () => L.openModal("Request documents under NDA", <RequestAccessForm L={L} privacyUrl={pub?.privacyUrl} />);
   // GAP-062: a member who subscribed stops the in-app notices themselves
   const unsubscribe = async () => { try { await svc.unsubscribeUpdates(); L.toast("Unsubscribed from Trust Center updates"); bumpData(); } catch (e) { L.toast(uiMessage(e), false); } };
@@ -52,7 +56,7 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
     try {
       const { ans, reply } = await svc.askQuestion(text, dom);
       setShown({ ans: !!ans, reply });
-      setQ(""); bumpData();
+      setQ(unlessTyped(q, "")); bumpData();
     } catch (e) { L.toast(API_ON ? uiMessage(e) : FAIL, false); }
   };
 
@@ -66,11 +70,12 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
         </div> : null}
         <div className="split" style={{ gridTemplateColumns: show.controls ? "1fr 1fr" : "1fr", marginBottom: 14 }}>
           <div className="card" data-tour="trust-pub-access"><div className="c-head"><h2>Your access</h2></div><div className="c-body">
-            <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}. Your NDA: ${acct.nda}.`
+            <p className="field help" style={{ margin: "0 0 10px" }}>{acct ? `Shared with you: ${acct.access.join(", ") || "no documents yet"}.${acct.until ? ` Your access ends on ${acct.until}.` : ""} Your NDA: ${acct.nda}.`
               : "You are viewing the public page. Request documents under NDA; once a request is approved, you accept the NDA yourself to open them."}</p>
             {API_ON && pub?.myRequests.length ? <p className="field help" style={{ margin: "0 0 10px" }}>Your requests: {pub.myRequests.map((r) => `${r.resource} (${r.status})`).join(", ")}</p> : null}
             <div className="btngrp">
               {acct && !acct.nda.startsWith("Accepted") ? <button className="btn btn-primary sm" onClick={nda}><Icon name="check" />{acct.nda.startsWith("Pending") ? "Read and accept the NDA" : "Accept the NDA again"}</button> : null}
+              {holds && !asked ? <button className="btn btn-secondary sm" onClick={requestNda}><Icon name="refresh" />Ask again to keep access</button> : null}
               {svc.isSubscribed(pub?.subscribed)
                 ? <><span className="sub"><Icon name="check" />Subscribed to updates</span><button className="btn btn-secondary sm" onClick={unsubscribe}>Unsubscribe</button></>
                 : <button className="btn btn-secondary sm" onClick={() => L.openModal("Subscribe to updates", <SubscribeForm L={L} />)}><Icon name="bell" />Subscribe to updates</button>}
@@ -90,16 +95,14 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
               <tr key={t.id}>
                 <td className="strong">{t.name}</td>
                 <td>{t.access === "Public" ? <Chip cls="ok" icon="check">Public</Chip> : <Chip cls="neutral" icon="access">Shared with you, NDA</Chip>}</td>
-                <td className="r">{!t.open ? <span className="field help" style={{ margin: 0 }}>Accept the NDA to open it</span>
-                  : API_ON && !t.file ? <span className="field help" style={{ margin: 0 }}>No file yet</span>
-                  : <AttachmentActions file={{ name: t.name, base: API_ON ? memberFile("trust", t.id, t.id) : undefined }} />}</td>
+                <td className="r"><TrustDocActions d={t} base={API_ON ? memberFile("trust", t.id, t.id) : undefined} /></td>
               </tr>
             ))}
             {ndaCount ? (
               <tr data-testid="trust-nda-count">
                 <td className="strong"><Icon name="access" /> {ndaCountText(ndaCount)}</td>
                 <td><Chip cls="neutral" icon="access">On request, NDA</Chip></td>
-                <td className="r"><button className="btn btn-ghost sm" aria-label="Request documents under NDA" onClick={requestNda}><Icon name="access" />Request</button></td>
+                <td className="r">{asked ? <Chip cls="warn" icon="clock">Requested</Chip> : <button className="btn btn-ghost sm" aria-label="Request documents under NDA" onClick={requestNda}><Icon name="access" />Request</button>}</td>
               </tr>
             ) : null}
           </Table>
@@ -112,8 +115,8 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
             </Table>
           </div></div> : null}
           {show.updates ? <div className="card"><div className="c-head"><h2>Updates</h2></div><div className="c-body"><div className="feed">
-            {!TRUST_UPDATES.length ? <Empty compact icon="bell" title="No updates yet" /> : null}
-            {TRUST_UPDATES.map((u, i) => <div className="feed-item" key={i}><span className="dot" style={{ marginTop: 5, background: "var(--accent)" }}></span><div className="fi"><div className="ft">{u.title}</div><div className="fm">{u.at}</div></div></div>)}
+            {!updates.length ? <Empty compact icon="bell" title="No updates yet" /> : null}
+            {updates.map((u, i) => <div className="feed-item" key={i}><span className="dot" style={{ marginTop: 5, background: "var(--accent)" }}></span><div className="fi"><div className="ft">{u.title}</div><div className="fm">{u.at}</div></div></div>)}
           </div></div></div> : null}
         </div> : null}
         {show.faq ? <div className="card" style={{ marginBottom: 14 }}><div className="c-head"><h2>Frequently asked questions</h2></div><div className="c-body">
@@ -121,18 +124,18 @@ export default function TrustPublic({ L, manage, back }: { L: LayerApi; manage: 
           {faq.map((f, i) => <details key={i} style={{ marginBottom: 8 }}><summary style={{ cursor: "pointer", fontWeight: 500 }}>{f.q}</summary><p className="field help" style={{ margin: "6px 0 0" }}>{f.a}</p></details>)}
         </div></div> : null}
         <div className="card" data-tour="trust-pub-ask"><div className="c-head"><h2>Ask a question</h2></div><div className="c-body">
-          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered instantly from our published FAQ. Anything it can’t answer is sent to the security team.</p> : null}
+          {TRUST.chatbot ? <p className="field help" style={{ margin: "0 0 8px" }}>Answered at once from our published FAQ. Nobody replies to questions here: for anything else, {canAsk ? "request documents under NDA or " : ""}ask your contact at the company.</p> : null}
           <div className="field"><label htmlFor="tq">Your question</label><textarea className="input" id="tq" rows={2} maxLength={1000} style={{ resize: "vertical" }} placeholder="Ask about our security posture…" value={q} onChange={(e) => { setQ(e.target.value); setQErr(""); }} aria-invalid={!!qErr} aria-describedby={qErr ? "tq-err" : undefined} />{qErr ? <FormMessage id="tq-err">{qErr}</FormMessage> : null}</div>
           <button className="btn btn-primary sm" onClick={ask}><Icon name="assistant" />{TRUST.chatbot ? "Ask the assistant" : "Ask"}</button>
           <div id="tq-ans" style={{ marginTop: 12 }} aria-live="polite">
             {shown ? (shown.ans ? (
               <AIPanel source="Trust Center assistant" meta="From published material" label="Assistant answer">
                 <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)" }}>{shown.reply}</p>
-                <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p>
+                {canAsk ? <p style={{ margin: "6px 0 0", fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>For anything binding, request documents under NDA.</p> : null}
               </AIPanel>
             ) : (
               <div className="card" style={{ boxShadow: "none", background: "var(--surface-2)" }}><div className="c-body" style={{ padding: "12px 14px" }}>
-                <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginBottom: 5 }}>Forwarded to the security team</div>
+                <div style={{ fontSize: "var(--type-caption-size)", color: "var(--muted)", marginBottom: 5 }}>No published answer</div>
                 <div style={{ fontSize: "var(--type-body-sm-size)" }}>{shown.reply}</div>
               </div></div>
             )) : null}

@@ -92,7 +92,7 @@
   ],
   "steps": [
     "**Company Admin** or **Billing admin** opens Billing & Invoices → sees the plan, seats used against the plan, invoices, payments and earlier plan requests.",
-    "**Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice.",
+    "**Company Admin** or **Billing admin** asks for another plan → the request waits for the Selvara team → **Platform Super Admin** (elevated, Admin Console) accepts or declines with a reason → an accepted plan applies from the next invoice. While a change is pending they may ask to keep the current plan the same way; accepted, it cancels the change.",
     "**Company Admin** or **Billing admin** selects Pay on an open invoice (when card payment is configured) → is sent to the provider's hosted page (no card data reaches Selvara) → the invoice shows as paid only when the provider's signed webhook confirms the payment. Otherwise the invoice is paid by bank transfer."
   ],
   "sod": [
@@ -116,9 +116,9 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Plan change requested, accepted or declined",
-      "recipients": "nobody",
-      "channel": "none (shown on the page)"
+      "trigger": "Plan change accepted or declined",
+      "recipients": "the active Company Admins and Billing admins (the reason in-app only)",
+      "channel": "in-app and email"
     },
     {
       "trigger": "Payment confirmed by the provider",
@@ -168,7 +168,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "Seats used are shown against the plan's seat count, but nothing enforces it: invitations, requests to join and role changes are not limited by the plan."
+      "behaviour": "Seats used are shown against the plan's seats, with the same count the limit uses: active members and open invitations; auditors, vendors and viewers take none. With every seat taken, an invitation, a request to join, a role change into an internal role and provisioning are refused until a seat is free or the plan changes."
     },
     {
       "case": "File upload rejected",

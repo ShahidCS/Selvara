@@ -3,6 +3,9 @@
    the choice. */
 import { apiFetch } from "./http";
 import type { ApprovalItem } from "./team";
+import type { ASSISTED_RESETS } from "@/lib/assistedReset";
+import type { ResetReview } from "@/lib/resetReview";
+import type { Tier } from "@/lib/governance";
 import type { ChainCheck, ChainHead, ExpectedHead } from "@/lib/auditHead";
 import type { CheckpointLineResult, CheckpointRefusal } from "@/lib/auditCheckpoint";
 
@@ -19,7 +22,7 @@ export const startElevation = (reason: string, ticket: string, minutes: number, 
 export const endElevation = () => post<void>("/admin/elevation/end", {});
 
 /** `pendingInvites`: open invitations of any role; `pendingAdminInvites`: open admin invitations (only these stop Invite first admin, GAP-078). */
-export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number; /** BP-010: the kinds of its records under a legal hold; while there is one it cannot be closed. */ holds?: string[] }
+export interface PlatformCompany { id: string; ref: string; name: string; status: "Active" | "Suspended" | "Closed"; createdAt: number; members: number; admins: number; pendingInvites: number; pendingAdminInvites: number; /** BP-010: the kinds of its records under a legal hold; while there is one it cannot be closed. */ holds?: string[]; /** Its closure is in the export window: only cancelling that closure changes it. */ closing?: boolean }
 export const listCompanies = () => apiFetch<PlatformCompany[]>("/admin/companies");
 /** A request another platform super admin approves; the company and its first admin's invitation exist only then. */
 export const requestCompany = (ref: string, name: string, adminEmail: string) => post<{ pending: true; id: string }>("/admin/companies", { ref, name, adminEmail });
@@ -29,6 +32,10 @@ export const requestStatus = (ref: string, action: "suspend" | "reactivate", rea
  *  for 30 days, and the daily purge job deletes it. A cancellation during those 30 days is a request too. */
 export interface CompanyClosure { tenantId: string; ref: string; name: string; status: "Window" | "Cancelled" | "Deleted"; reason: string; ticket: string; requestedBy: string; approvedBy: string; approvedAt: number; exportUntil: number; msLeft: number; due: boolean; /** BP-010: legal holds that stop its deletion. */ holds?: string[]; cancelledAt?: number; cancelledBy?: string; cancelReason?: string; deletedAt?: number; result?: Record<string, number> }
 export const listClosures = () => apiFetch<CompanyClosure[]>("/admin/closures");
+/** The company's tier and locks in force, and the settings a lock can be set on (SOD_MATRIX section 24). */
+export interface CompanyGovernanceInfo { ref: string; company: string; tier: Tier; locks: Record<string, string>; pending: boolean; settings: { key: string; area: string; label: string; default: string | number; limit: string | number; locked: string | null }[] }
+export const companyGovernance = (ref: string) => apiFetch<CompanyGovernanceInfo>(`/admin/companies/${encodeURIComponent(ref)}/governance`);
+export const requestCompanyGovernance = (ref: string, tier: Tier, locks: Record<string, string>, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/companies/${encodeURIComponent(ref)}/governance`, { tier, locks, reason, ticket });
 export const requestClose = (ref: string, reason: string, ticket: string) => post<{ pending: true; id: string }>("/admin/closures", { ref, reason, ticket });
 export const requestCancelClose = (tenantId: string, reason: string, ticket: string) => post<{ pending: true; id: string }>(`/admin/closures/${encodeURIComponent(tenantId)}/cancel`, { reason, ticket });
 /** GAP-078: asks to invite a new first admin to an active company with no active admin, no open admin invitation and no open invitation for
@@ -37,13 +44,20 @@ export const requestAdminInvite = (ref: string, adminEmail: string, reason: stri
 export const adminLink = (ref: string) => post<{ emailed?: boolean; mail?: string; email: string; expiresAt: number }>(`/admin/companies/${encodeURIComponent(ref)}/admin-link`, {});
 
 export const listPlatformRequests = () => apiFetch<ApprovalItem[]>("/admin/approvals");
-/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it).
+/** Decision 4 (migration 0034): a company's people decision waiting for platform staff (the company has no second admin who could decide it, or
+ *  nobody else who could approve a member's MFA reset or password recovery: 0052, with the `review` its approver reads).
  *  The request only: never workspace data. `block` says why this person cannot decide it now (not elevated). */
-export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner" | "team-setting"; title: string; requester: string; createdAt: number; expiresAt: number;
-  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string }; block: string | null }
+export interface AssistedRequest { id: string; ref: string; company: string; kind: "team-invite" | "team-role" | "team-owner" | "team-setting" | (typeof ASSISTED_RESETS)[number]; title: string; requester: string; createdAt: number; expiresAt: number;
+  detail: { email?: string; role?: string; name?: string; from?: string; to?: string; toName?: string; key?: string }; review?: ResetReview; block: string | null }
 export const listAssisted = () => apiFetch<AssistedRequest[]>("/admin/assisted-requests");
-export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
-export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") => post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+export const decideAssisted = (id: string, decision: "approve" | "reject", reason: string) => post<{ status: string; warning?: string }>(`/admin/assisted-requests/${encodeURIComponent(id)}/${decision}`, { reason });
+/** Requests whose requester withdraws them without an elevation, as they asked for them (Platform Support too): each has a staff route of its own. */
+/** The kinds a person withdraws without an elevation. */
+export const WITHDRAW: Record<string, string> = { "mfa-reset-admin": "/admin/mfa/requests", "password-recovery-admin": "/admin/mfa/requests", "platform-audit-export": "/admin/audit/export-requests" };
+export const decidePlatformRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "", kind = "") => {
+  const own = decision === "withdraw" ? WITHDRAW[kind] : undefined;
+  return own ? post<{ status: string }>(`${own}/${encodeURIComponent(id)}/withdraw`, {}) : post<{ status: string }>(`/admin/approvals/${encodeURIComponent(id)}/${decision}`, { reason });
+};
 /** GAP-080: an MFA reset's requester withdraws it through the staff route, which needs no elevation (Platform Support may withdraw its own);
  *  approving and rejecting stay on the elevated decision route. */
 export const decideMfaRequest = (id: string, decision: "approve" | "reject" | "withdraw", reason = "") =>

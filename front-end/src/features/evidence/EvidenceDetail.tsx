@@ -4,6 +4,7 @@ import { Chip, Empty, Icon, IconAction, Page, StatusChip, Table, DocGrid } from 
 import { Attachment, AttachmentActions } from "@/components/kit/Attachment";
 import { memberFile } from "@/services/files";
 import { demoFile } from "@/lib/demoFiles";
+import { sentence } from "@/lib/format";
 import { wsLog } from "@/lib/audit";
 import { extOfName, type FileCan } from "@/lib/fileAccess";
 import { useLayer } from "@/hooks/useLayer";
@@ -18,7 +19,8 @@ import { RecordTabs } from "@/components/kit/ActivityPanel";
 import { When } from "@/components/ui";
 import { stampsOf } from "@/services/activity";
 import { requestPath } from "@/services/evidenceRequests";
-import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { erShareNext } from "@/lib/evidenceRequests";
+import { openBulkAssign } from "@/components/kit/BulkAssign";
 import { runBulk } from "@/services/bulk";
 
 /** Review state as a chip with icon and words. One name for the waiting state everywhere: "Pending review" (tab, KPI and chip). */
@@ -60,10 +62,10 @@ export function EvidenceDetail({ id }: { id: string }) {
   const review = (d: "Accepted" | "Rejected") => L.openModal(d === "Accepted" ? "Accept evidence" : "Reject evidence", (close) =>
     <ReasonModal title={`Collected by ${e.by}. You confirm you did not collect or change this evidence.`} label={d === "Accepted" ? "Review note (optional)" : "What needs fixing"} min={d === "Accepted" ? 0 : 10} confirm={d === "Accepted" ? "Accept" : "Reject"} close={close}
       ack={d === "Accepted" && unscanned ? `I know that ${unscanned === 1 ? "one file" : `${unscanned} files`} of this evidence ${unscanned === 1 ? "was" : "were"} not scanned for malware.` : undefined} ackError={EVIDENCE_NOT_SCANNED_ACK}
-      run={async (r) => { await svc.reviewEvidence(id, d, r, d === "Accepted" && !!unscanned); return d === "Accepted" ? "Evidence accepted" : "Evidence rejected"; }} />);
+      run={async (r) => { const done = await svc.reviewEvidence(id, d, r, d === "Accepted" && !!unscanned); return d === "Accepted" ? `Evidence accepted${erShareNext(done)}` : "Evidence rejected"; }} />);
   // a reviewer for evidence nobody may review yet (phase 4c: evidence for an external auditor's request whose control owner cannot review it), or whose reviewer is not an active member
   const assignReviewer = () => openBulkAssign(L, { title: "Assign reviewer", noun: "evidence item", ids: [String(e.id)],
-    pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. External auditors never review.", demoPeople: demoPeople() },
+    pick: svc.reviewerPick(),
     run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", [String(e.id)], { reviewerId: person!.id }, (x) => svc.assignReviewerDemo(x, person!.name)) });
   const btn = (label: string, icon: string, why: string | null, onClick: () => void, cls = "btn-ghost", size = "sm") => <button className={`btn ${cls}${size ? " " + size : ""}`} disabled={!!why} title={why || undefined} onClick={onClick}><Icon name={icon} />{label}</button>;
 
@@ -78,7 +80,7 @@ export function EvidenceDetail({ id }: { id: string }) {
         {pend ? (
           <div className="card" style={{ background: "var(--warn-bg)", borderColor: "var(--warn-ink)", marginBottom: 12 }} role="status"><div className="c-body" style={{ padding: 12 }}>
             <div style={{ fontWeight: 600 }}><Icon name="alert" /> Deletion requested by {pend.requestedBy}</div>
-            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Reason: {e.deleteRequest?.reason}. A second admin must approve; nothing is deleted yet.</div>
+            <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)", margin: "3px 0 8px" }}>Reason: {sentence(e.deleteRequest?.reason)} A second admin must approve; nothing is deleted yet.</div>
             <div className="btngrp">
               {btn("Approve deletion", "check", decideWhy, () => decide("approve"), "btn-danger")}
               {btn("Reject", "x", decideWhy, () => decide("reject"), "btn-secondary")}

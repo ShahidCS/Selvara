@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Chip, Icon, Table, Empty, Skeleton } from "@/components/ui";
-import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
@@ -17,7 +17,7 @@ export function ApiBlocks({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer();
   const [rows, setRows] = useState<Block[] | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<{ blocks: Block[] }>("/admin/security/blocks").then((x) => { if (on) { setRows(x.blocks); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the blocked addresses")); }); return () => { on = false; }; }, [v]);
-  const lock = s.locked ? ELEVATE_TEXT : undefined;
+  const lock = elevationLock(s);
   return (
     <section className="card" aria-labelledby="ipb-h" data-tour="security-blocks">
       <div className="c-head"><h2 id="ipb-h">Blocked sign-in addresses</h2><div className="r"><span className="tag">{rows ? `${rows.length} blocked` : "…"}</span></div></div>

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { DataTable, Icon, StatusChip, type DTColumn } from "@/components/ui";
+import { DataTable, Icon, IconAction, StatusChip, type DTColumn } from "@/components/ui";
 import { DATA, FW_ID, FW_SHORT, mappedFws, reqTitle } from "@/lib/data";
-import { setModState } from "@/lib/store";
+import { setModState, useApp } from "@/lib/store";
+import { modAllowed } from "@/lib/rbac";
 import { codeWidth } from "@/lib/format";
 import { fwScopeIn, fwSnoozed, REQ_PAGE } from "@/lib/frameworks";
 import { useGo } from "@/lib/route";
@@ -21,9 +22,11 @@ const TONE: Record<string, [string, string]> = { Pass: ["ok", "check"], Fail: ["
 const toneOf = (status: string): [string, string] => TONE[status] ?? ["warn", "alert"];
 const fwShort = (id: string) => FW_SHORT[id] || FW_ID[id] || id;
 
-/** Opens a framework page searched to one requirement, so the reader lands on it. */
+/** Opens a framework page searched to one requirement, so the reader lands on it; null for a role that does not open Frameworks, which reads the
+ *  codes as plain text. */
 export function useOpenRequirement() {
-  const go = useGo();
+  const go = useGo(); const role = useApp((s) => s.role);
+  if (!modAllowed(role, "ws", "frameworks")) return null;
   return (fwId: string, reqId?: string) => {
     setModState("fw.reqf", "all"); setModState("fw.grp", null); setModState("fw.limit", REQ_PAGE); setModState("fw.open", reqId ? { [reqId]: true } : {});
     setModState("fw.rq", reqId ?? "");
@@ -32,22 +35,23 @@ export function useOpenRequirement() {
 }
 
 /** A mapped code's catalogue title, or null for a legacy short reference that does not resolve (kept for review). */
-const codeTitle = (fwId: string, code: string) => reqTitle(fwId === "iso27002" && !reqTitle("iso27002", code) ? "iso27001" : fwId, code);
+export const codeTitle = (fwId: string, code: string) => reqTitle(fwId === "iso27002" && !reqTitle("iso27002", code) ? "iso27001" : fwId, code);
 
 /** One framework's mapped requirement codes, with titles where the code resolves in the catalogue. */
-function ReqCodes({ fwId, codes, onOpen, width }: { fwId: string; codes: string[]; onOpen: (fw: string, req: string) => void; /** One code-column width shared by every group on the page, so the titles start on one line down the card. */ width?: React.CSSProperties }) {
+function ReqCodes({ fwId, codes, onOpen, width, remove }: { fwId: string; codes: string[]; onOpen: ((fw: string, req: string) => void) | null; /** Takes a code off the control `of`, for whoever may map it. */ remove?: { of: string; run: (fw: string, req: string) => void }; /** One code-column width shared by every group on the page, so the titles start on one line down the card. */ width?: React.CSSProperties }) {
   const [all, setAll] = useState(false);
   const shown = all ? codes : codes.slice(0, SHOW_CODES);
   return (
     <>
-      <ul className="req-list" style={width ?? codeWidth(shown)}>
+      <ul className={`req-list${remove ? " edit" : ""}`} style={width ?? codeWidth(shown)}>
         {shown.map((code) => {
           const title = codeTitle(fwId, code);
           return (
             <li key={code}>
-              {title ? <button type="button" className="req-code num" onClick={() => onOpen(fwId, code)} aria-label={`Open ${fwShort(fwId)} requirement ${code}`}>{code}</button>
+              {title && onOpen ? <button type="button" className="req-code num" onClick={() => onOpen(fwId, code)} aria-label={`Open ${fwShort(fwId)} requirement ${code}`}>{code}</button>
                 : <span className="req-code num plain">{code}</span>}
               <span className={title ? "req-title" : "req-title muted"}>{title ?? <span className="tag">Unresolved</span>}</span>
+              {remove ? <IconAction sm icon="x" label="Remove" name={`Remove ${fwShort(fwId)} ${code} from ${remove.of}`} onClick={() => remove.run(fwId, code)} /> : null}
             </li>
           );
         })}
@@ -60,7 +64,7 @@ function ReqCodes({ fwId, codes, onOpen, width }: { fwId: string; codes: string[
 }
 
 /** "Requirements satisfied" on a control's page: its mapped requirements grouped by framework. */
-export function RequirementsSatisfied({ c }: { c: Control }) {
+export function RequirementsSatisfied({ c, onRemove }: { c: Control; onRemove?: (fw: string, req: string) => void }) {
   const open = useOpenRequirement();
   const keys = mappedFws(c);
   const n = keys.reduce((a, k) => a + c.map[k].length, 0);
@@ -73,10 +77,10 @@ export function RequirementsSatisfied({ c }: { c: Control }) {
       {keys.map((k) => (
         <section key={k} className="req-group" aria-label={`${FW_ID[k] || k}: ${c.map[k].length} requirements`}>
           <div className="req-group-h">
-            <button type="button" className="linkbtn strong" onClick={() => open(k)}>{FW_ID[k] || k}</button>
+            {open ? <button type="button" className="linkbtn strong" onClick={() => open(k)}>{FW_ID[k] || k}</button> : <span className="strong">{FW_ID[k] || k}</span>}
             <span className="tag">{c.map[k].length}</span>
           </div>
-          <ReqCodes fwId={k} codes={c.map[k]} onOpen={open} width={width} />
+          <ReqCodes fwId={k} codes={c.map[k]} onOpen={open} width={width} remove={onRemove ? { of: c.id, run: onRemove } : undefined} />
         </section>
       ))}
     </div>
@@ -115,12 +119,12 @@ export function MappingMatrix({ controls, sel, setSel, moreExports }: { controls
     L.openDrawer(`${c.id}, ${fwShort(fwId)}`, `${codes.length} requirement${codes.length === 1 ? "" : "s"} in ${FW_ID[fwId] || fwId}`, () => (
       <div className="stack">
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}><StatusChip s={c.status} /><span>{c.title}</span></div>
-        <ReqCodes fwId={fwId} codes={codes} onOpen={(fw, req) => { L.closeLayer(); openReq(fw, req); }} />
+        <ReqCodes fwId={fwId} codes={codes} onOpen={openReq && ((fw, req) => { L.closeLayer(); openReq(fw, req); })} />
         <p className="field help" style={{ margin: 0 }}>Mappings are draft content until reviewed by qualified compliance staff.</p>
       </div>
     ), () => (
       <>
-        <button className="btn btn-secondary" onClick={() => { L.closeLayer(); openReq(fwId); }}>Open framework</button>
+        {openReq ? <button className="btn btn-secondary" onClick={() => { L.closeLayer(); openReq(fwId); }}>Open framework</button> : null}
         <button className="btn btn-primary" onClick={() => { L.closeLayer(); go(`/ws/controls/${encodeURIComponent(c.id)}`); }}>Open control</button>
       </>
     ));

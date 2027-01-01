@@ -11,12 +11,13 @@ import { approvals, requestApproval, whyCannotApprove } from "@/lib/approvals";
 import { decideApproval, registerApprovalHandler } from "@/lib/approvalKit";
 import { wsLog } from "@/lib/audit";
 import { REASON_MIN } from "@/lib/rules";
-import { baseRole, getActor, isSamePerson, SodError } from "@/lib/sod";
+import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { appStore, bumpData, createStore } from "@/lib/store";
-import roles from "@/data/roles.json";
 import { apiFetch, viaApi } from "./http";
 import { demoDecision } from "./identity";
 import { wsPost } from "./ws";
+import { POLICY_WINDOW_NO_SECOND } from "@/lib/rulesWs";
+import { assertDeciders } from "./deciders";
 
 export interface VendorRules { cadence: VendorCadence; criticalPeople: number }
 const defaults = (): VendorRules => ({ cadence: { ...CADENCE_DEFAULTS }, criticalPeople: CRITICAL_PEOPLE.default });
@@ -38,8 +39,6 @@ const ADMIN_ONLY = "Only a company admin can change the vendor rules.";
 const MINE = "You asked for this: another company admin decides.";
 const me = () => getActor();
 const num = (v: unknown) => (typeof v === "number" ? v : Number(v));
-/** Demonstration: the company admin personas (the second one approves a lowering). */
-const ADMIN_PERSONAS = (roles as unknown as { ROLES: { id: string; person: string }[] }).ROLES.filter((r) => baseRole(r.id) === "admin").map((r) => r.person);
 
 /* Demonstration: a lowering approved by a second company admin, applied when it still lowers the count as it is now. */
 registerApprovalHandler(CRITICAL_APPROVERS_KIND, {
@@ -100,7 +99,7 @@ export function setCriticalPeople(people: number, reason = ""): Promise<{ critic
     }
     const why = String(reason ?? "").trim();
     if (why.length < REASON_MIN) throw new SodError(`Give a reason of at least ${REASON_MIN} characters.`);
-    if (!ADMIN_PERSONAS.some((p) => !isSamePerson(p, a.name))) throw new SodError("No other company admin can approve this. Invite a second company admin first.");
+    assertDeciders(["admin"], [], POLICY_WINDOW_NO_SECOND);
     if (approvals.get().list.some((x) => x.kind === CRITICAL_APPROVERS_KIND && x.status === "Pending" && x.expiresAt > Date.now())) throw new SodError("A request to lower the number of people is already waiting.");
     const ap = requestApproval({ kind: CRITICAL_APPROVERS_KIND, title: `Critical vendor onboarding takes ${n} people instead of ${from} (${peopleText(n)})`, subject: "critical-approvers",
       payload: { from, to: n, reason: why.slice(0, 300) }, needs: 1, approverRoles: ["admin"], forbid: [], ttlHours: CRITICAL_APPROVERS_TTL_H });

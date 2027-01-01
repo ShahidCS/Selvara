@@ -58,7 +58,7 @@
    Every change is audited (evidence.request.*), with the record, the changes and the server's time. */
 import { createHmac, randomUUID } from "node:crypto";
 import {
-  ER_ANSWERED_TEXT, ER_ASSIGNEE_ROLES, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
+  ER_ANSWERED_TEXT, ER_ASSIGNEE_ROLES, ER_STILL_TO_SHARE, erShareText, erWaitingAuditors, ER_CO_PICK, ER_ENGAGEMENT_DONE, ER_ID, ER_LIVE, ER_JOIN_HIDDEN, ER_NO_ENGAGEMENT, ER_NOTE_MAX, ER_OVERDUE_AT_BAD, ER_REMINDER, ER_TYPES_BAD, ER_VIEW_ROLES, erAlreadyYoursBlock,
   erAssigneeBlock, erAuditor, erAuditorAsked, erCancelBlock, erCoAddBlock, erCoAdminBlock, erCoRemoveBlock, erCoRequesters, erDeadlineBlock, erDueAt, erDueBlock, erDuplicateBlock, erEarlierDue, erEvidenceType, erInScopeOf, erInstructionsBlock,
   erLibrary, erOutsideScope, erOverdueAt, erOverdueAtOf, erOverdueAtText, erPath, erPathFor, erReassignBlock, erReminderDays, erReminderNow, erRequestBlock, erSameTarget, erSubmitBlock, erTitle,
   erTitleBlock, erTypeBlock, erTypesOf, erUploadBlock, erWithdrawBlock, type ErCoRequester, type ErOverdueAt, type ErStatus,
@@ -77,9 +77,9 @@ import { mailMs, sendWithin, type Turns } from "../runTime";
 import { cronAuthorized, cronSecretOf } from "../purge";
 import { acceptUpload, uploadLimitMb } from "../upload";
 import type { FileSurfaceDef } from "../files/routes";
-import { invalid, missing, ok, refuse, str, sweepDue, txt, wsRoute, type WsHelpers } from "./common";
+import { invalid, missing, modAllowed, ok, refuse, str, sweepDue, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { LIB_FRAMEWORKS, LIB_REQS } from "./catalogue";
-import { addShared, assertEvidenceOpen, assignedIds, auditorScope, auditorScopeOf, engagementLive, live, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
+import { addShared, assertEvidenceOpen, assignedIds, auditorScope, auditorScopeOf, engagementLive, fwIdOf, live, sharedOf, withoutMemberIds, type Audit, type AuditorScope } from "./audits";
 import { companyZoneIn } from "./timezone";
 import { isoUtc, WsConflict, WsRefused, type Actor, type WsTx } from "./store";
 import type { Attachment, Evidence } from "./evidence";
@@ -141,8 +141,8 @@ export async function tellRequester(t: WsTx, x: EvidenceRequest, text: string, l
   if (!x.byAuditor || await auditorHears(t, x, x.requesterId)) await t.notify(x.requesterId, text, link);
 }
 /** Tells every co-requester still on the request who may open it now (external auditors: their page is under Evidence). */
-async function tellCo(t: WsTx, x: EvidenceRequest, text: string) {
-  for (const c of erCoRequesters(x)) if (await auditorHears(t, x, c.userId)) await t.notify(c.userId, text, erPathFor(x.id, "auditor"));
+async function tellCo(t: WsTx, x: EvidenceRequest, text: string | ((userId: string) => string)) {
+  for (const c of erCoRequesters(x)) if (await auditorHears(t, x, c.userId)) await t.notify(c.userId, typeof text === "string" ? text : text(c.userId), erPathFor(x.id, "auditor"));
 }
 /** The engagements whose auditor access is live now (an engagement-level request outside them is left to the company admins). */
 async function liveEngagementIds(t: WsTx): Promise<Set<string>> {
@@ -199,7 +199,7 @@ async function request(t: WsTx, a: Actor, id: string) {
   if (!rec || !sees(a, rec.data, await auditorScope(t))) missing("Evidence request");
   return rec!;
 }
-/** Emails after the change committed: only the title, the due date and the link. A failure never undoes the change (mail.ts). */
+/** Emails after the change committed: only the title, the due date, the company and the link. A failure never undoes the change (mail.ts). */
 async function sendAll(d: Deps, tenantId: string, mails: Mail[], actor: string, ip: string) {
   for (const m of mails) await sendMail(d, m.to, { t: "evidence-request", stage: m.stage, title: m.title, due: m.due, link: `${d.site.origin}${m.path}` }, { tenantId, actor, ip }).catch(() => undefined);
 }
@@ -424,9 +424,23 @@ export async function requestsOfEvidence(t: WsTx, e: Evidence): Promise<Evidence
   for (const id of e.requestIds ?? []) { const r = await t.get<EvidenceRequest>(ER_KIND, id); if (r) out.push(r.data); }
   return out;
 }
-/** A decision on evidence a request produced closes the request (Accepted) or returns it to its assignee (Rejected), and tells them. */
-export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accepted" | "Rejected", note: string) {
-  const me = t.actor; const at = isoUtc(t.now);
+/** The live engagements whose auditors asked for this evidence, that cover its control or requirement and do not share it yet: the company
+ *  admins and whoever created the engagement are asked to share it (never the person who accepted it, who reads it at once). */
+async function askToShare(t: WsTx, x: EvidenceRequest, e: Evidence, ms: readonly Member[]): Promise<{ names: string[]; auditors: Set<string> }> {
+  const names: string[] = []; const auditors = new Set<string>(); const today = isoDayOf(t.now);
+  for (const { data: a } of await t.list<Audit>("audit")) {
+    if (!live(a, today, t.now) || sharedOf(a).evidence.includes(e.id)) continue;
+    const in_ = assignedIds(a); const who = erWaitingAuditors(x, { id: a.id, frozen: a.populationsFrozen }, (w) => !!w.id && in_.includes(w.id)); if (!who.length) continue;
+    const fw = await fwIdOf(t, a.fw); if (!erInScopeOf({ controls: new Set(sharedOf(a).controls), frameworks: new Set(fw ? [fw] : []) }, x)) continue;
+    names.push(a.name); for (const w of who) auditors.add(w.id!);
+    for (const m of ms) if (m.id !== t.actor.id && (m.role === "admin" || (m.id === a.createdById && m.role !== "auditor" && modAllowed(m.role, "audits")))) await t.notify(m.id, erShareText(e, x, who.map((w) => w.name).join(", "), a.name), `/ws/audits/${a.id}`);
+  }
+  return { names, auditors };
+}
+/** A decision on evidence a request produced closes the request (Accepted) or returns it to its assignee (Rejected), and tells them. Returns
+ *  the assignees it was returned to, and the engagements it is still to be shared with. */
+export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accepted" | "Rejected", note: string, ms: readonly Member[]): Promise<{ returned: string[]; toShare: string[] }> {
+  const me = t.actor; const at = isoUtc(t.now); const toShare = new Set<string>(); const returned: string[] = [];
   for (const id of e.requestIds ?? []) {
     const rec = await t.get<EvidenceRequest>(ER_KIND, id); if (!rec) continue; const x = rec.data;
     if (x.status !== "Submitted" || x.submissions.at(-1)?.evidenceId !== e.id) continue;
@@ -445,16 +459,17 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
           notShared = ` It was not shared with ${x.engagementId}: ${why}.`;
           if (x.byAuditor) { // the auditor's own notice does not say why: the reviewer and whoever opened the engagement are told instead
             for (const uid of new Set([me.id, arec?.data.createdById].filter((v): v is string => !!v))) await t.notify(uid, `Evidence ${e.id} for ${x.title}, which the auditor ${x.requester} asked for, was accepted.${notShared}`, `/ws/evidence/${e.id}`);
-            notShared = "";
+            notShared = r === "full" ? ER_STILL_TO_SHARE : "";
           }
         }
       }
+      const { names, auditors } = await askToShare(t, x, e, ms); for (const n of names) toShare.add(n); const still = (id: string) => (auditors.has(id) ? ER_STILL_TO_SHARE : "");
       await t.audit("evidence.request.accepted", `${id}: ${e.id} v${e.ver} accepted by ${me.name}; request closed${shared}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Accepted: your evidence for ${x.title}. The request is closed.`, erPath(id));
-      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}`, requesterPath(x));
-      await tellCo(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.`);
+      if (x.requesterId !== me.id) await tellRequester(t, x, `${me.name} accepted the evidence for ${x.title}. The request is closed.${notShared}${still(x.requesterId)}`, requesterPath(x));
+      await tellCo(t, x, (id) => `${me.name} accepted the evidence for ${x.title}. The request is closed.${still(id)}`);
     } else {
-      x.status = "Rejected"; x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
+      x.status = "Rejected"; returned.push(x.assigneeId); x.rejection = { reason: note, by: me.name, byId: me.id, at, evidenceId: e.id }; x.events.push({ status: "Rejected", at, by: me.name, note });
       await t.update(ER_KIND, id, x, rec.version);
       await t.audit("evidence.request.returned", `${id}: ${e.id} v${e.ver} returned to ${x.assignee} by ${me.name}: ${note}`, CAT, false, { record: { kind: ER_KIND, id } });
       await t.notify(x.assigneeId, `Returned: ${x.title} needs changes. Read the reviewer's reason, then submit again.`, erPath(id));
@@ -462,6 +477,7 @@ export async function onEvidenceReviewed(t: WsTx, e: Evidence, decision: "Accept
       await tellCo(t, x, `${me.name} returned the evidence for ${x.title} to ${x.assignee}.`);
     }
   }
+  return { returned, toShare: [...toShare] };
 }
 /** Evidence a submitted request produced was deleted (the two-admin deletion): the request waits for its assignee again. */
 export async function onEvidenceDeleted(t: WsTx, e: Evidence) {

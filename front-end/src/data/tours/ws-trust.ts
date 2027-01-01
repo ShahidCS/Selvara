@@ -37,14 +37,14 @@ export const TOURS: Tours = {
     steps: [
       { target: "main#content h1", title: "Your Trust Center", body: "Customers find your security, privacy and compliance material here. Admins and owners manage it; customers and vendors see the public page." },
       { target: '[data-tour="trust-sections"]', title: "What visitors can see", body: "Choose the sections customers and vendors see: documents, FAQ, sub-processors, updates and live control status. A hidden section is not sent at all. Showing control status needs a second admin or owner." },
-      { target: '[data-tour="trust-resources"]', title: "Documents", body: "Each card is a document. Making one public needs approval from a second admin or owner who did not last edit it. Private documents are shared on request under NDA." },
+      { target: '[data-tour="trust-resources"]', title: "Documents", body: "Each card is a document. Making one public needs its file and approval from a second admin or owner who did not last edit it. Private documents are shared on request under NDA." },
       { target: '[data-tour="trust-publish"]', title: "Publish a resource", body: "Admins and owners add a new document here, then attach its file." },
       { target: '[data-tour="trust-tabs"]', title: "Requests and history", body: "Access & requests lists customers' requests and blocked domains; the person who unblocks a domain cannot approve its requests. Activity and the chatbot follow." },
       { target: '[data-tour="trust-preview"]', title: "See what customers see", body: "Preview the public page as people without access see it." },
       { target: '[data-tour="trust-pub-access"]', title: "Your access", body: "Shows the documents shared with you. Each person accepts the NDA for themselves before opening documents under NDA. Subscribe to get a notice when a document is made public." },
       { target: '[data-tour="trust-pub-controls"]', title: "Control status", body: "The current status of the security control categories this company publishes." },
       { target: '[data-tour="trust-pub-docs"]', title: "Documents", body: "Public documents open with View. Documents under NDA are counted, not named: click Request and say why; the company decides which to share with you." },
-      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
+      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. If there is no answer, the page says what to do next. For anything binding, request documents under NDA." },
     ],
   },
   questionnaires: {

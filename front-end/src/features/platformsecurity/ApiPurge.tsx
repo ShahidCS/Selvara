@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Chip, Empty, Icon, Table, Skeleton } from "@/components/ui";
-import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, type ElevationState } from "@/components/kit/admin/ServerElevation";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
+import { REQUESTED_TEXT, RequestsLink } from "@/components/kit/admin/PlatformRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { RETENTION_DEFS } from "@/lib/retention";
@@ -9,7 +10,7 @@ import { bumpData, useData } from "@/lib/store";
 import { apiFetch } from "@/services/http";
 
 /* The retention purge job (EDGE-19 step 2, server purge.ts, migration 0017). Runs daily (Vercel Cron). Report-only for its first 30 days;
-   then deletion can be switched on by an elevated super admin with a second one approving in Platform requests, and switched off at once.
+   then deletion can be switched on by an elevated super admin with a second one approving it under Customers & Usage, Requests, and switched off at once.
    The database decides what is past its period and skips legal holds; every run and every deletion is in the audit logs. */
 interface RunSummary { id: string; at: number; mode: "report" | "delete"; due: number; deleted: number; files: number; companies: number }
 interface PurgeView { settings: { deletion: "on" | "off"; at: number; by: string; reason: string; approvedBy?: string } | null; firstRunAt: number | null; deletionFrom: number | null; open: boolean; pending: boolean; cronConfigured: boolean; runs: RunSummary[] }
@@ -23,7 +24,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
   const v = useData(); const L = useLayer();
   const [p, setP] = useState<PurgeView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<PurgeView>("/admin/purge").then((x) => { if (on) { setP(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the purge job")); }); return () => { on = false; }; }, [v]);
-  const lock = s.locked ? ELEVATE_TEXT : undefined;
+  const lock = elevationLock(s);
   const on = p?.settings?.deletion === "on"; const early = !p?.open;
   return (
     <section className="card" aria-labelledby="purge-h" data-tour="security-purge">
@@ -32,7 +33,7 @@ export function ApiPurge({ s }: { s: ElevationState }) {
           ? <button className="btn btn-secondary sm" disabled={!!lock} title={lock} onClick={() => L.openModal("Switch deletion off", (close) => <Off close={close} />)}><Icon name="pause" />Switch deletion off</button>
           : <button className="btn btn-secondary sm" disabled={!!lock || early || p.pending} title={lock ?? (p.pending ? "A request is waiting for approval" : early ? "The first 30 days are report-only" : undefined)} onClick={() => L.openModal("Switch deletion on", (close) => <On close={close} />)}><Icon name="play" />Switch deletion on</button>) : null}</div></div>
       <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <p className="field help" style={{ margin: 0 }}>Runs every day. It deletes company records past their retention period (Team &amp; Rules, Retention) and never touches a kind of record under a legal hold. For its first 30 days it only reports; after that, deleting needs a second super admin to approve. Audit log entries are counted, never deleted.</p>
+        <p className="field help" style={{ margin: 0 }}>Runs every day. It deletes company records past their retention period (Team &amp; Rules, Retention) and never touches a kind of record under a legal hold. For its first 30 days it only reports; after that, deleting needs a second super admin to approve it in <RequestsLink />. Audit log entries are counted, never deleted.</p>
         {err ? <p className="errmsg errmsg-inherit" role="alert" style={{ margin: 0 }}><Icon name="alert" /><span>{err}</span></p> : !p ? <Skeleton /> : (
           <>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -102,7 +103,7 @@ function On({ close }: { close: () => void }) {
   const go = async () => {
     if (busy) return; if (reason.trim().length < MIN) { setErr(`Give a reason of at least ${MIN} characters.`); return; }
     setBusy(true);
-    try { await apiFetch("/admin/purge/deletion", { method: "POST", body: JSON.stringify({ on: true, reason, ticket }) }); bumpData(); close(); L.toast("Requested. A second platform super admin approves it in Platform requests"); }
+    try { await apiFetch("/admin/purge/deletion", { method: "POST", body: JSON.stringify({ on: true, reason, ticket }) }); bumpData(); close(); L.toast(REQUESTED_TEXT); }
     catch (x) { setErr(apiMessage(x, "Could not ask to switch deletion on")); setBusy(false); }
   };
   return (

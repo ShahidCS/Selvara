@@ -4,7 +4,7 @@
  * No app state is imported here, so the data loader can use it without an import cycle. lib/risk.ts re-exports everything for the modules. */
 import refs from "@/data/riskRef.json";
 import { nowStamp } from "./format";
-import { riskStatusNow } from "./rulesWs";
+import { riskStatusNow, type RiskAcceptRules, type RiskAwaits } from "./rulesWs";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -27,6 +27,16 @@ export function setAppetite(m: Record<string, unknown> | null | undefined) {
   for (const [k, v] of Object.entries(m ?? {})) if (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 25) APPETITE_BY_CAT[k] = v;
 }
 export const appetiteFor = (cat?: string) => (cat && APPETITE_BY_CAT[cat]) || RISK_APPETITE;
+/** The company's acceptance settings, as GET ws/data/risk sends them in production; null in the demonstration, which keeps its own rules. */
+let ACCEPT_RULES: RiskAcceptRules | null = null;
+export const setAcceptRules = (m: RiskAcceptRules | null | undefined) => { ACCEPT_RULES = m ?? null; };
+export const acceptRules = () => ACCEPT_RULES;
+/** Whether a risk's own owner may accept it, and for how long an acceptance lasts at most: the company's settings, or the demonstration's rule. */
+export const ownerMayAccept = (): RiskAcceptRules["ownerMay"] => ACCEPT_RULES?.ownerMay ?? "never";
+export const acceptMonths = () => ACCEPT_RULES?.months ?? 12;
+/** What the person who recorded an acceptance is told: whose decision it waits for. */
+export const riskAcceptRecordedText = (k: RiskAwaits | undefined): string => (k === "board" ? "Board evidence recorded. Someone else now verifies it."
+  : `Acceptance recorded. It waits for ${k === "committee" ? "the Risk Committee" : k === "concurrence" ? "the second line to concur" : "a second person's approval"}.`);
 /** One definition everywhere (Risk dashboard, Overview, Reports, board pack, posture brief): an open risk whose current score is at or above
  *  the appetite of its category. */
 export const aboveAppetite = (r: RiskRow) => riskOpen(r) && sCur(r) >= appetiteFor(r.cat);
@@ -48,8 +58,6 @@ export const RBANDS: RBand[] = [
 ];
 export const rband = (score: number): RBand => RBANDS.find((b) => score >= b.lo && score <= b.hi) || RBANDS[0];
 
-export const CAT_TEAM = refs.CAT_TEAM as Record<string, string>;
-export const RISK_JUR = refs.RISK_JUR as Record<string, string>;
 export const ACCEPT_AUTH = refs.ACCEPT_AUTH as Record<string, string>;
 
 export interface RiskEnt { id: string; title: string; owner: string; kids: string[] }
@@ -62,8 +70,6 @@ export function riskNorm(r: any) {
   if (r._n) return;
   if (r.cl == null) r.cl = Math.max(r.rl, r.l - 1);
   if (r.ci == null) r.ci = Math.max(r.ri, r.i - 1);
-  if (!r.team) r.team = CAT_TEAM[r.cat] || "Operations";
-  if (!r.jur) r.jur = RISK_JUR[r.id] || "Global";
   if (!r.register) r.register = "Information Security";
   if (!r.review) r.review = r.status === "In review" ? "Submitted" : "Approved";
   const ent = RISK_ENT.find((e) => e.kids.includes(r.id));

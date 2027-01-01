@@ -44,7 +44,7 @@ The company's framework library: the shared catalogue of standards and regulatio
 
 | State | Meaning |
 |---|---|
-| Out of scope | Default for every framework, library or custom; readiness is not reported as in scope. |
+| Out of scope | Default for every framework, library or custom; not counted in the compliance figure of the Overview, Reports and the board pack. |
 | In scope | The company works towards it; readiness counts. |
 | Snoozed | Paused, not scored as due (independent of scope); Active when not snoozed. |
 | Requirement not applicable | Per requirement, with a justification of at least 15 characters; excluded from readiness. |
@@ -77,7 +77,8 @@ stateDiagram-v2
 2. **Company Admin or Owner** brings a framework into scope or snoozes it → audited
 3. **Company Admin or Owner** maps a control to a requirement → the framework's requirement map and the control's own mappings are updated together → audited `framework.req.map`
 4. **Company Admin or Owner** marks a requirement not applicable with a reason of at least 15 characters → audited `framework.req.na`; readiness excludes it
-5. **External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)
+5. An open gap is a requirement not met, partly met or not assessed; one marked not applicable never counts. The page, the gap assessment and its audit entry give the same number (`lib/reqGaps.ts`)
+6. **External Auditor** with live engagement access sees only that engagement's framework and the controls shared with them, and can export the gap assessment CSV (recorded `framework.gap.exported`)
 
 ## 5. Permissions
 
@@ -141,7 +142,7 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | framework.snoozed / framework.resumed | Snooze changed | actor, time, target (framework id), IP &lt;IP&gt; |
 | framework.req.map / framework.req.unmap | A control is mapped or unmapped on a requirement | actor, time, target '&lt;framework&gt; &lt;requirement&gt; ← / ✕ &lt;control&gt;', IP &lt;IP&gt; |
 | framework.req.na / framework.req.applicable | Applicability changed | actor, time, target '&lt;framework&gt; &lt;requirement&gt;' (the reason is stored on the record, not in the entry), IP &lt;IP&gt; |
-| framework.gap.exported | A gap assessment CSV is generated, with its rows and data areas | actor, time, target '&lt;name&gt;, &lt;n&gt; gaps' as sent by the browser, IP &lt;IP&gt; |
+| framework.gap.exported | A gap assessment CSV is generated, with its rows and data areas | actor, time, target '&lt;name&gt;, &lt;n&gt; gaps' as the server counts them, its rows and data areas, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
@@ -169,7 +170,7 @@ There is no framework deletion at all (not implemented), so nothing checks linke
 
 **How is a readiness percentage banded?**
 
-Five compliance status bands (owner decision 2026-12-06, the overview board's bands): Compliant 85% and above, Largely compliant 75 to 84, Partially compliant 65 to 74, Non-compliant 50 to 64, Critically non-compliant under 50. One definition (lib/frameworks.ts FW_BANDS, fwBand, fwBandLabel) colours the Frameworks list, a framework's group bars and the readiness charts on the Overview and Reports, and every band colour comes with its label and icon (status is never colour alone). A framework with nothing assessed shows Not assessed, never a band. Display only: the bands decide nothing.
+Five compliance status bands (owner decision 2026-12-06, the overview board's bands): Compliant 85% and above, Largely compliant 75 to 84, Partially compliant 65 to 74, Non-compliant 50 to 64, Critically non-compliant under 50. One definition (lib/frameworks.ts FW_BANDS, fwBand, fwBandLabel) colours the Frameworks list, a framework's group bars and the readiness charts on the Overview and Reports, and every band colour comes with its label and icon (status is never colour alone). A framework with nothing assessed shows Not assessed, never a band. Display only: the bands decide nothing. The compliance figure of the Overview, Reports and the board pack counts the frameworks in scope, snoozed ones included, and leaves out one that is not assessed (owner decision of 2026-12-29).
 
 ## In the demonstration build
 

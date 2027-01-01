@@ -108,7 +108,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Submit for review | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | Company Admin: Raising a request submits it for decision (no draft). · Control, Policy & Risk Owner: As Company Admin. · Risk Analyst: For themselves only, from My Work. · Member: For themselves only. · Billing admin: For themselves only, from My Work: the request goes to the admins and owners. |
 | Approve | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Not the requester, not the beneficiary; reason of 10+ characters. Privileged access (Admin level, a privileged system, or a system where an admin grant exists) needs a second, different admin or owner (not the first approver, requester or beneficiary) within 72 h. · Control, Policy & Risk Owner: As Company Admin. |
-| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny at either stage with the same people rules and a reason; the requester is told at the first stage only. · Control, Policy & Risk Owner: As Company Admin. |
+| Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Deny at either stage with the same people rules and a reason; the requester is told at both stages. · Control, Policy & Risk Owner: As Company Admin. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Upload attachment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Download / export | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Company Admin: Export in the table toolbar: the server builds the file from the list (filters applied), audited data.exported; a fresh code from an authenticator app or a passkey is asked first (personal data). An employee given it gets only their own grants (what the list shows them). · Control, Policy & Risk Owner: As Company Admin (default; a company admin may remove it at once). · Member: Not by default: a company admin may add the role (a second company admin approves; Team & Rules › Export permissions). |
@@ -142,8 +142,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
-| Request denied or approved at the first (only) stage | the requester | in-app |
-| Second-stage approval or denial | nobody is told | none |
+| A request is approved or denied, at the first or the second stage | the requester (with the reason of a denial); the person who approved the first stage is told of the second decision | in-app (opens Access, or My Work for a role that does not open Access) |
+| A request ran out before it was decided | the requester, once; the person who approved the first stage too, when the second stage ran out | in-app |
 | Pending requests | admins and owners (count in My Work) | none |
 
 ## 9. Audit log events

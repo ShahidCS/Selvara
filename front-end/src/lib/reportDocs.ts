@@ -3,6 +3,7 @@
    build, which builds them from its in-browser data. Their data areas and checks are in lib/reportPacks.ts. */
 import SHORT from "@/data/fwShort.json";
 import { csvCell } from "./format";
+import { isGap } from "./reqGaps";
 import { packText, tableRows, type PackFile } from "./reportPacks";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -20,10 +21,10 @@ export const controlListFile = (controls: readonly Row[], known: readonly string
 /** The cross-framework matrix as shown: one row per control mapped to a chosen framework, the requirement codes per framework. */
 export const matrixFile = (controls: readonly Row[], fws: readonly string[]): PackFile =>
   sheet("cross-framework-matrix.csv", ["Control", "Title", "Domain", "Status", ...fws.map(short)], controls.filter((c) => fws.some((f) => refs(c, f).length)).map((c) => [c.id, c.title, c.domain, c.status, ...fws.map((f) => refs(c, f).join("|"))]), (r) => r[0]);
-/** A framework's requirements not Met (`rows`: lib/exportDatasets.ts requirementRows). */
+/** A framework's open gaps (lib/reqGaps.ts; `rows`: lib/exportDatasets.ts requirementRows). */
 export const gapFile = (fwId: string, rows: readonly Row[]): PackFile =>
-  sheet(`gap-assessment-${fwId}.csv`, ["Framework", "Requirement ID", "Requirement title", "Group", "Status", "Mapped controls", "Not applicable reason"],
-    rows.filter((r) => r.status !== "Met").map((r) => [r.fwName, r.ref, r.title, r.groupName, r.status, r.controls, r.naReason]), (r) => r[1], "\r\n");
+  sheet(`gap-assessment-${fwId}.csv`, ["Framework", "Requirement ID", "Requirement title", "Group", "Status", "Mapped controls"],
+    rows.filter((r) => isGap(r.status)).map((r) => [r.fwName, r.ref, r.title, r.groupName, r.status, r.controls]), (r) => r[1], "\r\n");
 /** A control's workpaper: the control, its attestation and the tests that support it. */
 export function workpaperFile(c: Row, tests: readonly Row[], known: readonly string[]): PackFile {
   const p = packText(); const id = String(c.id);

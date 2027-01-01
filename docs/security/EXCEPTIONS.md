@@ -418,9 +418,11 @@ from 2026-12-22 04:33 UTC failed on it. Owner decision 2026-12-22: the tick runs
 plan is upgraded. The daily jobs are unchanged: they run in the 04:00 UTC tick (`DAILY_HOUR_UTC`), and Hobby fires a
 daily job within its scheduled hour.
 
-**What is weaker.** The two hourly jobs run once a day:
+**What is weaker.** The three hourly jobs run once a day:
 - Job 21, approval reminders: the reminders at half and nine tenths of a request's window come at the daily run
   instead. A request with a 24-hour window (MFA reset) may get one reminder or none before it expires.
+- Job 33, platform decision reminders (SOD_MATRIX section 10): the same. A decision with a 24-hour window may get one
+  reminder or none. The notice and the email when the request is made do not wait for the tick.
 - Job 4, evidence request reminders: up to a day later than designed.
 
 **What is not weaker.** No approval rule depends on the tick. A request past its expiry is refused when someone tries

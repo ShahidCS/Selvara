@@ -15,7 +15,7 @@ The anonymous public Trust Center at /trust/&lt;company code&gt;, off until a co
 **Public page view** (owned by built on each request from the company's Trust Center records (read only))
 
 - company name and code
-- published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
+- published sections only: FAQ (library answers made public), sub-processors (vendors that process customer data and whose gate is approved, or is being approved again after a raise to Critical), updates (last 5 public documents, each with the day it was published, or the day it was added when no publication day is recorded), live control status by domain, documents (public ones named; ones under NDA counted unless granted)
 - chatbot on/off
 - visitor block (masked address, account, requests, subscription) when verified
 
@@ -87,8 +87,8 @@ stateDiagram-v2
 
 1. **Admin or Owner** asks to turn the page on and a second **Admin or Owner** approves (Trust Center admin) → /trust/&lt;company code&gt; is live.
 2. **Anyone** opens the page → sees the published sections → views or downloads public documents through the server (audited as a public visitor when served) → may ask the chatbot.
-3. **Visitor** enters a work email (personal and temporary domains refused) → receives a 6-digit code → enters it → a session for this company.
-4. **Verified visitor** requests documents under NDA with their full name, company, relationship and a reason (BP-038) → an **Admin or Owner** decides in the workspace → the visitor is emailed.
+3. **Visitor** enters a work email (personal and temporary domains refused) → receives a 6-digit code (another can be asked for on the page, within the same limits; the earlier one stops) → enters it → a session for this company.
+4. **Verified visitor** requests documents under NDA with their full name, company, relationship and a reason (BP-038; what is typed stays in the tab when the session ended, until the address is confirmed again) → an **Admin or Owner** decides in the workspace → the visitor is emailed.
 5. **Verified visitor** accepts the NDA for themselves (kept as its own record; a copy is emailed, BP-037) → opens the documents granted to them → may subscribe to update emails (each with an unsubscribe link).
 
 ## 5. Permissions
@@ -143,7 +143,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | A visitor asks for a code | the address entered | email |
 | A visitor's request is approved or denied | the visitor's address | email |
-| A document's publication is approved | verified subscribers (while the page is on) | email (each with an unsubscribe link) |
+| A document's publication is approved | verified subscribers (while the page is on and shows its documents) | email (each with an unsubscribe link) |
 | A visitor asks for documents | admins and owners | none (shown in the pending list in Trust Center admin) |
 
 ## 9. Audit log events
@@ -169,6 +169,8 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Record reassigned | Not implemented: nothing on the public page has an owner or assignee. |
 | Plan limit reached | No plan limit. Rate limits: codes 5 an hour per address and 30 per network address; code checks 60 an hour per network address; documents opened 60 an hour per network address and 1,000 per company; chatbot 20 an hour per network address and 300 per company; requests 3 an hour per address, one pending per address, 10 pending per email domain, 200 pending overall. |
 | File upload rejected | No uploads on the public page. |
+| A visitor's access ends | The approval email and the visitor's own list name the last day their documents open. |
+| The page is off, or cannot be opened | Emails sent while the page is off carry no link to it. Unsubscribing works and is confirmed on the page while it is off. A company that is not available says only that the page cannot be opened now; a connection problem offers Try again. |
 
 ## Questions this module must answer
 
@@ -178,7 +180,7 @@ The 9 role columns do not apply to visitors: anyone, including company members a
 
 **What can the public see without verifying?**
 
-Only while the company's page is on: the company name, the sections the company publishes (FAQ answers made public, sub-processors that process customer data and whose gate is approved or is being approved again after a raise to Critical, the last 5 public documents as updates, the live control status by domain only if a second admin approved it, and documents: public ones named and openable, documents under NDA only as a count), and the chatbot (answers only from library answers made public; none while the FAQ section is hidden). Opening public documents and asking questions are rate-limited per network address and per company.
+Only while the company's page is on: the company name, the sections the company publishes (FAQ answers made public, sub-processors that process customer data and whose gate is approved or is being approved again after a raise to Critical, the last 5 public documents as updates while the Documents section is shown, the live control status by domain only if a second admin approved it, and documents: public ones named and openable, documents under NDA only as a count), and the chatbot (answers only from library answers made public; none while the FAQ section is hidden). Opening public documents and asking questions are rate-limited per network address and per company.
 
 **What can a verified visitor do?**
 

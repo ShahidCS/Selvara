@@ -59,7 +59,7 @@ Company admins issue API keys for the company API (/api/v1: read the registers, 
 | Key: Active | Accepted by /api/v1 until it expires or is revoked, while its creator is still an active admin. |
 | Key: Revoked / Expired | Revoked by an admin (hash erased), past its expiry, or approved but not opened in time (expired unissued). |
 | Webhook: Pending approval / Active / Paused / Deleted | Delivers nothing until a second admin approves; a paused webhook delivers nothing, tests included; deletion is a soft delete. |
-| Custom test: Pending / Pass / Fail / No data | Result of the newest event pushed for its target; No data when that event is more than 30 days old (BP-018). |
+| Custom test: Pending / Pass / Fail / No data | Result of the newest pass or fail pushed for its target. It stays until a newer pass or fail arrives; an information event changes nothing. No data when none arrived or when it is more than 30 days old (BP-018). |
 
 ```mermaid
 stateDiagram-v2
@@ -109,8 +109,8 @@ stateDiagram-v2
 
 1. **Company Admin** creates a Read key → it is generated on the server, shown once, and only its HMAC is kept → it reads the company's registers through /api/v1 until it expires.
 2. **Company Admin** asks for a Read/Write key → **another Company Admin** approves with a reason → the requester is notified and opens it once within 60 minutes (or it expires unissued) → it can also push events.
-3. **Company Admin** adds a webhook → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.
-4. **Company Admin** defines a custom test on a target → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018).
+3. **Company Admin** adds a webhook (an https address on port 443) → **another Company Admin** approves → a signing secret is generated and sealed → the requester shows it once within 60 minutes → company events are delivered, signed with HMAC-SHA256, to the https endpoint.
+4. **Company Admin** defines a custom test on a target (it stays in Developers and never changes the status of a control; a control's own test is built in Controls & Tests, Build custom test) → an event pushed for that target sets Pass or Fail at once, and an admin may press Run. Nothing runs a custom test on a schedule (BP-018).
 
 ## 5. Permissions
 
@@ -150,10 +150,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 
 ## 6. Approval and segregation of duties
 
-- Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret.
+- Read/Write keys and every webhook are four-eyes (api.key, api.webhook): one approval by a Company Admin other than the requester, with a reason, within 24 hours; the approver never sees the secret. A webhook whose address is not https on port 443 is not approved: the request is rejected and the webhook added again.
 - Only the requester can reveal the approved key or the webhook signing secret, once, within 60 minutes of approval.
 - Read keys, revocation, pausing, deleting, custom tests and test events are single-admin and audited.
 - A key acts as its creator: it stops working as soon as the creator is no longer an active Company Admin.
+- A Read/Write key or a webhook that no other active Company Admin could approve is refused when it is asked for, saying to resume or invite one (owner decision 2026-12-30; draft for compliance review).
 
 ## 7. Delete and retention
 
@@ -166,7 +167,8 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 |---|---|---|
 | Key or webhook approved | the requesting admin | in-app (open it within 60 minutes) |
 | Key or webhook request rejected | the requesting admin | in-app |
-| A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created) | approved, active webhook endpoints subscribed to it | webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only) |
+| The admin who created a key stops being an active Company Admin | the remaining Company Admins (which keys were revoked) | in-app |
+| A company event occurs (control failed, audit completed, risk updated, evidence updated, policy published, access revoked, issue created) | approved, active webhook endpoints subscribed to it | webhook (HTTPS POST signed with HMAC-SHA256; event, action and record ids only, never a name). One delivery per event and record. The first id is the record the event is about: the test or the control that failed (a failed test is followed by the controls it covers; an integration's check has its whole id, for example AT-1-okta-mfa), the engagement, the risk, the evidence, the policy, the access grant or the issue |
 | A webhook delivery fails | nobody | none (audited as webhook.delivery_failed, shown in the event stream) |
 
 ## 9. Audit log events
@@ -203,7 +205,7 @@ Yes. A Read key is shown once at creation; a Read/Write key is generated only wh
 
 **How are keys rotated and revoked?**
 
-Rotation is not implemented as an action: create a new key and revoke the old one. Any Company Admin can revoke any key at once (the hash is erased, a pending approval is withdrawn). Keys also expire on their date and stop when their creator is no longer an active admin.
+Rotation is not implemented as an action: create a new key and revoke the old one. Any Company Admin can revoke any key at once, also one that is approved and not opened yet, which can then no longer be opened (the hash is erased, a pending approval is withdrawn). Keys also expire on their date and stop when their creator is no longer an active admin.
 
 **How is the webhook signing secret handled?**
 
@@ -211,7 +213,7 @@ Generated on the server when a second admin approves the webhook (whsec_ plus 32
 
 **What can the /api/v1 API do and as whom?**
 
-Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers; Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
+Authenticated only by a key in the Authorization header (never the session cookie). A call acts as the key's creator (a Company Admin) in the key's company: Read keys list seven registers (a record's files, and those kept from earlier versions, are a number: never a storage path or who removed them); Read/Write keys also push events that custom tests evaluate. Reads are audited per key and hour (the first read of an hour at once, the hour's totals once it is over); pushes are audited.
 
 **API keys and webhooks while the company is closing?**
 

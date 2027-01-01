@@ -19,7 +19,7 @@ How a vendor's contact answers the company's security questionnaire: account-les
 - invited work email
 - due date (3 to 60 days)
 - link token (only its hash is stored)
-- link expiry (30 days)
+- link expiry (the company's setting, at most 30 days)
 - wrong-address count (3 ends the link)
 - the questions it was sent with, its own copy: the preset of the vendor's tier (Critical and High: the full assessment, 40 questions in 10 domains, 9 required items; Medium and Low: the short one, 12 questions, 9 required items)
 - per question: answer (Yes, Partially, No, Not applicable), comment (2,000), evidence file
@@ -61,7 +61,7 @@ How a vendor's contact answers the company's security questionnaire: account-les
 | Sent | Waiting for answers; everything editable. |
 | Submitted | Answers locked; a version is recorded (portal). |
 | Reopened | A clarification was asked; the member can change their answers, the portal visitor only the chosen questions. |
-| Link live / ended | A link ends after 30 days, after three wrong addresses, or (as a way to start a sign-in) after the first submission. |
+| Link live / ended | A link ends on its last day (the company's setting, at most 30 days; shown in the email and on the page), after three wrong addresses, or (as a way to start a sign-in) after the first submission. |
 
 ```mermaid
 stateDiagram-v2
@@ -77,25 +77,25 @@ stateDiagram-v2
     s2 --> s1 : Submit (the Vendor Contact (member or verified visitor), every ques…)
     s1 --> s2 : Ask for clarification (note of 10+ characters) (a Company Admin or Owner)
     s4 --> s5 : Send a new link (a Company Admin, Owner or Risk Analyst)
-    s5 --> s6 : Three addresses other than the invited one, expiry, or subm… (the system)
+    s5 --> s6 : Three different addresses other than the invited one, expir… (the system)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
-| Sent or Reopened | Submitted | Submit | the Vendor Contact (member or verified visitor); every question answered, evidence on required Yes answers, a new comment on each reopened answer |
+| Sent or Reopened | Submitted | Submit | the Vendor Contact (member or verified visitor); every question answered, evidence on required Yes answers (a comment while files cannot be accepted, marked Evidence not attached), a new comment on each reopened answer |
 | Submitted | Reopened | Ask for clarification (note of 10+ characters) | a Company Admin or Owner |
 | Link ended (not submitted) | Link live | Send a new link | a Company Admin, Owner or Risk Analyst |
-| Link live | Link ended | Three addresses other than the invited one, expiry, or submission | the system |
+| Link live | Link ended | Three different addresses other than the invited one, expiry, or submission | the system |
 
 ## 4. Step-by-step workflow
 
 1. **Admin, Owner or Risk Analyst** sends the assessment by email from the vendor's page (work address, due in 3 to 60 days) → the link is emailed; only the token's hash is stored.
-2. **Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three end the link) → receives a 6-digit code → enters it (10 minutes, 5 tries) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (15 minutes idle, 8 hours at most). Nothing of the questionnaire is shown before the authenticator step.
-3. **Vendor Contact** answers the questions of the vendor's tier's preset (40 or 12, plus the company's own questions when the custom vendor questions add-on is on; answer and comment), attaches evidence in the portal (documents, spreadsheets, presentations or email such as pdf, docx, xlsx, pptx, eml; no pictures; 4 MB at most; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app.
+2. **Vendor Contact** opens the link → confirms the invited address (a wrong address gets the same answer and counts; three different ones end the link, the same one again within an hour is not another address) → receives a 6-digit code → enters it (10 minutes, 5 tries; a new code, or another address, can be asked for on the page within the same limits, and the answers are the same whoever was invited, also to a code that does not work) → adds an authenticator app at the first sign-in (scan the key, confirm a code, save 10 recovery codes shown once) or enters its code (or a recovery code) → a session for that one questionnaire (ends 15 minutes after the last saved change or other request, 8 hours at most; typing without a save, reading and scrolling do not extend it). Nothing of the questionnaire is shown before the authenticator step.
+3. **Vendor Contact** answers the questions of the vendor's tier's preset (40 or 12, plus the company's own questions when the custom vendor questions add-on is on; answer and comment), attaches evidence in the portal (documents, spreadsheets, presentations or email such as pdf, docx, xlsx, pptx, eml; no pictures; 4 MB at most; content checked) → submits when every question is answered and every required Yes has evidence → answers lock (version 1) and the sender is told in-app. While files cannot be accepted (no malware scan and the company does not take files without one, or no file storage), a comment that describes the evidence stands in for the file on a Yes; the answer is marked Evidence not attached for the company. No file is accepted instead.
 4. **Admin or Owner** reads the answers and views or downloads evidence through the server (audited when served, WS2) → may ask for a clarification on chosen questions → a new link is emailed → the vendor changes only those questions → version 2.
 5. Member path: **Admin or Owner** sends to a member with the Vendor role → in-app notice → the **Vendor Contact** answers the questions of the vendor's tier's preset (40 for Critical and High, 12 for Medium and Low, plus the company's own questions when the custom vendor questions add-on is on; every question needs an answer) in Questionnaires and submits → the Admin or Owner may reopen it with a note.
 6. **Company Admin** (Vendors › Vendor portal contacts) asks to reset the authenticator app of a contact who lost both the app and the recovery codes: the address the company sent a questionnaire to, a reason of 10+ characters, the password confirmed → the company's other admins and owners are told in-app → **a different Admin or Owner** approves in Vendor approvals (password confirmed; never the requester) → the key and every recovery code are removed in the same unit of work, every open portal session of the contact ends, the contact is emailed (no secret) → at their next sign-in they add an app again.
-7. While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers "not available", open sessions included; reactivating the company or cancelling the closure gives the portal back.
+7. While the company is suspended or closing (its closure's 30-day export window), or is not Active for any other reason, every portal step and questionnaire route answers "not available", open sessions included, and the page says that it cannot be opened now, never why; reactivating the company or cancelling the closure gives the portal back.
 
 ## 5. Permissions
 
@@ -109,7 +109,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Edit | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: They never edit the vendor's answers. · Control, Policy & Risk Owner: They never edit the vendor's answers. · Member: Refused (403): answering needs the Vendor role, so a contact whose role was changed to Member can no longer answer or submit (GAP-057). · Vendor Contact: Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Answers while Sent; after a clarification the member may change answers, the visitor only the reopened questions. |
 | Edit after approval | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Company Admin: They reopen but never edit answers. · Control, Policy & Risk Owner: They reopen but never edit answers. · Vendor Contact: Submitted answers lock; an Admin or Owner reopens chosen questions as a new version, and the newly emailed link starts a new sign-in (GAP-054). The link the submission used stays refused. |
 | Assign / reassign | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: The contact or invited address is chosen when sending; an Admin or Owner can change it before submission (GAP-047). |
-| Submit for review | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Member: Refused (403): answering needs the Vendor role, so a contact whose role was changed to Member can no longer answer or submit (GAP-057). · Vendor Contact: Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question. |
+| Submit for review | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | Member: Refused (403): answering needs the Vendor role, so a contact whose role was changed to Member can no longer answer or submit (GAP-057). · Vendor Contact: Two ways in: a Vendor-role member in Questionnaires, or an account-less visitor of /vendor-portal (not a separate column). Every question answered, evidence on every required Yes, and a new comment (and new evidence for Yes) on each reopened question; while files cannot be accepted a comment stands in for the file and the answer is marked Evidence not attached. |
 | Approve | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: There is no accept step for the vendor's answers; the result is recorded as a reassessment in Third Parties. |
 | Reject / return | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed. · Control, Policy & Risk Owner: Ask for a clarification on a submitted questionnaire: note of 10+ characters; portal: chosen questions, a new link is emailed. |
 | Comment | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
@@ -150,6 +150,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | The assessment is sent by email, or a new link is sent | the invited work address | email |
+| An emailed questionnaire is cancelled, or given another contact | the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name | email |
 | A one-time code is asked for | the invited work address | email |
 | A clarification is asked | the invited address (portal) or the Vendor-role member | email (portal) / in-app (member) |
 | A questionnaire is sent to a Vendor-role member | that member | in-app |
@@ -181,10 +182,12 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | Owner leaves the company | If the sender leaves, the in-app submission notice still goes to their user id and nobody else is told; other Admins and Owners still see the answers on the vendor's page. If a Vendor-role contact leaves, they can no longer sign in; if the emailed contact leaves the vendor, an Admin or Owner gives the open questionnaire another work address (a new link; the earlier one stops) or cancels it with a reason (GAP-047). |
 | Role downgraded mid-workflow | A Vendor-role member whose role changes to Member no longer sees the questionnaire sent to them and cannot answer or submit it (403: the answer routes require the Vendor role as well as the contact's user id, GAP-057); changed back to Vendor, they can finish it; changed to Risk Analyst or External Auditor they lose it (no Questionnaires module). A downgraded Admin or Owner loses the company-side actions at once. Portal visitors have no role. |
 | Record reassigned | Before submission an Admin or Owner can change the contact (Vendors, Change contact): an emailed questionnaire goes to another work address with a new link, and the earlier link and any open portal session of the earlier address stop working, and so does the access of every colleague the earlier contact added (the new contact can add colleagues again); the answers saved so far stay for the new contact, who adds their own authenticator app (GAP-047). |
-| Plan limit reached | No plan limit. Fixed limits: one open questionnaire per vendor; link 30 days; 5 codes an hour per address and 30 per network address; 60 code checks an hour per network address; 60 evidence files an hour per address; 4 MB per file; 2,000 characters per comment. |
+| Plan limit reached | No plan limit. Fixed limits: one open questionnaire per vendor; link at most 30 days (the company's setting), and the answer date is never after its last day; 5 codes an hour per address and 30 per network address; 60 code checks an hour per network address; 60 evidence files an hour per address; 4 MB per file; 2,000 characters per comment. |
 | File upload rejected | Portal evidence goes through the platform's upload check (server/upload, WS5): a clean file name; documents, spreadsheets, presentations or email only (pdf, doc, docx, odt, txt, xls, xlsx, ods, csv, ppt, pptx, odp, eml, msg; no pictures since phase 1a); the customer company's size limit (4 MB at most); content matching the type; no active content or encryption; every attachment of an email checked the same way; and the malware scanner when one is configured. Every refusal: 422, recorded as file.refused in the customer's audit log (attributed to the vendor contact, with the question id); too many: 429; a question that is not editable now: 409. Nothing is kept from a refused or failed upload. |
 | A link to another questionnaire is opened while one is open | The browser has one portal session at a time. The contact is asked to stay or to open the other one; the open answers are saved first, in every tab, and one that cannot be saved is named before anything is left. Then the session ends, the other tabs close their questionnaire, and the link's own sign-in starts. Nothing about the other questionnaire is shown before that sign-in. A link that has ended leaves the open questionnaire in place. |
 | Session ends with an answer that is not saved | Signing out and the end after 15 idle minutes save first. An answer that could not be saved waits in that tab for at most 2 hours and comes back, to be saved, when the same contact signs in to the same questionnaire again; for anybody else, or for another questionnaire, it is removed. 'Sign out without saving' removes it. Submit waits until every change is saved. |
+| The page cannot be opened | A link that is wrong, replaced, used or past its last day says that it no longer works and to ask the sender for a new one. A company that is not available says that the page cannot be opened now, without the reason. A connection problem or a server error offers Try again and does not say that the link has ended. |
+| A clarification is open | The contact can answer the questions the company asked about. The other answers are read-only and are labelled so; their files can still be viewed and downloaded. |
 
 ## Questions this module must answer
 
@@ -198,7 +201,7 @@ Only its own questionnaire: the customer and vendor names, due date, the questio
 
 **Session limits?**
 
-Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts 30 days, is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. Then an authenticator app (GAP-055): added at the first sign-in (the key shown once, 10 recovery codes shown once), its code at every later sign-in (never a code already used) or a recovery code (once); five wrong codes in 15 minutes end the session. Members: their normal workspace session.
+Portal: a 6-digit code by email, single use, 10 minutes, 5 tries; then a session cookie bound to that company and questionnaire, 15 minutes idle and 8 hours at most, ended by signing out. The link token lasts as long as the company set (at most 30 days), is replaced by a new link, ends after three wrong addresses and cannot start a new sign-in after a submission. Then an authenticator app (GAP-055): added at the first sign-in (the key shown once, 10 recovery codes shown once), its code at every later sign-in (never a code already used) or a recovery code (once); five wrong codes in 15 minutes end the session. Members: their normal workspace session.
 
 **Upload limits?**
 

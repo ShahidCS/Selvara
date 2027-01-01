@@ -26,10 +26,13 @@ export function IssueFormPage({ id }: { id?: string }) {
   const L = useLayer(); const go = useGo();
   const i = id ? svc.issFind(id) : undefined;
   const members = useMembers();
+  // opened from a failing control's page (?control=ID): the issue names the control and is linked to it when it is created
+  const [asked] = useState(() => (id || typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("control"))); const about = asked ? DATA.controls.find((c) => c.id === asked) : undefined;
+  const named = about ? clampText(`${about.id} fails: ${about.title}`, RECORD_TITLE_MAX) : "";
   /* production: the owner is a member (by id) and the due date a real date; the demonstration keeps typed text */
   const init = API_ON
-    ? { title: i ? String(i.title) : "", sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.ownerId || "") : myMemberId(members), due: i ? String(i.dueDate || "") : isoIn(14) }
-    : { title: i ? String(i.title) : "", sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.owner) : getActor().name, due: i ? relToIso(String(i.due)) : isoIn(14) };
+    ? { title: i ? String(i.title) : named, sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.ownerId || "") : myMemberId(members), due: i ? String(i.dueDate || "") : isoIn(14) }
+    : { title: i ? String(i.title) : named, sev: i && svc.ISSUE_SEVS.includes(i.sev) ? String(i.sev) : "High", owner: i ? String(i.owner) : getActor().name, due: i ? relToIso(String(i.due)) : isoIn(14) };
   const [title, setTitle] = useRecordField(i, init.title); const [sev, setSev] = useRecordField(i, init.sev); const [owner, setOwner] = useRecordField(i, init.owner); const [due, setDue] = useRecordField(i, init.due);
   const [err, setErr] = useState(""); const [errAt, setErrAt] = useState<"title" | "due">("title"); const [busy, setBusy] = useState(false);
   const dirty = !busy && (title !== init.title || sev !== init.sev || owner !== init.owner || due !== init.due);
@@ -59,7 +62,7 @@ export function IssueFormPage({ id }: { id?: string }) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) { setBusy(false); setErr("Choose a due date."); setErrAt("due"); document.getElementById("is-due")?.focus(); return; }
       const input = API_ON ? { title: t, sev: sv, owner: "", ownerId: owner || myMemberId(members), due } : { title: t, sev: sv, owner: clampText(owner, 80), due: due === init.due && i ? String(i.due) : isoToRel(due) };
       if (id) { await svc.updateIssue(id, input); allowLeave(); L.toast("Changes saved"); bumpData(); go(`${list}/${encodeURIComponent(id)}`); }
-      else { const r = await svc.createIssue(input) as { id?: string } | undefined; allowLeave(); L.toast("Issue created"); bumpData(); go(r?.id ? `${list}/${encodeURIComponent(r.id)}` : list); }
+      else { const r = await svc.createIssue(about ? { ...input, control: about.id } : input) as { id?: string } | undefined; allowLeave(); L.toast("Issue created"); bumpData(); go(r?.id ? `${list}/${encodeURIComponent(r.id)}` : list); }
     } catch (x) { setBusy(false); setErr(""); L.toast(uiMessage(x) || FAIL_MSG, false); }
   };
 
@@ -97,6 +100,7 @@ export function IssueFormPage({ id }: { id?: string }) {
               <dt>Severity</dt><dd><SeverityBars level={sev} /></dd>
               <dt>Owner</dt><dd><Person name={ownerName} /></dd>
               <dt>Due</dt><dd>{due || "—"}</dd>
+              {about ? <><dt>Linked control</dt><dd>{about.id}</dd></> : null}
             </dl>
           </div>
           {ownerLoad >= 3 ? <p className="advisory" role="note"><Icon name="alert" /><span>{ownerName} already owns {ownerLoad} open issues{ownerOverdue ? `, ${ownerOverdue} overdue` : ""}. You can still save.</span></p> : null}

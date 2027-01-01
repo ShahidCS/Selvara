@@ -74,7 +74,7 @@ stateDiagram-v2
 
 ## 4. Step-by-step workflow
 
-1. **Risk Analyst** raises an issue with severity, owner and due date → the owner is told in-app and sees it in My Work
+1. **Risk Analyst** raises an issue with severity, owner and due date (from a failing control's page, it is named after the control and linked to it) → the owner is told in-app and sees it in My Work
 2. **Owner of the issue** (if their role opens Issues) records tasks, root cause and links
 3. Medium/Low: any writer moves it to Closed (creator-closer is logged)
 4. High/Critical: a writer proposes closure with a fix description → a **Company Admin, Owner or Risk Analyst** who is neither the owner nor the proposer verifies (or rejects) with a note → the proposer is told
@@ -131,9 +131,11 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | Issue created or reassigned to someone other than the actor | the owner | in-app |
-| Closure rejected | the proposer | in-app |
+| Closure rejected | the proposer, with a link to the issue (to My Work when their role does not open Issues). Who rejected it, when and the whole reason stay on the issue and in its owner's My Work until its closure is proposed again | in-app |
 | Closure verified | the proposer (when not the verifier) | in-app |
-| Closure proposed | eligible verifiers see it in My Work; no notice | none |
+| Closure proposed | eligible verifiers see it in My Work; no notice is sent | none |
+| An issue is past its due day | the owner, once per due day; the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Issues nor My Work); later whoever raised it and the company admins | in-app |
+| A proposed closure runs out before it is verified | the proposer, once (a proposal that nobody could verify is refused when it is made) | in-app |
 
 ## 9. Audit log events
 

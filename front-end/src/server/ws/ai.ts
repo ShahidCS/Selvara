@@ -16,12 +16,14 @@
    - Signals become real risks and issues through the Risk and Issues modules (their own audit entries), with a real owner and due date;
      dismissing one needs a reason. In production signals come from the AI Assistant's PII blocker; other sources arrive with integrations.
    - Discovered (shadow) AI starts empty: no discovery source is connected yet. */
+import { aiAssessmentDecideBlock, aiConfirmBlock, aiReviewBlock, serverPerson } from "@/lib/workItems";
 import { aiAssessmentBlock, aiAssessmentObligation, aiBiasObligation, aiObligationsRaised, aiReviewAgain, aiReviewEvidenceBlock, isoDayOf, roleBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { aiDescribeStale } from "@/lib/actionable";
+import { NO_AI_DECIDER } from "@/lib/requestPath";
 import type { ApprovalRow } from "../directory";
 import type { Deps } from "../types";
 import { registerFourEyes, pendingOf } from "./foureyes";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { createIssueIn } from "./issues";
 import { createRiskIn, workOwner, workOwnerIn } from "./risk";
 import { STALE_COPY, WsConflict, type Actor, type Rec, type WsTx } from "./store";
@@ -89,6 +91,7 @@ async function view(t: WsTx, a: AiSystem) {
   };
 }
 const manageBlock = (me: Actor, a: AiSystem) => (["admin", "owner"].includes(me.role) || a.ownerId === me.id ? null : "Not permitted: only the AI system owner, an admin or an owner can change this.");
+const personOf = (me: Actor) => serverPerson(me, () => true); // who may take each decision: lib/workItems.ts, as My Work lists it
 const decideBlock = (me: Actor, what: string) => roleBlock(me.role, what, "admin", "owner");
 const forbidOf = (a: AiSystem, ...ids: string[]) => [...new Set([a.ownerId, ...ids].filter(Boolean))];
 const withId = (ids: string[] | undefined, id: string) => [...new Set([...(ids ?? []), id].filter(Boolean))];
@@ -189,9 +192,10 @@ export function aiRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   const load = async (t: WsTx, id: unknown) => (await t.get<AiSystem>("ai-system", str(id, 20))) ?? missing("AI system");
   /** A change to one system by someone who may manage it; archived systems are read-only. */
-  /** `members`: the change picks a member, so the company's members are read before the unit of work and passed in (connGuard.ts). */
-  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor, members: Member[]) => Promise<unknown>, opts: { archived?: boolean; members?: boolean } = {}) => wsRoute(h, "ai", async (d, r, c) => {
-    const members = opts.members ? await membersOf(d, c.actor) : [];
+  /** `members`: the change picks a member, so the company's members are read before the unit of work and passed in (connGuard.ts); with `asks`,
+   *  the kind of the request it makes, those who could decide that request. */
+  const edit = (fn: (d: Deps, t: WsTx, rec: Rec<AiSystem>, b: Record<string, unknown>, path: string[], me: Actor, members: Member[]) => Promise<unknown>, opts: { archived?: boolean; members?: boolean; asks?: string } = {}) => wsRoute(h, "ai", async (d, r, c) => {
+    const members = opts.asks ? await approversFor(d, c.actor, "ai", { kind: opts.asks, approverRoles: ["admin", "owner"] }) : opts.members ? await membersOf(d, c.actor) : [];
     return tx(d, c, async (t) => {
       const rec = await load(t, r.path[3]); refuse(manageBlock(c.actor, rec.data));
       if (!opts.archived && rec.data.status === "Archived") invalid("This AI system is archived and read-only.");
@@ -225,7 +229,7 @@ export function aiRoutes(h: WsHelpers) {
       };
       await t.insert("ai-system", id, a); await t.audit("ai.registered", `${id} ${name}`, CAT);
       if (sh) { await t.remove("ai-shadow", sh.id, sh.version); await t.audit("ai.shadow.registered", `${sh.data.name} → ${id}`, CAT); }
-      if (owner.id !== c.actor.id) await t.notify(owner.id, `${c.actor.name} made you the owner of AI system ${id} ${name.slice(0, 80)}.`);
+      await tellAboutRecord(t, [owner.id], "ai", `/ws/ai/${id}`, `${c.actor.name} made you the owner of AI system ${id} ${name.slice(0, 80)}.`);
       return ok({ ok: true, id, name });
     });
   });
@@ -247,7 +251,7 @@ export function aiRoutes(h: WsHelpers) {
     const o = workOwnerIn(members, me, { id: b.ownerId, name: b.owner }, "ai", false); // GAP-045: a role that opens AI or My Work
     if (o.id === a.ownerId) invalid("That person already owns this system.");
     aiOwnerChanged(a, o); await save(t, rec); await t.audit("ai.owner.assigned", `${a.id} ${a.name}: ${from} → ${o.name}`, CAT);
-    if (o.id !== me.id) await t.notify(o.id, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
+    await tellAboutRecord(t, [o.id], "ai", `/ws/ai/${a.id}`, `${me.name} made you the owner of AI system ${a.id} ${a.name.slice(0, 80)}.`);
   }, { members: true });
   const evidence = edit(async (_d, t, rec, b) => {
     const a = rec.data; const ev = (await t.get<{ name: string }>("evidence", str(b.evidenceId, 40))) ?? invalid("Choose an evidence record from the list.");
@@ -257,9 +261,7 @@ export function aiRoutes(h: WsHelpers) {
   const review = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data;
     if (a.status === "In review") {
-      refuse(decideBlock(me, "completing the review (approval)"));
-      if (me.id === a.registeredById || me.id === a.ownerId) refuse("Segregation of duties: you registered or own this AI system, so a different admin or owner must complete its review.");
-      if (a.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system during this review, so a different admin or owner must complete it.");
+      refuse(aiReviewBlock(personOf(me), a));
       if (a.euState.state !== "Confirmed") invalid("Confirm the EU AI Act classification first.");
       if (a.euClass === "Prohibited") invalid("A prohibited system cannot be approved for use.");
       const gap = aiReviewEvidenceBlock(a); if (gap) invalid(gap); // BP-009
@@ -271,23 +273,25 @@ export function aiRoutes(h: WsHelpers) {
     a.status = "In review"; delete a.formerOwnerIds; await save(t, rec); await t.audit("ai.review.started", `${a.id} ${a.name}: ${reason}`, CAT);
     return { name: a.name, completed: false };
   });
-  const archive = edit(async (_d, t, rec, _b, _p, me) => {
+  const archive = edit(async (_d, t, rec, _b, _p, me, able) => {
     const a = rec.data;
     if ((await pendingOf(t, ["ai.archive"])).some((x) => x.subject === a.id)) invalid("Archiving is already awaiting approval.");
-    await t.request({ kind: "ai.archive", title: `Archive AI system ${a.name.slice(0, 80)} (${a.id})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid: forbidOf(a).filter((x) => x !== me.id), ttlMs: TTL });
+    const forbid = forbidOf(a).filter((x) => x !== me.id); assertApprovers(me, able, { kind: "ai.archive", forbid, needs: 1, none: NO_AI_DECIDER });
+    await t.request({ kind: "ai.archive", title: `Archive AI system ${a.name.slice(0, 80)} (${a.id})`, subject: a.id, payload: { id: a.id }, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: TTL });
     await t.audit("ai.archive.requested", `${a.id} ${a.name}`, CAT);
     return { name: a.name, pending: true };
-  });
-  const guardrail = edit(async (_d, t, rec, b, _p, me) => {
+  }, { asks: "ai.archive" });
+  const guardrail = edit(async (_d, t, rec, b, _p, me, able) => {
     const a = rec.data; const g = String(b.guardrail);
     if (!GUARDRAILS.includes(g)) invalid("Choose a guardrail tier from the list.");
     if (g === a.guardrail) invalid("That is already the guardrail tier.");
     refuse(guardrailBlock(a.euClass, g));
     if ((await pendingOf(t, ["ai.guardrail"])).some((x) => x.subject === a.id)) invalid("A guardrail change is already awaiting approval.");
-    await t.request({ kind: "ai.guardrail", title: `Change guardrail of ${a.name.slice(0, 80)}: ${a.guardrail} → ${g}`, subject: a.id, payload: { id: a.id, from: a.guardrail, to: g }, needs: 1, approverRoles: ["admin", "owner"], forbid: forbidOf(a).filter((x) => x !== me.id), ttlMs: TTL });
+    const forbid = forbidOf(a).filter((x) => x !== me.id); assertApprovers(me, able, { kind: "ai.guardrail", forbid, needs: 1, none: NO_AI_DECIDER });
+    await t.request({ kind: "ai.guardrail", title: `Change guardrail of ${a.name.slice(0, 80)}: ${a.guardrail} → ${g}`, subject: a.id, payload: { id: a.id, from: a.guardrail, to: g }, needs: 1, approverRoles: ["admin", "owner"], forbid, ttlMs: TTL });
     await t.audit("ai.guardrail.change_requested", `${a.id} ${a.name}: ${a.guardrail} → ${g}`, CAT);
     return { guardrail: g, pending: true };
-  });
+  }, { asks: "ai.guardrail" });
   const euDraft = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const r = classify({ prohibited: b.prohibited === true, high: b.high === true, transparency: b.transparency === true, area: str(b.area, 80), role: str(b.role, 20) });
     a.euDraft = r; // the class in force (and its confirmer) stay until confirmed; a re-draft keeps the owners of the draft it replaces
@@ -298,8 +302,7 @@ export function aiRoutes(h: WsHelpers) {
     const a = rec.data; refuse(decideBlock(me, "confirming a classification"));
     if (a.euState.state !== "Draft" || !a.euDraft) invalid("There is no draft classification to confirm.");
     if (b.cls !== undefined && String(b.cls) !== a.euDraft!.cls) invalid("The draft changed since you opened it. Reload and check it before confirming.");
-    if (me.id === a.euState.draftById || me.id === a.ownerId) refuse("Segregation of duties: a different person than the drafter or the system owner must confirm this classification.");
-    if (a.euState.formerOwnerIds?.includes(me.id)) refuse("Segregation of duties: you owned this AI system while this classification was a draft, so a different person must confirm it.");
+    refuse(aiConfirmBlock(personOf(me), a));
     const r = a.euDraft!; const tighter = GUARDRAILS.indexOf(r.guardrail) > GUARDRAILS.indexOf(a.guardrail);
     // GAP-044: a class that asks more of an Approved system sends it back to In review, so its review checks the new obligations
     const fromConfirmed = a.euClass === "Not classified" ? "" : a.euClass; // the class in force (a draft sits beside it, in euDraft)
@@ -312,7 +315,7 @@ export function aiRoutes(h: WsHelpers) {
     if (again) {
       const why = aiReviewAgain(fromConfirmed, r.cls);
       await t.audit("ai.review.started", `${a.id} ${a.name}: ${why}`, CAT);
-      if (a.ownerId && a.ownerId !== me.id) await t.notify(a.ownerId, `AI system ${a.id} ${a.name}: ${why}.`, `/ws/ai`);
+      await tellAboutRecord(t, [a.ownerId], "ai", "/ws/ai", `AI system ${a.id} ${a.name}: ${why}.`);
     }
     const looser = !tighter && r.guardrail !== a.guardrail && guardrailBlock(r.cls, a.guardrail) === null;
     const notes = [again ? `It is back in review: the class ${r.cls} asks more than ${fromConfirmed || "before"}.` : "", looser ? `The guardrail stays ${a.guardrail}; request a change if ${r.guardrail} is enough.` : ""];
@@ -339,19 +342,18 @@ export function aiRoutes(h: WsHelpers) {
   const friaDecide = (approve: boolean) => edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const f = a.fria; refuse(decideBlock(me, "reviewing an impact assessment"));
     if (f.review !== "Submitted") invalid(approve ? "Nothing is awaiting approval." : "Nothing is awaiting review.");
-    if ([f.submittedById, f.byId, a.ownerId].includes(me.id)) refuse(`Segregation of duties: a different person than the submitter, the author or the system owner must ${approve ? "approve" : "review"} this impact assessment.`);
-    if (f.formerOwnerIds?.includes(me.id)) refuse(`Segregation of duties: you owned this AI system while this impact assessment was open, so a different person must ${approve ? "approve" : "review"} it.`);
+    refuse(aiAssessmentDecideBlock(personOf(me), a, approve ? "approve" : "review"));
     if (approve) {
       const gap = aiAssessmentBlock(a); if (gap) invalid(`${gap} Return it with changes.`); // BP-009: submitted before this rule, or the class was raised meanwhile
       f.review = "Approved"; f.approvedBy = me.name; f.approvedById = me.id; f.date = f.date || isoDayOf(t.now);
       await save(t, rec); await t.audit("ai.impact_assessment.approved", `${a.id} ${a.name} v${f.version} (${f.status})`, CAT);
-      if (f.submittedById) await t.notify(f.submittedById, `${me.name} approved the impact assessment of ${a.id} ${a.name.slice(0, 80)}.`);
+      await tellAboutRecord(t, [f.submittedById], "ai", `/ws/ai/${a.id}`, `${me.name} approved the impact assessment of ${a.id} ${a.name.slice(0, 80)}.`);
       return;
     }
     const reason = txt(b.reason, 300); if (reason.length < 10) invalid("Give a reason of at least 10 characters.");
     f.review = "Changes requested"; f.returnReason = reason;
     await save(t, rec); await t.audit("ai.impact_assessment.returned", `${a.id} ${a.name} v${f.version}: ${reason}`, CAT);
-    if (f.submittedById) await t.notify(f.submittedById, `${me.name} returned the impact assessment of ${a.id} ${a.name.slice(0, 80)}: ${reason.slice(0, 160)}`);
+    await tellAboutRecord(t, [f.submittedById], "ai", `/ws/ai/${a.id}`, `${me.name} returned the impact assessment of ${a.id} ${a.name.slice(0, 80)}: ${reason.slice(0, 160)}`);
   });
   const bias = edit(async (_d, t, rec, b, _p, me) => {
     const a = rec.data; const st = AI_BIAS_STATUSES.includes(String(b.status)) ? String(b.status) : "Due";

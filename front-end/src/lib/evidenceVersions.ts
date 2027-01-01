@@ -2,7 +2,7 @@
    the server (which decides) and the screens and demonstration. An auditor sees accepted content only: the item as it is while it is
    accepted, or, while a newer version waits for review or was rejected, the last version that was accepted. */
 
-import { withoutAccessReason } from "./engagementWork";
+import { withoutAccessReason, withoutDecision } from "./engagementWork";
 
 /** An attachment as both builds store it (the demonstration's have no id). */
 export interface FileLike { id?: string; localId?: string; name: string; scan?: { status?: string } }
@@ -68,10 +68,11 @@ export function neutralEntry(action: string, target: string): string {
 /** What an entry says of the freeze of an engagement, which may be another one than the auditor's. */
 const withoutFreezeMark = (target: string) => target.replace(/; (added after the freeze of|allowed while the populations of) AUD-.*$/, "");
 /** BP-013: what an external auditor reads of the history of evidence and of an evidence request: when a version was accepted or expired, and
- *  that the request was answered or returned; never the files, notes or changes of a version that is not accepted (null: left out). */
+ *  that the request was answered or returned; never the files, notes or changes of a version that is not accepted (null: left out). Of a
+ *  control's exception: its outcome, never who decided it or why. */
 export function auditorEntry<E extends { action: string; target: string; actor: string; changes?: object | null }>(kind: string, e: E): E | null {
   if (kind === "evidence") return ["evidence.accepted", "evidence.expired"].includes(e.action) ? { ...e, target: withoutFreezeMark(e.target), changes: null } : null;
-  if (kind !== "evidence-request") return withoutAccessReason({ ...e, target: neutralEntry(e.action, e.target) });
+  if (kind !== "evidence-request") return withoutDecision(withoutAccessReason({ ...e, target: neutralEntry(e.action, e.target) }));
   if (e.action.startsWith("evidence.request.file.") || !e.action.startsWith("evidence.request.")) return null;
   const id = /^[A-Za-z0-9-]+/.exec(e.target)?.[0] ?? "";
   if (e.action === "evidence.request.submitted") return { ...e, target: `${id}: answered by ${e.actor}; under the company's review`, changes: null };

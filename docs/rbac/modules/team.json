@@ -11,7 +11,9 @@
       "name": "Membership",
       "fields": [
         "user (profile id)",
-        "role (admin, owner, analyst, employee, auditor, vendor, viewer)",
+        "role (admin, owner, analyst, employee, auditor, billing; vendor and viewer are not given in Team & Rules)",
+        "designation (Company Owner or deputy, at most one of each; only on an active Company Admin)",
+        "duties (the added ones; the role brings its own, lib/duties.ts)",
         "status (Pending, Active, Suspended, Removed)",
         "invited_by",
         "decided_by",
@@ -25,7 +27,7 @@
       "name": "Invitation",
       "fields": [
         "email (required, lower-case)",
-        "role (required; admin, owner, analyst, employee, auditor or vendor)",
+        "role (required; admin, owner, analyst, employee, auditor or billing)",
         "status (Pending, Accepted, Revoked, Expired)",
         "token_hash (SHA-256 of a 256-bit single-use link token)",
         "invited_by",
@@ -36,7 +38,7 @@
       "ownedBy": "the inviting company admin (invited_by)"
     },
     {
-      "name": "Team request (four-eyes: team-role, team-invite, team-retention, team-hold)",
+      "name": "Team request (four-eyes: team-role, team-invite, team-duty, team-resume, team-owner, team-setting, team-retention, team-hold)",
       "fields": [
         "kind",
         "title",
@@ -217,9 +219,11 @@
   "steps": [
     "**Person** (signed out) asks to join with name, work email, password and the company code → the server answers 202 whatever happens (codes and emails cannot be probed); a disposable address is refused and an address outside the company's email domains is told by email to ask for an invitation → a pending request appears in Team & Rules, Members.",
     "**Company Admin** approves or rejects with a reason of 10+ characters (a request that matches an earlier rejection or removal is flagged) → the person becomes an active Member or the membership is marked Removed → the person is emailed the outcome when email is set up.",
-    "**Company Admin** invites an email as analyst, employee, auditor or vendor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
+    "**Company Admin** invites an email as analyst, employee or auditor → the invitation (72 hours, single use, only its hash stored) is emailed; the link is never shown in the browser.",
     "**Company Admin** invites as admin, owner or Billing admin, or changes a member's role to one of them → a Team request appears under Requests → **another Company Admin** (not the requester, not the member) approves with a reason → the role changes, or the invitation is created and an admin sends it, in the same transaction.",
-    "**Company Admin** changes a member between analyst, employee, auditor and vendor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
+    "**Company Admin** changes a member between analyst, employee and auditor, or from Billing admin to one of them → applied at once (never their own role) and audited. A change that gives admin, owner or Billing admin, or takes away admin or owner → a team-role request → **a different Company Admin** (not the member) approves within 72 hours → applied and audited.",
+    "**Company Admin** opens Team & Rules › Duties, chooses a member and adds a duty the role does not bring (never for themselves) → Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver or Privacy Officer applies at once and the member is told; Compliance Lead, Risk Committee member or Internal Auditor needs a reason and becomes a request → **another Company Admin** (not the member) approves it under Requests within 72 hours, and then the member is told. On the Regulated plan a combination that breaks segregation of duties is refused.",
+    "**Company Admin** takes an added duty away in Team & Rules › Duties (never their own) → applied at once, and the member is told. When nobody is left on the Regulated plan with Compliance Lead or Risk Committee member, the person who made the change is warned and the other admins are told.",
     "**Company Admin** sets the lockout preset, the email domains, a longer retention period or a legal hold → applied at once and audited; a shorter period or a hold release becomes a request for another admin.",
     "**Company Admin** gives Selvara support a read-only grant (reason, 1 to 8 hours) → **Platform Super Admin or Support** opens a support session in the Admin Console (reason, ticket, at most 60 minutes) and reads members, the lockout preset and the audit log → every start, view and end is in the company's audit log → any Company Admin can revoke the grant, which ends the session at once.",
     "**Company Admin** sets the vendor rules in Team & Rules › Vendor rules: the reassessment cadence by tier (whole months 1 to 60, a higher tier never longer than a lower one; applied at once and audited) and how many people a Critical vendor's onboarding takes (2 to 5, default 3; raising applies at once, lowering becomes a request a different **Company Admin** approves with a reason).",
@@ -227,23 +231,25 @@
   ],
   "sod": [
     "Nobody changes their own role, decides their own request to join, or approves or rejects their own Team request (rules.ts approvalBlock, roleChangeBlock); the database trigger approval_vote_guard also refuses a vote by the requester or a forbidden person.",
-    "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin the request is refused. The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
+    "Granting or inviting admin, owner or Billing admin needs one approval by another Company Admin who is neither the requester nor the member; with no eligible second admin, Selvara platform staff decide it (SOD_MATRIX section 23). The platform owner's SQL function add_company_admin is the documented out-of-band way to add a second admin (audited as 'Platform owner').",
     "Shortening a retention period needs a different admin; releasing a legal hold needs an admin other than the requester and the admin who placed it.",
     "One approval completes a request; a rejection ends it (ask again); requests expire after 72 hours. The approved change is re-checked when applied: a role or setting that changed meanwhile rolls the vote back (409). The Company Owner keeps the admin role: a request that would take it, whenever it was made, is refused and closed when it is approved, and an applied transfer closes the open role and offboarding requests about the new owner (SOD_MATRIX section 23).",
-    "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed).",
+    "Any change that gives or takes away admin or owner needs a second admin (not the requester, not the member), since v0.4.6. Before, a demotion applied at once, and the demoted person could then be offboarded by one admin (GAP-063, fixed). When nobody could approve taking it away, or offboarding the person, it is refused: the admin suspends them, which ends their access at once, and invites a second admin to finish.",
     "Only the requester withdraws a pending request.",
     "Policy approval window (owner decision 2026-12-06, evening): only a Company Admin changes it; a shorter window applies at once; a longer one is a four-eyes request (policy.window.lengthen) a different Company Admin approves with a reason, never the requester, one at a time, refused when no other Company Admin exists.",
     "Lowering the number of people a Critical vendor's onboarding takes (vendor.settings.critical-approvers, owner decision of 2026-12-06): a different Company Admin approves, never the requester; a reason of 10+ characters; 72 hours; one pending at a time; refused when no other Company Admin exists. A Critical request already open keeps the number it started with. Raising it and changing the reassessment cadence apply at once and are audited.",
     "Billing admin (owner decision 2026-12-06): granting it, by invitation or by role change, needs a second, different Company Admin (the requester and the member never approve; an owner, analyst or Billing admin cannot open Team). Taking it away follows the role given: to admin or owner with a second admin, to any other role at once. A Billing admin approves nothing, anywhere.",
     "Suspending is one Company Admin with a reason, at once; never oneself, the Company Owner or the last active admin. Resuming is one Company Admin with a reason, and a second one when the person holds privileged access (team-resume, 72 h). Platform staff decide neither, and the identity provider cannot end a suspension, also not for someone who left while suspended: they come back only when a Company Admin lets them in (BP-028; draft for compliance review).",
-    "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change, as does applying any change held from the identity provider, a removal included; rejecting and discarding do not (BP-029)."
+    "Approving a Team request, changing a member's role and giving or taking a duty each ask for a fresh confirmation (a passkey, or the password and an unused authenticator code) bound to that one request or change, as does applying any change held from the identity provider, a removal included; rejecting and discarding do not (BP-029).",
+    "Nobody gives or takes their own duty. Compliance Lead, Risk Committee member and Internal Auditor need a second Company Admin, never the requester or the member; Selvara staff never decide a duty. The role, the plan and the combination are checked again when the request is approved (SOD_MATRIX section 25).",
+    "Configuration that needs a second Company Admin (settings, automation rules, retention, legal holds, trusted networks, the approval window, Critical approvers, export permissions, SCIM tokens and mappings) is refused when it is asked for while no other active one could approve it, saying to resume or invite one. A request Selvara platform staff may decide instead (invitations and roles, single sign-on enforcement) is accepted and goes to them (owner decision 2026-12-30; draft for compliance review)."
   ],
   "deletion": [
     "Members are never deleted here: a rejected request or an offboarded member keeps its membership row with status Removed (offboarding is in People). A removed person may ask to join again or be invited, which reopens the row.",
     "Invitations are revoked (status Revoked, token hash cleared), never deleted; expired invitations stay Pending in the database and show as Expired.",
     "Team requests, support grants and audit entries are never deleted from the app; the audit log is append-only and hash-chained.",
     "Retention: the platform's daily purge job deletes rejected requests to join and decided invitations after the 'joins' period (default 3 months, minimum 1) once platform super admins have switched deletion on (four-eyes); a legal hold on a kind stops its deletion.",
-    "There is no company (tenant) deletion."
+    "A company is closed and deleted by Selvara platform staff, never from Team & Rules: two platform super admins ask for and approve the closure, a 30-day export window follows, then the daily purge job deletes the company. A legal hold on any kind of its records stops the closure and the deletion (Admin Console, Customers & Usage)."
   ],
   "notifications": [
     {
@@ -262,18 +268,98 @@
       "channel": "email"
     },
     {
+      "trigger": "New request to join",
+      "recipients": "the active Company Admins, once per person in a week",
+      "channel": "in-app, and a My Work task until it is decided"
+    },
+    {
+      "trigger": "Team request approved or rejected (by an admin, or by Selvara), or ran out in the last 7 days",
+      "recipients": "the person who asked, while they are an active Company Admin: who decided and the reason; an approved invitation is emailed at once, and they read what to do when it could not go",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A new Company Owner (a transfer or a succession)",
+      "recipients": "the new owner; every other active Company Admin",
+      "channel": "email and in-app for the new owner, in-app for the others"
+    },
+    {
       "trigger": "Account locked under the company's lockout preset",
       "recipients": "the locked person",
       "channel": "in-app"
     },
     {
-      "trigger": "New request to join; Team request created, approved or rejected; support grant given; support session opened",
+      "trigger": "Support grant given; support session opened",
       "recipients": "nobody",
-      "channel": "none (admins see them when they open Team & Rules; support sessions are listed in Support access from the company's audit log)"
+      "channel": "none (support sessions are listed in Support access from the company's audit log)"
     },
     {
       "trigger": "A member has been suspended for 14 days (daily job 24)",
       "recipients": "the company admins, once",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A request decided on its own tab of Team & Rules (exports, provisioning, policy approvals) is approved, rejected or runs out",
+      "recipients": "the admin who asked for it, once",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "On the Regulated plan, a role or duty change, a suspension, an offboarding or the identity provider leaves nobody active with Compliance Lead or Risk Committee member",
+      "recipients": "the person who made the change (in its answer) and the other active company admins",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A member's role changed (by an admin, two admins, Selvara or the identity provider)",
+      "recipients": "the member: the role before and after, never who changed it or why",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A duty was given to a member or taken away (by an admin, two admins or the identity provider)",
+      "recipients": "the member: the duty and the company, never why; a change by one admin names that admin",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A suspended member's access is resumed",
+      "recipients": "the member",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A member is suspended or removed",
+      "recipients": "nobody: the company's HR process tells them. A suspended person reads it when they sign in with the right password, never why",
+      "channel": "none"
+    },
+    {
+      "trigger": "A suspended member asks to join again",
+      "recipients": "the member: a Company Admin resumes their access, never why",
+      "channel": "email"
+    },
+    {
+      "trigger": "A request that another company admin decides is made (an invitation, a role, a duty, a resumption, a new Company Owner, a governance setting, a shorter retention period, the release of a legal hold, a trusted network)",
+      "recipients": "the other active Company Admins who may decide it, with a link to Requests; never the member it is about, nor whoever placed the hold",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "The identity provider asks for something a company admin decides (Provisioning)",
+      "recipients": "the active Company Admins, never the person it is about, with a link to Provisioning",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Selvara staff meet a request the company can now decide itself",
+      "recipients": "the person who asked, once: withdraw it and ask again",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "Single sign-on becomes required and a person's session ends",
+      "recipients": "that person, once; never the admin who made the change",
+      "channel": "email"
+    },
+    {
+      "trigger": "Somebody cannot join at their first single sign-on or through provisioning because every seat is taken",
+      "recipients": "the active Company Admins and Billing admins, at most once a day for the company, without the address",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A duty is given to a member or taken away",
+      "recipients": "that member; whether the duty is recorded only is said",
       "channel": "in-app"
     }
   ],
@@ -392,12 +478,22 @@
       "event": "member.suspended / member.resumed / member.suspended.reminder (+ approval.team-resume.*)",
       "when": "a member is suspended or resumed, or the admins are reminded after 14 days (BP-028)",
       "fields": "actor (System for the reminder), time, name, reason, requester and approvers, IP <IP>; an external auditor's shared log, a support session and the evidence package show \"reason withheld\" and nothing after it"
+    },
+    {
+      "event": "member.join.refused",
+      "when": "somebody cannot join through single sign-on or provisioning because no seat is free",
+      "fields": "actor (Single sign-on, or the SCIM token's label), time, the address masked, the reason; once a day for each address"
+    },
+    {
+      "event": "member.duty.granted / member.duty.removed / member.duty.none_left, approval.team-duty.requested / approved / rejected / withdrawn / expired",
+      "when": "a company admin adds or takes away a duty; a duty that needs a second admin is asked for and decided; nobody is left with Compliance Lead or Risk Committee member on the Regulated plan",
+      "fields": "actor, time, the member, the duty, the reason, requester and approver, IP <IP>, category Access"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "There is no company owner (the 'owner' role is the Control, Policy and Risk Owner). If the admin who made a Team request leaves, the request stays open and another admin can still approve it; their invitations stay valid until revoked or expired; a support grant they gave stays live until it ends (at most 8 hours) unless revoked. The last admin can never be offboarded."
+      "behaviour": "When the Company Owner stops being an active Company Admin, the deputy becomes the Company Owner, else the longest-serving active admin; the new owner and the other admins are told and it is audited (company.owner.succeeded, SOD_MATRIX section 23). The Company Owner's admin role cannot be taken away before a transfer, but they can be offboarded. A Process Owner (the 'owner' role) who leaves hands their records to a successor in People › Offboard. If the admin who made a Team request leaves, the request stays open and another admin can still approve it; their invitations stay valid until revoked or expired; a support grant they gave stays live until it ends (at most 8 hours) unless revoked. The last admin can never be offboarded."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -409,17 +505,21 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan or seat limit is checked when inviting, approving a request to join or changing roles (the plan's seat count is only shown in Billing). At most 20 email domains; one pending invitation per email; one open request per member or record kind."
+      "behaviour": "The plan's seats are checked on the server when a person is invited, when a request to join is approved, when an External Auditor gets a role that takes a seat, when a suspended member is resumed and when somebody joins through single sign-on or provisioning; a request that waits for a second admin is checked again when it is approved. A full plan refuses with the count and what to do: remove a member, revoke an invitation or change the plan in Billing (SOD_MATRIX section 39). External Auditors take no seat, and a company without a billing account has no limit. At most 20 email domains; one pending invitation per email; one open request per member or record kind."
     },
     {
       "case": "File upload rejected",
       "behaviour": "No uploads in this module."
+    },
+    {
+      "case": "The company is closing (its 30-day export window)",
+      "behaviour": "Team & Rules can be read and exported. Every button the server would refuse is off, with the banner's reason; placing a legal hold (Retention) and deciding a flagged export (Export permissions) stay available."
     }
   ],
   "specific": [
     {
       "q": "Who can invite, to which roles, and when is a second person needed?",
-      "a": "Only a Company Admin (inviteCreate behind the company-admin wrapper). Assignable roles are admin, owner, analyst, employee, auditor and vendor (ASSIGNABLE_ROLES); the Trust Center viewer cannot be invited or assigned in-app. Analyst, employee, auditor and vendor invitations are created at once and emailed. Admin and owner invitations become a team-invite request that another Company Admin (not the requester) approves within 72 hours; only then is the invitation created and an admin sends its link. With no other admin the request is refused. One pending invitation per email; the link is single use, 72 hours, only for the invited email, stored only as a SHA-256 hash and sent only by email."
+      "a": "Only a Company Admin (inviteCreate behind the company-admin wrapper). Assignable roles are admin, owner, analyst, employee, auditor and billing (ASSIGNABLE_ROLES); Vendor Contact and Trust Center Visitor cannot be invited or assigned in-app: a vendor's contact gets their questionnaire by email. Analyst, employee and auditor invitations are created at once and emailed. Admin, owner and Billing admin invitations become a team-invite request that another Company Admin (not the requester) approves within 72 hours; only then is the invitation created and emailed. With no other admin, Selvara platform staff decide the request (SOD_MATRIX section 23). One pending invitation per email, and a free seat for a role that takes one; the link is single use, 72 hours, only for the invited email, stored only as a SHA-256 hash and sent only by email."
     },
     {
       "q": "How is a member deactivated or removed?",
@@ -427,11 +527,11 @@
     },
     {
       "q": "Role change: when is four-eyes required?",
-      "a": "When the change gives admin, owner or Billing admin, or takes away admin or owner: a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee, auditor and vendor, and from Billing admin to one of them, apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve."
+      "a": "When the change gives admin, owner or Billing admin, or takes away admin or owner: a team-role request approved by another Company Admin who is neither the requester nor the member (since v0.4.6; before, only granting needed it). Changes between analyst, employee and auditor, and from Billing admin to one of them, apply at once. Nobody changes their own role; one open request per member; requests expire after 72 hours. In a company with exactly two admins neither can demote the other without a third admin to approve."
     },
     {
       "q": "What is the last-admin rule?",
-      "a": "The last active Company Admin cannot be demoted (roleChangeBlock, and changeRole re-checks it under a row lock on the company's admin rows) or offboarded (removeActive and the offboard route). A company with a single admin cannot grant admin or owner in-app because no second admin can approve; the platform owner adds a second admin with the SQL function add_company_admin. For the same reason, a company with exactly two admins cannot demote either of them in-app."
+      "a": "The last active Company Admin cannot be demoted (roleChangeBlock, and changeRole re-checks it under a row lock on the company's admin rows) or offboarded (removeActive and the offboard route). In a company with a single admin, Selvara platform staff decide a request to invite or make an admin, owner or Billing admin; they never decide a change that takes admin away. A company with exactly two admins cannot demote either of them in-app."
     },
     {
       "q": "Is MFA mandatory for everyone?",
@@ -472,6 +572,10 @@
     {
       "q": "Which Team & Rules tabs are demonstration-only?",
       "a": "Production shows Members, Invitations, Requests, Sign-in protection (lockout, trusted office networks and email domains), Retention and Support access. The demonstration's Review cycles & SLAs (review cycle, risk appetite, SLAs, workspace colour, AI agent track record, credential policy; its trusted office networks follow the same rules as production), Approvers & baseline (procurement gate approvers), Permissions (role matrix) and Automation rules tabs have no server routes; in production the AI agent track record is set in AI Assistant."
+    },
+    {
+      "q": "Who can give or take duties, and when is a second person needed?",
+      "a": "Only a Company Admin, in Team & Rules › Duties, and never their own. Adding Compliance Lead, Risk Committee member or Internal Auditor needs a reason and a second Company Admin (team-duty, 72 hours; neither the requester nor the member; never Selvara staff, so a company with one admin cannot add them). The other duties, and taking any added duty away, apply at once. External Auditors, Vendor Contacts, Trust Center Visitors and Billing admins hold none. Workspace Admin comes only with the Company Admin role. Each change asks for a fresh confirmation and is audited."
     }
   ],
   "demoDifferences": [
@@ -2454,6 +2558,104 @@
       ]
     },
     {
+      "action": "Add a duty to a member (Duties)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Never their own. Control Tester, Policy Owner, Risk Owner, Risk Manager, Control Owner, Access Approver and Privacy Officer apply at once. Compliance Lead, Risk Committee member and Internal Auditor need a reason and a different Company Admin, not the member (team-duty, 72 h). On the Regulated plan a toxic combination is refused (SOD_MATRIX section 25)."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const dutyChange = admin(async (d, r, c) => {",
+          "what": "company admins"
+        },
+        {
+          "file": "front-end/src/lib/duties.ts",
+          "find": "if (c.self) return \"Segregation of duties: you cannot change your own duties.\";",
+          "what": "never their own"
+        },
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "Duties are never decided by Selvara staff.",
+          "what": "a second admin for the privileged duties"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Take an added duty away (Duties)",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "Never their own; at once. Only an added duty: the ones a role brings go with the role."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "const dutyChange = admin(async (d, r, c) => {",
+          "what": "company admins"
+        },
+        {
+          "file": "front-end/src/lib/duties.ts",
+          "find": "if (!c.on) return held ? null : \"They do not hold this duty as an extra.\";",
+          "what": "an added duty only"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Approve or reject a request to add a duty",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "N",
+        "analyst": "N",
+        "employee": "N",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "N"
+      },
+      "notes": {
+        "admin": "A Company Admin other than the requester and the member; reason of 10+ characters; within 72 hours; role, plan and combination are checked again."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/core.ts",
+          "find": "{ kind: DUTY_KIND, title, subject: id,",
+          "what": "the request forbids the member"
+        },
+        {
+          "file": "supabase/migrations/0003_tenancy_foundation.sql",
+          "find": "create trigger approval_vote_guard",
+          "what": "database refuses a vote by the requester or a forbidden person"
+        }
+      ],
+      "extra": true
+    },
+    {
       "action": "Suspend a member",
       "cells": {
         "super": "N",
@@ -2530,7 +2732,7 @@
         },
         {
           "file": "front-end/src/server/core.ts",
-          "find": "const title = grantNeedsSecondAdmin(to) ? `Grant ${to} to ${who.person}` : `Change ${who.person} from ${m.role} to ${to}`;",
+          "find": "const title = grantNeedsSecondAdmin(to) ? `Grant ${roleName(to)} to ${who.person}` : `Change ${who.person} from ${roleName(m.role)} to ${roleName(to)}`;",
           "what": "a demotion becomes a team-role request for a second admin"
         },
         {

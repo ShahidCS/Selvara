@@ -1,7 +1,7 @@
 /* Risk detail / lifecycle panel (source renderRiskDetail + riskSetScore..riskClose, lines 2606-2707).
  * Authority actions (submit / approve / accept) are gated by riskCanEdit / riskCanApprove exactly as in the source; the services re-check
  * the role, but the real API must enforce it and must also enforce segregation of duties (see docs/guides/checklist/risk.md). */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHeldVersion } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
 import { explainRisk } from "@/lib/insights";
@@ -17,17 +17,21 @@ import {
   riskScoreEffect, riskScoresOf, sCur, sInh, sRes, type RiskScores,
 } from "@/lib/risk";
 import { askReason } from "@/components/kit/ReasonDialog";
+import { RISK_REVIEW_ASK } from "@/lib/riskReview";
+import { formatDay } from "@/lib/format";
 import { useUnsavedGuard } from "@/hooks/useUnsavedGuard";
 import { bumpData, setModState, useApp, useData } from "@/lib/store";
 import { SOD, getActor, hasRole, isMe, sodReason } from "@/lib/sod";
 import { ROLE_LABEL } from "@/lib/rules";
-import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText, riskContentBlock } from "@/lib/rulesWs";
-import { BOARD_BODIES, riskNeedsBoard } from "@/lib/riskBoard";
+import { RISK_BOARD_LABEL, RISK_EXPIRED_SUBMIT, riskAuthorityText, riskContentBlock, riskWhoAcceptsText } from "@/lib/rulesWs";
+import { BOARD_BODIES, acceptDays, riskNeedsBoard } from "@/lib/riskBoard";
 import { safeFileName } from "@/lib/security";
 import { useOpenControl } from "@/features/controls";
 import { attemptR } from "./util";
 import * as svc from "@/features/risk/services/risks";
+import { acceptMonths, ownerMayAccept, riskAcceptRecordedText } from "@/lib/riskData";
 import { riskOpenActions } from "@/lib/risk";
+import { unlessTyped } from "@/lib/unlessTyped";
 import { BandPill, Req, RiskStatusChip } from "./RiskBits";
 import { AddActionForm, CancelActionForm, ChangeOwnerForm, EditRiskForm, REVIEW_RESET_TOAST } from "./RiskForms";
 import { K_SEL } from "./nav";
@@ -41,13 +45,13 @@ const errStyle: React.CSSProperties = { color: "var(--bad-ink)", fontSize: "var(
 function AcceptForm({ id, needAuth, scRes, block, onDone }: { id: string; needAuth: string; scRes: number; block: string | null; onDone: () => void }) {
   const L = useLayer();
   const board = riskNeedsBoard(scRes);
-  const [until, setUntil] = useState(() => isoInDays(180)); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
+  const [until, setUntil] = useState(() => isoInDays(Math.min(180, acceptDays(acceptMonths())))); const [why, setWhy] = useState(""); const [comp, setComp] = useState(""); const [err, setErr] = useState("");
   const [ref, setRef] = useState(""); const [date, setDate] = useState(""); const [body, setBody] = useState<string>(BOARD_BODIES[0]); const [minutes, setMinutes] = useState(""); const [file, setFile] = useState<{ name: string; size: number } | null>(null);
   const submit = () => attemptR(L, async () => {
     const res = await svc.acceptRisk(id, { why, until, comp, board: board ? { ref, date, body, minutes, file } : undefined });
     if (!res.ok) { setErr(res.msg || ""); return; }
     setErr("");
-    L.toast(res.pending ? (board ? "Board evidence recorded. Awaiting evidence verification by a second person (" : "Acceptance recorded. Awaiting a second person's decision (") + res.approvalId + ")." : "Risk " + id + " accepted"); onDone();
+    L.toast(res.pending ? riskAcceptRecordedText(res.awaiting) : "Risk " + id + " accepted"); onDone();
   });
   const off = !!block;
   return (
@@ -192,6 +196,9 @@ export default function RiskDetail({ id }: { id: string }) {
   const [mapSel, setMapSel] = useState(""); const [revNote, setRevNote] = useState(""); const [closeWhy, setCloseWhy] = useState("");
   // what is chosen or typed for one risk is not carried to the next one opened
   const [forId, setForId] = useState(id); if (forId !== id) { setForId(id); setMapSel(""); setRevNote(""); setCloseWhy(""); }
+  const openId = useRef(id); useEffect(() => { openId.current = id; }, [id]);
+  /** Clears what was sent from its field, only while the panel still shows this risk: what is chosen or typed for another one stays. */
+  const sent = (set: (f: (now: string) => string) => void, text: string) => { if (openId.current === id) set(unlessTyped(text, "")); };
   const r = riskFindR(id);
   /* the score draft belongs to one risk: opening another risk starts clean */
   const [draft, setDraft] = useState<{ id: string; s: Partial<RiskScores>; from?: RiskScores; version?: number | null }>({ id, s: {} });
@@ -244,7 +251,12 @@ export default function RiskDetail({ id }: { id: string }) {
     const res = await svc.saveScores(r.id, nx);
     if (!res.ok) throw refusal(res.msg);
     wsLog("risk.scored", r.id + " " + (res.changed || []).map((f) => f + "=" + (nx as any)[f]).join(", "), "Risk");
-    setDraft({ id, s: {} }); bumpData();
+    // a score chosen while the others were being saved stays, now starting from the saved ones
+    setDraft((now) => {
+      if (now.id !== id) return now;
+      const s = now === draft ? {} : Object.fromEntries(Object.entries(now.s).filter(([f, v]) => v !== nx[f as keyof RiskScores]));
+      return Object.keys(s).length ? { ...now, from: nx, s } : { id, s };
+    }); bumpData();
     return res;
   };
   const saveScores = () => {
@@ -267,7 +279,7 @@ export default function RiskDetail({ id }: { id: string }) {
       L.toast("Scores saved for " + r.id + (lockNote ? ". You are now its last editor." : ".") + (res.reviewReset ? " " + REVIEW_RESET_TOAST : ""), "ok", { action: { label: "Undo", run: () => undoScores(res.before as RiskScores, after) } });
     });
   };
-  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); setMapSel(""); }); };
+  const doMap = () => { const cid = mapSel; if (!cid) return; run(() => svc.mapControl(r.id, cid), (res) => { wsLog("risk.control.mapped", r.id + " ← " + cid, "Risk"); L.toast(cid + " mapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); sent(setMapSel, mapSel); }); };
   const unmap = (cid: string) => run(() => svc.unmapControl(r.id, cid), (res) => { wsLog("risk.control.unmapped", r.id + " ✕ " + cid, "Risk"); L.toast(cid + " unmapped" + (res.reviewReset ? ". " + REVIEW_RESET_TOAST : "")); });
   const toggle = (ai: number) => run(() => svc.toggleAction(r.id, ai), (res) => wsLog("risk.action." + (res.done ? "done" : "reopened"), r.id + ": " + res.text, "Risk"));
   const submit = () => run(() => svc.submitRisk(r.id), () => { wsLog("risk.submitted", r.id, "Risk"); L.toast("Submitted for approval"); });
@@ -277,22 +289,26 @@ export default function RiskDetail({ id }: { id: string }) {
   const closeBlock = svc.closeBlock(r);
   const openActs = riskOpenActions(r);
   const acState = riskAcceptState(r);
-  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); setRevNote(""); });
+  const reqChanges = () => run(() => svc.requestChanges(r.id, revNote), () => { wsLog("risk.changes_requested", r.id, "Risk"); L.toast("Changes requested"); sent(setRevNote, revNote); });
   const reopen = () => run(() => svc.reopenRisk(r.id), () => { wsLog("risk.reopened", r.id, "Risk"); L.toast("Risk " + r.id + " reopened"); });
-  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); setCloseWhy(""); });
+  const closeRisk = () => run(() => svc.closeRisk(r.id, closeWhy), () => { L.toast("Risk " + r.id + " closed"); sent(setCloseWhy, closeWhy); });
   const addAction = () => L.openModal("Add treatment action", (close) => <AddActionForm id={r.id} close={close} />);
   const ownerBlock = svc.ownerChangeBlock(r);
   /* BP-024: refused while the review or an acceptance waits for a decision (the button says why) */
   const contentBlock = riskContentBlock(r);
   /* while an acceptance waits for a decision, nothing it is decided on changes (the service refuses it; the buttons say why) */
   const waits = svc.acceptPendingBlock(r); const canChange = canEdit && !waits;
+  /* the owner alone records a review that changed nothing: the scores, the approval and the last editor stay */
+  const reviewBlock = svc.reviewBlock(r);
+  const recordReview = () => askReason(L, { ...RISK_REVIEW_ASK, intro: <>Last reviewed on {formatDay(r.reviewed)}. Record that you reviewed <strong>{r.id} {r.title}</strong> and nothing changed. The scores and the approval stay as they are.</>,
+    run: async (note) => { const res = await svc.recordReview(r.id, note); if (!res.ok) throw refusal(res.msg); return "Review recorded for " + r.id; } });
   const editContent = () => L.openModal("Edit risk", (close) => <EditRiskForm risk={r} close={close} />);
   const changeOwner = () => L.openModal("Change risk owner", (close) => <ChangeOwnerForm id={r.id} owner={String(r.owner)} approved={r.review === "Approved"} close={close} />);
 
   const mapOpts = DATA.controls.filter((c) => !(r.linked || []).includes(c.id));
   const reviewTone = r.review === "Approved" ? "ok" : r.review === "Submitted" ? "warn" : r.review === "Changes requested" ? "bad" : "neutral";
 
-  const accBlock = sodReason("you own, edited or submitted this risk, so a different person must record its acceptance", r.owner, r.lastEditedBy, r.submittedBy)
+  const accBlock = svc.acceptPeopleBlock(r)
     || (riskNeedsBoard(scRes) && !hasRole(role, "admin") ? "Only a company admin can record Board-approved acceptance." : null) || svc.acceptRoleBlock(r);
   let acceptBlock: React.ReactNode = null;
   if (r.acceptance) {
@@ -321,7 +337,7 @@ export default function RiskDetail({ id }: { id: string }) {
       <>
         <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--muted)" }}>Residual is <strong>{resBand} ({scRes})</strong>. {riskNeedsBoard(scRes)
           ? <>{RISK_BOARD_LABEL}: <strong>Board approval evidence is required</strong> and a second person must verify it.</>
-          : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} Whoever owns, last edited or submitted this risk cannot accept it. Acceptance lasts at most 12 months.</div>
+          : <>Lowest authority that can accept: <strong>{riskAuthorityText(needAuth)}</strong>. {RISK_BOARD_LABEL}; this residual is within it.</>} {riskWhoAcceptsText(riskNeedsBoard(scRes) ? "never" : ownerMayAccept())} Acceptance lasts at most {acceptMonths()} months.</div>
         {r.invalidatedAcceptance ? <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--warn-ink)" }}>Previous acceptance was withdrawn on {r.invalidatedAcceptance.invalidatedAt}: {r.invalidatedAcceptance.invalidatedReason}.</div> : null}
         <AcceptForm key={id + ":" + needAuth + ":" + riskNeedsBoard(scRes)} id={r.id} needAuth={needAuth} scRes={scRes} block={accBlock} onDone={bumpData} />
       </>
@@ -357,9 +373,10 @@ export default function RiskDetail({ id }: { id: string }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong> ({r.team}, {r.jur})</div>
+          <div style={{ fontSize: "var(--type-body-sm-size)", color: "var(--ink-2)", maxWidth: 280, textAlign: "right" }}>Accountable <strong>{r.owner}</strong></div>
           {canEdit ? <IconAction icon="edit" label="Edit risk" sm disabled={!!contentBlock} title={contentBlock ?? undefined} onClick={editContent} /> : null}
           {!ownerBlock ? <IconAction icon="people" label="Change owner" sm disabled={!!waits} title={waits ?? undefined} onClick={changeOwner} /> : null}
+          {reviewBlock !== undefined && !closed ? <IconAction icon="check" label="Record review" sm disabled={!!reviewBlock} title={reviewBlock ?? undefined} onClick={recordReview} /> : null}
           {history ? <IconAction icon="log" label="Activity" sm onClick={() => openActivity(L, "risk", r.id, `${r.id} ${r.title}`)} /> : null}
           <button className="btn btn-ghost sm" onClick={closePanel}><Icon name="x" />Close</button>
         </div>

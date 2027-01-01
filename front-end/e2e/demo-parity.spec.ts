@@ -32,7 +32,7 @@ test("a Risk Analyst requests access for themselves only, from My Work", async (
   await expect(dlg.getByText("You can request access for yourself only.")).toBeVisible();
   await dlg.getByLabel(/^System/).fill("Analytics warehouse");
   await dlg.getByRole("button", { name: "Submit request" }).click();
-  await expect(p.locator("#toast")).toContainText("Access request submitted");
+  await expect(p.locator("#toast")).toContainText("Access request sent");
   expect(s.errors).toEqual([]);
   await s.close();
 });
@@ -42,6 +42,13 @@ async function openRisk(p: Page, id: string) {
   await p.getByRole("tab", { name: "Register", exact: true }).click();
   await rows(p, "Risk register").filter({ hasText: id }).first().locator("td").nth(1).click();
 }
+
+test("a risk's own address opens that risk in the register, and another one's opens that one", async ({ browser }, ti) => {
+  const s = await openAs(browser, ti, "analyst"); const p = s.page;
+  for (const id of ["RK-01", "RK-02"]) { await gotoModule(p, `/ws/risk/${id}`); await expect(p.locator("#riskDetail")).toContainText(id); await expect(p.getByRole("tab", { name: "Register", exact: true })).toHaveAttribute("aria-selected", "true"); }
+  expect(s.errors).toEqual([]);
+  await s.close();
+});
 
 test("closing a risk is for a Company Admin or Control Owner: a Risk Analyst sees why it is disabled", async ({ browser }, ti) => {
   const s = await openAs(browser, ti, "analyst"); const p = s.page;

@@ -6,9 +6,11 @@ import { useApp, useData } from "@/lib/store";
 import { useGo } from "@/lib/route";
 import { publishedPolicies } from "@/lib/me";
 import { actionableFor } from "@/lib/approvalsWaiting";
-import { dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Actionable } from "@/lib/actionable";
+import { dayText, dueText, isOverdue, KIND_LABEL, type ActionItem, type AckItem, type Actionable } from "@/lib/actionable";
 import { openPolicyReader } from "@/components/kit/PolicyViewer";
 import { wsMeta } from "@/services/ws";
+import { ACCESS_REQUEST_STATE } from "@/lib/accessRequests";
+import { VENDOR_REQUEST_STATE } from "@/lib/vendorRequests";
 import { DELEGATION_PAGE, canDelegate } from "@/lib/accountSections";
 import { openOwned } from "./OwnedDialogs";
 
@@ -19,16 +21,20 @@ export function useActionable(role: string): Actionable {
   useSyncExternalStore(wsMeta.subscribe, () => wsMeta.get().actionable, () => wsMeta.get().actionable);
   return actionableFor(role);
 }
-const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn" };
-const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review" };
+const CHIP: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "info", "policy-publish": "info", "policy-unapproved": "warn", "policy-submit": "warn", approval: "info", "join-request": "info", "access-request": "info", "risk-review": "info", "evidence-review": "info", "evidence-request": "warn", "ai-signal": "warn", "vendor-review": "warn", "test-signoff": "info", "audit-item": "warn", "vendor-request": "info" };
+const BUTTON: Partial<Record<ActionItem["kind"], string>> = { "policy-approve": "Open review", "policy-review": "Open review", "evidence-request": "Open request", "evidence-review": "Review", "test-signoff": "Open test" };
 
 /** Tasks: every open task, sorted by due date with the overdue ones first, then the policies to acknowledge. A button opens the task's
  *  page; nothing is completed from here (A6), except an acknowledgement, recorded under the policy's text (B3), and (GAP-028/GAP-045, in
  *  production and the demonstration) the owner's updates to an issue, treatment action or AI system in a module their role cannot open
- *  (Update, OwnedDialogs). */
+ *  (Update, OwnedDialogs). Below them, for every role, the person's own requests for access and for a new vendor (not counted: nothing to do). */
 export default function MyTasks({ role }: { role: string }) {
   const L = useLayer(); const go = useGo();
   const a = useActionable(role); const today = a.today;
+  const mine = [
+    ...(a.accessRequests ?? []).map((q) => ({ id: q.id, title: `Access to ${q.system} (${q.level})${q.person ? ` for ${q.person}` : ""}`, detail: q.at ? `Asked on ${dayText(q.at)}` : "", reason: q.reason, state: ACCESS_REQUEST_STATE[q.status] })),
+    ...(a.vendorRequests ?? []).map((q) => ({ id: q.id, title: `New vendor: ${q.name}`, detail: `${q.tier} tier, asked on ${dayText(q.at)}`, reason: q.reason, state: VENDOR_REQUEST_STATE[q.status] })),
+  ];
   const ack = async (t: AckItem) => {
     const p = publishedPolicies().find((x: { id: string }) => x.id === t.policyId) as { id: string; name: string; ver: string; owner: string } | undefined;
     if (!p) { L.toast("This policy is not published, so it cannot be acknowledged", false); return; }
@@ -56,7 +62,7 @@ export default function MyTasks({ role }: { role: string }) {
                       <span className={`task-due${late ? " late" : ""}`}>{late ? <Icon name="alert" /> : null}{dueText(t, today)}</span>
                       <div className="task-act">
                         {t.path ? <button className="btn btn-primary sm" onClick={() => go(t.path!)}>{BUTTON[t.kind] ?? "Open"}</button>
-                          : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`${t.decision ? "Decide" : "Update"}: ${t.title}`}>{t.decision ? "Decide" : "Update"}</button> : null}
+                          : t.own ? <button className="btn btn-primary sm" onClick={() => openOwned(L, t.own!)} aria-label={`${t.decision ? "Decide" : t.kind === "risk-due" ? "Record review" : "Update"}: ${t.title}`}>{t.decision ? "Decide" : t.kind === "risk-due" ? "Record review" : "Update"}</button> : null}
                       </div>
                     </li>
                   );
@@ -81,6 +87,20 @@ export default function MyTasks({ role }: { role: string }) {
             ) : null}
           </>
         )}
+        {mine.length ? (
+          <>
+            <h3 style={{ fontSize: "var(--type-body-sm-size)", margin: "12px 16px 0", color: "var(--muted)" }}>My requests</h3>
+            <ul style={{ listStyle: "none", margin: 0, padding: "0 16px" }} aria-label="My requests">
+              {mine.map((q) => (
+                <li key={q.id} className="task-row">
+                  <div style={{ minWidth: 0, overflowWrap: "anywhere" }}><span style={{ fontWeight: 600 }}>{q.title}</span>{q.reason ? <div className="muted">Reason: {q.reason}</div> : null}</div>
+                  <span className="task-due">{q.detail}</span>
+                  <div className="task-act"><Chip cls={q.state.cls} icon={q.state.icon}>{q.state.label}</Chip></div>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
       </div>
     </div>
   );

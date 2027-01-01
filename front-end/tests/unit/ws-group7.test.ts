@@ -158,6 +158,22 @@ describe("integrations on the server", () => {
     expect((await idata(kai.cookie)).connections).toEqual([]);
     expect((await call("POST", `ws/integrations/${id}/sync`, {}, kai.cookie)).status).toBe(404);
   });
+  it("a request that was rejected or expired can be asked for again: the provider's sign-in is offered once more, never while a request is open", async () => {
+    const t = await team(); github(); type V = Conn & { verify?: { url: string }; verified?: { fresh: boolean } }; const seen = async () => (await conn(t.jordan.cookie, id)) as V;
+    const id = body<{ id: string }>(await call("POST", "ws/integrations/github/start", {}, t.jordan.cookie)).id; const ask = () => call("POST", `ws/integrations/${id}/connect`, { fields: { installationId: "777" } }, t.jordan.cookie);
+    const later = async (ms: number) => { clock += ms; t.jordan.cookie = await signIn("jordan@acme.example"); t.casey.cookie = await signIn("casey@acme.example"); };
+    await verify(t.jordan.cookie, id); const link = (await seen()).verify!.url; expect((await seen()).verified?.fresh).toBe(true); expect((await ask()).status).toBe(200);
+    // open: no sign-in, neither offered nor accepted with a link kept from before
+    expect(await seen()).toMatchObject({ status: "Pending approval" }); expect((await seen()).verify).toBeUndefined();
+    const back = (url: string) => call("POST", "ws/integrations/callback", { code: "test-code", state: new URL(url).searchParams.get("state") }, t.jordan.cookie); expect(body<{ error: string }>(await back(link)).error).toMatch(/already used or has expired/);
+    // rejected within the hour: asked for again as it is
+    const open = async () => (await idata(t.casey.cookie)).approvals.find((a) => a.status === "Pending")!.id; await four(t.casey.cookie, await open(), "reject"); expect(await seen()).toMatchObject({ status: "Not approved", verified: { fresh: true } }); expect((await ask()).status).toBe(200);
+    // expired: the sign-in is too old by then, and is offered again
+    await later(25 * 3600_000); expect(await seen()).toMatchObject({ status: "Not approved", verified: { fresh: false }, verify: { url: expect.stringContaining("github.com") } });
+    expect(body<{ error: string }>(await ask()).error).toBe("Sign in with GitHub again: the earlier sign-in that confirmed your organisation is more than an hour old.");
+    expect((await verify(t.jordan.cookie, id)).status).toBe(200); expect((await seen()).verified?.fresh).toBe(true); expect((await ask()).status).toBe(200); expect((await four(t.casey.cookie, await open(), "approve")).status).toBe(200);
+    expect((await seen()).status).toBe("Connected"); expect((await seen()).verify).toBeUndefined();
+  });
   it("assumes an AWS role with the company's own external id, signed with Signature Version 4", async () => {
     const t = await team();
     on(/sts\.amazonaws\.com/, (_u, i) => (String(i?.body).includes("ExternalId=selvara-") ? { status: 200, headers: {}, text: "<AssumeRoleResponse><Credentials><AccessKeyId>ASIATEST</AccessKeyId><SecretAccessKey>s</SecretAccessKey><SessionToken>tok</SessionToken></Credentials><AssumedRoleUser><Arn>arn:aws:sts::123456789012:assumed-role/SelvaraAudit/selvara-integration</Arn></AssumedRoleUser></AssumeRoleResponse>" } : J(403, {})), "POST");

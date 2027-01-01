@@ -106,11 +106,11 @@ describe("GAP-004 and GAP-008: export entries come from the server's records, wi
     const lib = body<{ library: { id: string; name: string }[] }>(await call("GET", "ws/data/frameworks", {}, t.jordan.cookie)).library;
     return { ...t, name: lib.find((f) => f.id === "iso27001")!.name };
   }
-  /** ISO 27001's requirements not Met as the server-built requirements export gives them to the same person (the list routes read as them). */
+  /** ISO 27001's open gaps as the server-built requirements export gives them to the same person (the list routes read as them). */
   async function notMet(cookie: string) {
     const r = await call("POST", "ws/exports/framework-requirements", { filter: { filters: { fw: "iso27001" } }, format: "json" }, cookie); expect(r.status).toBe(200);
     const rows = JSON.parse(new TextDecoder().decode(r.bytes!)) as Record<string, string>[]; expect(rows).toHaveLength(reqs.length);
-    return rows.filter((x) => x.Status !== "Met").length;
+    return rows.filter((x) => ["Not met", "Partially met", "Not assessed"].includes(x.Status)).length;
   }
   it("GAP-004: the gap count and name are the server's, whatever the browser sends; an unknown framework is refused", async () => {
     const { jordan, name } = await mapped();

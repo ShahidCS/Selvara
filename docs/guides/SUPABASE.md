@@ -88,8 +88,13 @@ The later migrations are named in the deploy notes of the release that needs the
   ```sql
   select (select max(version) from public.schema_version) as version, (select count(*) from pg_trigger where tgname in ('membership_settings_right_end', 'settings_delegates_active', 'support_session_ended') and tgenabled = 'O') as triggers_on, to_regprocedure('public.close_ran_out_support_session()') is not null as job_ok, (select count(*) from public.tenant_settings s cross join lateral jsonb_array_elements_text(coalesce(s.governance -> 'delegates', '[]'::jsonb)) as d(id) where not exists (select 1 from public.memberships m where m.tenant_id = s.tenant_id and m.user_id::text = d.id and m.role = 'admin' and m.status = 'Active')) as left_over;
   ```
+- [`supabase/migrations/0052_assisted_member_resets.sql`](../../supabase/migrations/0052_assisted_member_resets.sql) (the MFA reset or password recovery of an ordinary member that nobody else in the company could approve is decided by Selvara platform staff: SOD_MATRIX sections 4 and 23, CONTROLS ACC-06; schema version 52): adds the read-only `platform_reset_requests()`, for platform super admins, and `platform_reset_decide(approval, approve, reason)`, for an elevated one who does not belong to the company; the application role alone may call them. No table, no data and no existing function changes. Run it after 0051, on `selvara-staging` first, then on `selvara-production`, **before** deploying the code that needs schema 52 (the server refuses an older database: `SCHEMA_OUTDATED`). Safe to run twice, and while the previous release is live. To check, this read-only query returns `52`, `true`, `true` and `false` (the application may call both functions, a signed-in browser may not):
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (51 for v0.8.0).
+  ```sql
+  select (select max(version) from public.schema_version) as version, has_function_privilege('selvara_app', 'public.platform_reset_requests()', 'execute') as list_ok, has_function_privilege('selvara_app', 'public.platform_reset_decide(uuid, boolean, text)', 'execute') as decide_ok, has_function_privilege('authenticated', 'public.platform_reset_decide(uuid, boolean, text)', 'execute') as open_to_browsers;
+  ```
+
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (52 for v0.9.0).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 
@@ -102,7 +107,7 @@ The script:
 
 | Where | Setting |
 |---|---|
-| Authentication → Sign In / Providers → Email | Email provider **on**; **Confirm email on** (unconfirmed users cannot sign in: Selvara confirms a person when a company admin approves the request to join); **Allow new users to sign up off** (Selvara creates users itself) |
+| Authentication → Sign In / Providers → Email | Email provider **on**; **Confirm email on** (unconfirmed users cannot sign in: Selvara confirms a person when a company admin approves the request to join); **Allow new users to sign up off** (Selvara creates users itself); **Email OTP expiration 900 seconds** (a password reset link works for 15 minutes; Selvara enforces the same limit itself) |
 | Authentication → Multi-Factor | **TOTP (App Authenticator) enabled**. Leave phone off (no SMS factors). |
 | Authentication → URL Configuration | Site URL: your Vercel URL for that environment. Redirect URLs: add `<site>/login`, and `<site>/sso/callback` for SAML single sign-on (SSO phase S2). |
 | Authentication → Sign In / Providers → SAML 2.0 (Pro plan; for SAML single sign-on, SSO phase S2) | **Enabled.** Selvara registers each company's identity provider itself with the service key (no other key or token). Leave "Allow IdP-initiated sign-in" as Supabase sets it: Selvara accepts only sign-ins it started. |
@@ -498,6 +503,8 @@ Sign-in says "email or password is incorrect" for an account you know is right: 
 Each refused sign-in counts as a failure, so after three the page runs a short **Quick check** (proof of work) by itself before the next try. To clear the counters on **staging** while testing, run `delete from public.kv where ns in ('ip', 'lock', 'ipblocks', 'challenge');` in the staging SQL editor. Never in production: there the counters are the protection.
 
 Sign-in answers 409 "not an active member of any company": run section 5b for this person's company, or approve their request to join.
+
+Sign-in answers 409 "Access to this company's workspace is paused": the company is suspended or closing. A platform super admin reactivates it, or cancels the closure, in Customers & Usage; the person never reads which of the two it is.
 
 ## 6. Before real customer data
 

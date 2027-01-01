@@ -83,3 +83,18 @@ test("a Member on the Risk Committee decides a High acceptance from My Work; an 
   expect(risk).toMatchObject({ status: "Accepted", acceptance: { secondBy: "Priya Nair" } });
   expect(m.errors).toEqual([]); await m.close();
 });
+
+test("a risk's owner records its acceptance where the company allows it, and the second line then concurs", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const api = new ApiServer(baseURL!); const casey = await api.member("casey@northwind.example", "admin", "Casey Morgan");
+  const owen = await api.member("owen@northwind.example", "owner", "Owen Hart"), lee = await api.member("lee@northwind.example", "analyst", "Lee Park");
+  await ok(api, "POST", "ws/controls/adopt", { ids: ["GOV-1"], ownerId: owen.id }, casey.cookie);
+  await ok(api, "POST", "ws/risks", { title: "Legacy VPN", desc: "Remote access without device checks", ownerId: owen.id, treat: "Mitigate", l: 3, i: 3, rl: 1, ri: 3 }, lee.cookie); // residual 3 Low
+  await ok(api, "POST", "ws/risks/RK-01/controls", { controlId: "GOV-1" }, lee.cookie);
+  await ok(api, "POST", "ws/risks/RK-01/submit", {}, lee.cookie); await ok(api, "POST", "ws/risks/RK-01/approve", {}, casey.cookie);
+  const s = await as(browser, api, owen.cookie, "/ws/risk/RK-01");
+  await expect(s.page.getByText("Its owner can, and a Company Admin or Risk Analyst who did not work on it must then concur.")).toBeVisible({ timeout: 30_000 });
+  await s.page.locator("#rk-acc-why").fill(WHY); await s.page.getByRole("button", { name: "Record acceptance" }).click();
+  await expect(s.page.getByText("Acceptance recorded. It waits for the second line to concur.")).toBeVisible({ timeout: 30_000 });
+  expect(s.errors).toEqual([]); await s.close();
+});

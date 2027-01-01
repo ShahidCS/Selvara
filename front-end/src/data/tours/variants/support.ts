@@ -14,7 +14,7 @@ export const VARIANTS: Record<string, TourVariant> = {
     version: 1,
     steps: [
       { target: H1, title: "Customer companies", body: "This page shows the customer companies on the platform. You can browse it; creating, suspending, reactivating or closing a company is done by elevated super admins." },
-      { target: ELEV, title: "Read-only for your role", body: "This banner confirms that your account browses only. Support cannot elevate, so the change buttons on this page stay disabled. Ask a platform super admin when a company needs a change." },
+      { target: ELEV, title: "Read-only for your role", body: "This banner says what your account does here. Support cannot elevate, so the change buttons on this page stay disabled. Ask a platform super admin when a company needs a change." },
       { target: '[data-tour="customers-search"]', title: "Find a customer", body: "Type a name, customer ID or billing email and pick a match. Nothing is shown until you select a customer." },
       { target: '[data-tour="customers-tabs"]', title: "Profile tabs", body: "Switch between the overview, plan and modules, users and the usage breakdown. You can read every tab; its buttons stay disabled for your role." },
       { target: '[data-tour="customers-views"]', title: "Companies, requests, closures", body: "Companies lists each company with member, admin and open invitation counts, never member names. Requests and Closures show what super admins asked for. You can read them but not approve or reject." },
@@ -49,9 +49,9 @@ export const VARIANTS: Record<string, TourVariant> = {
     steps: [
       { target: H1, title: "Reset a lost second factor", body: "Reset multi-factor authentication for a customer's admin or owner who lost their authenticator. You can ask for a reset; a named platform super admin decides it." },
       { target: '[data-tour="mfa-admins"]', title: "Request a reset", body: "Find the admin and request a reset from their row. You need no elevation. Confirm all three identity checks, pick a reason, describe what you verified, add a ticket and name the super admin who approves." },
-      { title: "The three identity checks", body: "Call the person back on the phone number the company already has on record, have another admin or owner of the same company confirm, and check an ID without keeping a copy." },
+      { title: "The three identity checks", body: "Call the person back on the phone number the company already has on record, have another Company Admin of the same company confirm (or a contact on record when there is none), and check an ID without keeping a copy." },
       { title: "You never approve", body: "Only the named platform super admin approves or rejects a reset, never you or the person being reset. Nothing changes until approval. A request expires after 24 hours." },
-      { title: "What a reset does", body: "On approval the person's authenticators and recovery codes are removed, their sessions end and they enrol again at their next sign-in. They and their company's audit log are told." },
+      { title: "What a reset does", body: "On approval the person's authenticators, recovery codes and passkeys are removed, their sessions end and they enrol again at their next sign-in. They and their company's audit log are told." },
       { target: '[data-tour="mfa-views"]', title: "Requests and history", body: "Requests shows open resets waiting for the named approver; you can withdraw your own while it is pending. Decided, withdrawn and expired resets stay in History." },
       { target: '[data-tour="mfa-history"]', title: "Reset history", body: "Decided, withdrawn and expired resets stay here, with who asked, the ticket and who decided." },
       { target: '[data-tour="mfa-log"]', title: "Check the audit trail", body: "Every request and decision is recorded. Open Audit Logs to review them." },

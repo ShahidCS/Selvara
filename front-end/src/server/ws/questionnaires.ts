@@ -30,13 +30,15 @@
    (four-eyes `q.publish`, never the person who asked, wrote or edited it; one request may name several answers). The approval binds to the
    wording: a changed one is internal until published again, and an unverified one is not shown. Making it internal is immediate, by one admin
    or owner. Answers verified before this rule have no visibility and count as internal until someone decides. */
+import { questionnaireGivenText } from "@/lib/workItems";
+import { NO_SEND_REVIEWER } from "@/lib/requestPath";
 import { createHash } from "node:crypto";
 import { answerShown, answerBlock, draftFor, isPublicAnswer, LIBRARY_CHANGED, librarySource, needQuestions, PUBLISH_CHANGED, PUBLISH_MAX, PUBLISH_PENDING, publishBlock, questionsBlock, questionsOf, questionsPlan, withQuestions,
   type AnswerVisibility, type LibraryRef, type LibrarySource, type StoredSuggestion, type Suggestion } from "@/lib/answerLibrary";
 import { ASSIGNEES_TOO_MANY, QUESTIONNAIRE_ASSIGNEES_MAX, STALE_COPY, answerVerifyBlock, answerVisibilityBlock, assigneesStale, isoDayOf, questionnaireAssignBlock, questionnaireAssigneeOnly, questionnaireWorkBlock, vendorAnswerBlock, recordTitleBlock } from "@/lib/rulesWs";
 import { gateMessage, MANDATORY_NA, NA_NOTE_MAX, questionnaireGate, UNMARK_SENT } from "@/lib/questionnaireGate";
 import type { Deps } from "../types";
-import { approvalsView, approversAmong, noApproverText, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, approversAmong, approversFor, assertApprovers, noApproverText, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers } from "./common";
 import { acceptUpload, uploadLimitMb, type ScanRecord } from "../upload";
 import { uploadLimitBytes } from "@/lib/uploadPolicy";
 import { pendingOf, registerFourEyes } from "./foureyes";
@@ -64,6 +66,7 @@ export interface Answer { id: string; q: string; a: string; verified: boolean; u
   /** The wording that was approved for the public page, and by whom. */ published?: { q: string; a: string; by: string; at: string } }
 export interface KbDoc { id: string; name: string; type: string; size: number; path: string; by: string; at: string; /** WS5 */ sha256?: string; scan?: ScanRecord }
 export const Q_KINDS = ["q.send", "q.publish"];
+const SEND = { kind: "q.send", approverRoles: ["admin", "owner"] };
 const sourceTag = (x: QSource) => (x.kind === "library" ? `library:${x.id}@${x.version}` : x.kind === "written" ? `written:${x.byId}` : "none");
 /** GAP-051: the fingerprint the review binds to: every answer's number, question, text and source, in order, and an N/A with its note
  *  (only for N/A answers, so the fingerprint of an answer set without N/A is the one it had before N/A existed). */
@@ -140,12 +143,13 @@ const answerView = ({ published: _p, visibility: _v, ...x }: Answer, shown: Retu
 
 export function questionnaireRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
-  const work = (fn: (d: Deps, t: WsTx, rec: Rec<Questionnaire>, b: Record<string, unknown>, path: string[]) => Promise<unknown>) => wsRoute(h, "questionnaires", async (d, r, c) => {
+  const work = (fn: (d: Deps, t: WsTx, rec: Rec<Questionnaire>, b: Record<string, unknown>, path: string[], approvers: Member[]) => Promise<unknown>, asks?: typeof SEND) => wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
+    const approvers = asks ? await approversFor(d, c.actor, "questionnaires", asks) : []; // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
       await sweepApprovals(t, Q_KINDS); const rec = await load(t, r.path[2]);
       if (!questionnaireVisible(rec.data, c.actor)) missing("Questionnaire"); // phase 4f: deny by default, the same answer as a missing one
-      return ok(await fn(d, t, rec, r.body, r.path));
+      return ok(await fn(d, t, rec, r.body, r.path, approvers));
     });
   });
 
@@ -262,7 +266,7 @@ export function questionnaireRoutes(h: WsHelpers) {
     await t.audit(on ? "questionnaire.mandatory.marked" : "questionnaire.mandatory.unmarked", `${q.name} Q${n}: "${x!.q.slice(0, 120)}" ${on ? "marked mandatory" : "no longer mandatory"} by ${t.actor.name}`, "Vendor");
     return { n, mandatory: on };
   });
-  const send = work(async (_d, t, rec) => {
+  const send = work(async (_d, t, rec, _b, _p, approvers) => {
     const q = rec.data;
     if (q.status === "Complete") invalid("This questionnaire has already been sent.");
     if ((await pendingOf(t, Q_KINDS)).some((a) => a.payload.qid === q.qid)) invalid("This questionnaire is already awaiting review.");
@@ -270,12 +274,14 @@ export function questionnaireRoutes(h: WsHelpers) {
     const g = gateOf(q, await libOf(t, q)); const why = gateMessage(g); if (why) invalid(why); // item 10: no override for any role
     const hash = answersHash(list); // GAP-051: the review approves this content
     const na = g.naNoted ? `, ${g.naNoted} N/A with a note` : "";
-    editor(q, t.actor); await t.update("questionnaire", rec.id, q, rec.version);
+    editor(q, t.actor);
+    assertApprovers(t.actor, approvers, { ...SEND, forbid: [q.authorId, ...q.editors.map((e) => e.id)], needs: 1, none: NO_SEND_REVIEWER });
+    await t.update("questionnaire", rec.id, q, rec.version);
     await t.request({ kind: "q.send", title: `Send questionnaire "${q.name.slice(0, 100)}" externally (${q.answered} answers${na}, content ${hash.slice(0, 12)})`, subject: q.qid, payload: { qid: q.qid, hash, answers: list.length }, needs: 1,
       approverRoles: ["admin", "owner"], forbid: [q.authorId, ...q.editors.map((e) => e.id)], ttlMs: 24 * 3600_000 });
     await t.audit("questionnaire.send_requested", `${q.name} (${q.answered} / ${q.total}${na}; content ${hash.slice(0, 12)})`, "Vendor", false, { record: { kind: "questionnaire", id: q.qid } });
     return { name: q.name, prog: `${q.total - g.missing} / ${q.total}` };
-  });
+  }, SEND);
   const addAnswer = wsRoute(h, "questionnaires", async (d, r, c) => {
     refuse(questionnaireWorkBlock(c.actor.role));
     const q = txt(r.body.q, 300); const a = txt(r.body.a, 2000); if (!q || !a) invalid("Question and answer are required.");
@@ -363,12 +369,14 @@ export function questionnaireRoutes(h: WsHelpers) {
       const rec = await load(t, str(r.path[2], 20)); const q = rec.data;
       if (q.status === "Complete") invalid("This questionnaire has already been sent.");
       if (assigneesStale(q.assignees, r.body.was)) throw new WsConflict(STALE_COPY);
+      const had = new Set((q.assignees ?? []).map((x) => x.id));
       q.assignees = ids.map((id) => {
         const m = members.find((x) => x.id === id); if (m && !questionnaireWorkBlock(m.role)) return { id: m.id, name: m.name };
         return q.assignees?.find((x) => x.id === id) ?? invalid(m ? "Only admins, owners and members work on questionnaires." : "Choose active members of this company.");
       });
       await t.update("questionnaire", rec.id, q, rec.version);
       await t.audit("questionnaire.assigned", `${q.name} (${q.qid}) to ${q.assignees.length ? q.assignees.map((x) => x.name).join(", ") : "nobody"}`, "Vendor");
+      for (const x of q.assignees) if (!had.has(x.id) && x.id !== c.actor.id) await t.notify(x.id, questionnaireGivenText(c.actor.name, q.name, q.dueDate), `/ws/questionnaires/${encodeURIComponent(q.qid)}`);
       return ok({ qid: q.qid, assignees: q.assignees.map((x) => x.name) });
     });
   });

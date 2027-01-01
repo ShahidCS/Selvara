@@ -192,7 +192,7 @@
     }
   ],
   "steps": [
-    "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
+    "**Member, Risk Analyst, Owner or Admin** raises a vendor request from My Work (name, purpose, criticality, whether it processes customer data) → every other active Admin and Owner is told in-app and finds it in My Work → it waits in the New vendor requests card of Third Parties → an **Admin or Owner** who is not the requester adds it to the inventory, or dismisses it with a reason → the requester is told in-app.",
     "For a Critical request, the first **Admin or Owner** starts a four-eyes request (72 h) → other **Admins or Owners** (not the requester, not the first, each a different person) approve with a reason until the company's number of people is reached (default 3: the initiator and two other approvers; set by a Company Admin in Team & Rules › Vendor rules) → the vendor is added.",
     "An **Admin or Owner** may also add a vendor directly (unique name, tier, score) → it starts as Needs evidence with the gate Pending.",
     "An **Admin or Owner** who did not request, add or assess the vendor approves the onboarding gate (Critical: they start a four-eyes request and other Admins or Owners complete it, the same number of people) → Active. Any Admin or Owner can block the gate with a reason, and reopen a blocked one with a reason: it goes back to Pending and still needs approval (BP-023).",
@@ -217,9 +217,14 @@
   ],
   "notifications": [
     {
+      "trigger": "A new vendor is requested",
+      "recipients": "the active admins and owners who may decide it, never the requester",
+      "channel": "in-app (also a My Work task)"
+    },
+    {
       "trigger": "A vendor request is approved or dismissed",
-      "recipients": "the requester",
-      "channel": "in-app"
+      "recipients": "the requester (not when they dismiss their own)",
+      "channel": "in-app (opens My Work, where the state stays listed)"
     },
     {
       "trigger": "A four-eyes request (Critical onboarding, gate, tier, waiver) is approved or rejected",
@@ -253,7 +258,7 @@
     },
     {
       "trigger": "A vendor's reassessment is due, then late (BP-025)",
-      "recipients": "company admins and the vendor's requester: before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors",
+      "recipients": "company admins, and the vendor's requester when their role opens this module (never a Member): before and on the day, weekly from 7 days late, and as an escalation to all company admins from 14 days; not for a blocked vendor; one notice of a kind for several vendors",
       "channel": "in-app (also a My Work task)"
     },
     {
@@ -267,9 +272,29 @@
       "channel": "email"
     },
     {
+      "trigger": "An emailed questionnaire is cancelled, or given another contact",
+      "recipients": "the contact it was sent to and the colleagues helping them: that their link has ended, without the reason and without the new contact's name",
+      "channel": "email"
+    },
+    {
+      "trigger": "A High finding (the highest severity) is recorded on a vendor, or its reassessment is recorded",
+      "recipients": "the member who added the vendor while they are an admin or owner, otherwise the active admins and owners; never the person who recorded it",
+      "channel": "in-app (opens the vendor's page)"
+    },
+    {
       "trigger": "The answer date of an emailed questionnaire has passed without a submission (BP-025)",
       "recipients": "the vendor contact, once, from the day after the date and up to 30 days late; not for a blocked vendor",
       "channel": "email"
+    },
+    {
+      "trigger": "A vendor is blocked while a request about it waits",
+      "recipients": "the requester of each request the block withdrew",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A four-eyes request runs out before it is decided",
+      "recipients": "its requester, once",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -364,6 +389,10 @@
     {
       "case": "File upload rejected",
       "behaviour": "The only upload here is the logo: a PNG data URL of at most 64 KB, checked again on the server (isLogoDataUrl); otherwise 400 \"The logo must be a PNG image of at most 64 KB.\" and nothing changes. Certificates carry no file. Vendor portal evidence: see Vendor portal."
+    },
+    {
+      "case": "The link would end before the answer date",
+      "behaviour": "The answer date is from 3 days up to the last day of the link: the company's setting for vendor links (up to 30 days; at most 14 on the Regulated plan). The form offers only dates that fit and the server refuses a later one. When a new link ends earlier than the answer date, the answer date moves to the link's last day, and the audit entry says so."
     }
   ],
   "specific": [
@@ -1335,7 +1364,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "invalid(\"Choose the vendor's contact. Invite them in Team & Rules with the Vendor role first.\")",
+          "find": "if (!contact) invalid(ms.some((m) => m.role === \"vendor\") ? \"Choose a member with the Vendor role.\" : mailConfigured(d) ? SEND_BY_EMAIL : MAIL_FIRST);",
           "what": "contact must hold the Vendor role"
         },
         {
@@ -1579,7 +1608,7 @@
         },
         {
           "file": "front-end/src/server/ws/vendors.ts",
-          "find": "p.email = email; p.tokenHash = fresh.portal.tokenHash; p.expiresAt = fresh.portal.expiresAt; p.fails = 0; p.dead = false; delete p.linkUsed; q.contact = email;",
+          "find": "const { token, moved } = renewLink(p, email, t.now, linkDays); q.contact = email;",
           "what": "a new address gets a new link; the earlier link and session stop (a session opens only its own address's questionnaire)"
         },
         {

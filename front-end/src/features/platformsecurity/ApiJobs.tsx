@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Chip, Icon, Skeleton, Table } from "@/components/ui";
 import { apiMessage, utcMin } from "@/components/kit/serverRequests";
 import type { RunResult } from "@/lib/schedulerRun";
-import { ELEVATE_TEXT, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { elevationLock, type ElevationState } from "@/components/kit/admin/ServerElevation";
+import { REQUESTED_TEXT } from "@/components/kit/admin/PlatformRequests";
 import { LayerFoot } from "@/components/shell/LayerProvider";
 import { useLayer } from "@/hooks/useLayer";
 import { bumpData, useData } from "@/lib/store";
@@ -16,7 +17,7 @@ const MIN = 15;
 const CHIP: Record<RunResult, [string, string, string]> = { ok: ["ok", "check", "Completed"], failed: ["bad", "alert", "Failed or incomplete"], late: ["bad", "clock", "Late"], "never run": ["neutral", "dot", "Never run"] };
 
 export function ApiJobs({ s }: { s: ElevationState }) {
-  const v = useData(); const L = useLayer(); const lock = s.locked ? ELEVATE_TEXT : undefined;
+  const v = useData(); const L = useLayer(); const lock = elevationLock(s);
   const [j, setJ] = useState<JobsView | null>(null); const [err, setErr] = useState("");
   useEffect(() => { let on = true; apiFetch<JobsView>("/admin/jobs").then((x) => { if (on) { setJ(x); setErr(""); } }, (e) => { if (on) setErr(apiMessage(e, "Could not load the scheduled jobs")); }); return () => { on = false; }; }, [v]);
   const [cls, icon, label] = CHIP[j?.status ?? "never run"];
@@ -67,7 +68,7 @@ export function Repair({ x, close }: { x: Chain; close: () => void }) {
   const go = async () => {
     if (busy) return; if (reason.trim().length < MIN) { setErr(`Give a reason of at least ${MIN} characters.`); return; }
     setBusy(true);
-    try { await apiFetch(`/admin/audit-chains/${encodeURIComponent(x.scope)}/clear`, { method: "POST", body: JSON.stringify({ reason, ticket }) }); bumpData(); close(); L.toast("Requested. A second platform super admin approves it in Platform requests"); }
+    try { await apiFetch(`/admin/audit-chains/${encodeURIComponent(x.scope)}/clear`, { method: "POST", body: JSON.stringify({ reason, ticket }) }); bumpData(); close(); L.toast(REQUESTED_TEXT); }
     catch (e) { setErr(apiMessage(e, "Could not ask to record the repair")); setBusy(false); }
   };
   return (

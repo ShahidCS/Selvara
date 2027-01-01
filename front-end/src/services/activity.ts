@@ -39,7 +39,7 @@ export function stampsOf(kind: string, rec: { id?: unknown; _stamps?: unknown } 
   const s = rec?._stamps as RecordStamps | undefined;
   if (s && typeof s === "object" && typeof s.createdAt === "string") return s;
   if (apiOn || !rec?.id) return null;
-  const es = demoEntries(kind, String(rec.id)); if (!es.length) return null;
+  const es = demoEntries(kind, String(rec.id)).map((e) => (getActor().base === "auditor" ? auditorEntry(kind, e) : e)).filter((e) => !!e); if (!es.length) return null;
   const first = es[es.length - 1]; const last = es[0];
   const created = /\.(created|added|registered|imported|raised|drafted|requested)$/.test(first.action); // the demo log may not hold the creation
   return { ...(created ? { createdAt: demoInstant(first.at) ?? first.at, createdBy: first.actor } : {}), updatedAt: demoInstant(last.at) ?? last.at, updatedBy: last.actor };

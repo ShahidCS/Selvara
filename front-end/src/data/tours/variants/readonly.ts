@@ -71,7 +71,7 @@ export const VARIANTS: Record<string, TourVariant> = {
     title: "Your engagements' frameworks",
     steps: [
       { target: "main#content h1", title: "Your engagements' frameworks", body: "You see only the framework each of your live engagements names. On a framework's page, requirement mappings list only the controls shared with you." },
-      { target: "main#content .kpi-strip", title: "Library summary", body: "For the frameworks you see: how many there are and how many are in scope, their average readiness, open gaps (requirements not met or not assessed) and snoozed frameworks." },
+      { target: "main#content .kpi-strip", title: "Library summary", body: "For the frameworks you see: how many there are and how many are in scope, their average readiness, open gaps (requirements not met, partly met or not assessed) and snoozed frameworks." },
       { target: '[data-tour="frameworks-table"]', title: "Open a framework", body: "Click a row to see its requirements: each is met when every control mapped to it passes, and partly met when some do. Export downloads only what you see." },
       { target: '[data-tour="frameworks-table"]', title: "Compliance bands", body: "Readiness shows a band with an icon and its name: Compliant (85% and above), Largely compliant (75 to 84%), Partially compliant (65 to 74%), Non-compliant (50 to 64%) or Critically non-compliant." },
       { title: "Request evidence", body: "On a requirement, Request evidence asks a company member for evidence for it, or for a mapped control that is shared with you and needs evidence. Someone at the company reviews what is submitted." },
@@ -87,7 +87,7 @@ export const VARIANTS: Record<string, TourVariant> = {
       { target: '[data-tour="trust-pub-access"]', title: "Your access", body: "In production this shows the documents shared with you, your NDA status and your requests. You accept the NDA yourself before opening documents under NDA. Subscribe to get a notice when a document is made public." },
       { target: '[data-tour="trust-pub-controls"]', title: "Control status", body: "The current status of the security control categories the company publishes." },
       { target: '[data-tour="trust-pub-docs"]', title: "Documents", body: "Public documents open with View. For documents under NDA, click Request and give a reason of at least 10 characters; you can have one request pending. The company decides which documents to share with you." },
-      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. Anything else is sent to the security team. For anything binding, request documents under NDA." },
+      { target: '[data-tour="trust-pub-ask"]', title: "Ask a question", body: "Answers come from the published FAQ only. If there is no answer, the page says what to do next. For anything binding, request documents under NDA." },
       { title: "Good to know", body: "Sub-processors, updates and the FAQ appear when the company publishes them. You cannot change this page: the company's admins and owners manage it." },
     ],
   },

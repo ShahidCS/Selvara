@@ -28,7 +28,7 @@
    ws/exports.ts): the same scope, tab, filters and search, the module's sweeps first (as its data route), then one read-only snapshot that
    counts the view and reads it a batch at a time. A view over the export's limit is counted, not read, and the export is refused. */
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
-import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf } from "@/lib/rulesWs";
+import { ISSUE_SEVERITIES, ISSUE_STATES, localDayOf, riskRecorded } from "@/lib/rulesWs";
 import { fileCan } from "@/lib/fileAccess";
 import type { ExportFilter } from "@/lib/exportDatasets";
 import type { Deps } from "../types";
@@ -120,10 +120,10 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
   },
   risks: {
     mod: "risk", kind: "risk", key: "risks", order: "oldest", sweep: sweepRisk, // the register's sweep ends board evidence that expired (risk.ts)
-    scope: async () => ({ where: {}, auditor: false, view: plain }),
+    scope: async () => ({ where: {}, auditor: false, view: (rows) => plain(rows).map(riskRecorded) }),
     filters: {
       rating: { options: BANDS, where: (v) => ({ curBand: v }) },
-      status: eq("status"), cat: eq("cat"), team: eq("team"), jur: eq("jur"),
+      status: eq("status"), cat: eq("cat"),
       cell: { where: (v) => { // a heat-map cell: "inh|res|cur:<likelihood>:<impact>", open risks only (lib/exportDatasets.ts)
         const m = /^(inh|res|cur):([1-5]):([1-5])$/.exec(v); if (!m) invalid("Unknown heat-map cell.");
         const [l, i] = m![1] === "inh" ? ["l", "i"] : m![1] === "res" ? ["rl", "ri"] : ["curL", "curI"];
@@ -131,7 +131,7 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
       } },
       mine: { options: ["yes"], where: (_v, c) => ({ ownerId: c.actor.id }) }, // "Only mine": the person's own risks, by member id
     },
-    search: ["id", "title", "cat", "team", "desc"],
+    search: ["id", "title", "cat", "desc"],
     // open risks (not Accepted or Closed), and how many of them are in each current rating band
     kpis: () => ({ open: OPEN_RISK, ...Object.fromEntries(BANDS.map((b) => [b.toLowerCase(), { $and: [OPEN_RISK, { curBand: b }] }])) }),
   },

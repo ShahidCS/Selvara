@@ -19,7 +19,7 @@ type Focus =
 export function pickFocus(can: (mod: string) => boolean): Focus | null {
   // the same dated list as the Overview's "next in N days" caption (lib/metrics.ts)
   const withDays: { a: Row; days: number | null }[] = can("audits") ? auditsByDate() : [];
-  const pbc = (a: Row) => { const l = (Array.isArray(a.pbc) ? a.pbc : []) as Row[]; return { answered: l.filter((p) => /Provided|Accepted|Answered|Closed/i.test(str(p.status))).length, total: l.length }; };
+  const pbc = (a: Row) => { const l = (Array.isArray(a.pbc) ? a.pbc : []) as Row[]; return { answered: l.filter((p) => p.status === "Received").length, total: l.length }; };
   const soon = withDays.find((x) => x.days !== null && x.days <= 60);
   if (soon) return { kind: "audit", a: soon.a, days: soon.days, ...pbc(soon.a) };
   if (can("issues")) {

@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Icon, StatusChip } from "@/components/ui";
 import { LayerFoot } from "@/components/shell/LayerProvider";
+import { useGate } from "@/components/kit/admin/ElevateGate";
 import { PendingApprovals } from "@/components/kit/admin/PendingApprovals";
 import { LegalHoldNote } from "@/components/kit/serverRequests";
 import { heldLabels } from "@/lib/retention";
 import { useLayer } from "@/hooks/useLayer";
 import { withdrawAdminApproval } from "@/lib/adminApprovals";
-import { ELEVATE_TEXT, sodMessage, useElevation } from "@/lib/elevation";
+import { sodMessage } from "@/lib/elevation";
 import { bumpData } from "@/lib/store";
 import * as svc from "@/services/customers";
 
@@ -15,7 +16,7 @@ import * as svc from "@/services/customers";
  *  is then suspended, its admins may export for 30 days (the countdown), a cancellation in that time is approved the same way, and after it the
  *  daily job deletes its users and workspace, keeping its invoices. The production Admin Console does the same on the server (Closures). */
 export function ClosePanel({ c }: { c: any }) {
-  const L = useLayer(); const el = useElevation(); const locked = !el.active;
+  const L = useLayer(); const gate = useGate(); const locked = gate.locked;
   const cl = c.closure as svc.DemoClosure | undefined; const left = svc.closureLeft(c); const days = Math.ceil(left / 86_400_000); const holds = heldLabels(svc.customerHolds(c.id));
   const open = (cancel: boolean) => L.openModal(cancel ? `Cancel the closure of ${c.name}` : `Close ${c.name}`, (close) => <CloseForm c={c} cancel={cancel} close={close} />);
   return (
@@ -30,8 +31,8 @@ export function ClosePanel({ c }: { c: any }) {
       <PendingApprovals prefix={svc.CLOSE_KIND} title="Pending approvals (closing)" run={async (id, ok, reason) => { svc.decideClosure(id, ok, reason); bumpData(); }} withdraw={async (id) => { withdrawAdminApproval(svc.CLOSE_KIND, id); bumpData(); }} />
       {c.status !== "Closed" ? (
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-          {cl?.status === "Window" ? (left > 0 || holds.length ? <button className="btn btn-secondary" disabled={locked} title={locked ? ELEVATE_TEXT : undefined} onClick={() => open(true)}><Icon name="refresh" />Request cancellation</button> : null)
-            : <button className="btn btn-danger" disabled={locked} title={locked ? ELEVATE_TEXT : undefined} onClick={() => open(false)}><Icon name="trash" />Request closure</button>}
+          {cl?.status === "Window" ? (left > 0 || holds.length ? <button className="btn btn-secondary" disabled={locked} title={gate.title} onClick={() => open(true)}><Icon name="refresh" />Request cancellation</button> : null)
+            : <button className="btn btn-danger" disabled={locked} title={gate.title} onClick={() => open(false)}><Icon name="trash" />Request closure</button>}
         </div>
       ) : null}
     </section>

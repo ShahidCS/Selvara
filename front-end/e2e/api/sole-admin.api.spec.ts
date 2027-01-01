@@ -43,7 +43,7 @@ test("support asks for the reset of a company's only admin with the contact on r
   await staff(api, "ravi@platform.example", "Ravi Shah", "super"); const drew = await staff(api, "drew@platform.example", "Drew Hale", "support");
   const s = await as(browser, api, drew.cookie, "/admin/customers", "/admin/mfa"); const p = s.page;
   await p.getByRole("button", { name: /More actions|Actions/ }).last().click({ timeout: 30_000 }); await p.getByRole("menuitem", { name: "Request an MFA reset" }).click();
-  const box = p.getByRole("dialog", { name: "Request an MFA reset" }); await expect(box.getByText("This company has no other active admin or owner", { exact: false })).toBeVisible();
+  const box = p.getByRole("dialog", { name: "Request an MFA reset" }); await expect(box.getByText("This company has no other active Company Admin", { exact: false })).toBeVisible();
   await expect(box.getByText(/Billing contact not available\. .*last 30 days/)).toBeVisible({ timeout: 30_000 }); await accessible(p);
   if (process.env.SHOT_DIR) await box.screenshot({ path: `${process.env.SHOT_DIR}/sole-admin.png` });
   for (const c of [/Called the person back/, /A contact on record confirmed/, /Checked a government ID/, /I called this contact/, /not the person who is locked out/]) await box.getByRole("checkbox", { name: c }).check();

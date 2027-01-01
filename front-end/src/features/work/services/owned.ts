@@ -7,7 +7,7 @@ import { API_ON } from "@/lib/rbac";
 import { SERVER_ROUTES } from "@/services/sodApprovals";
 import { readAgain } from "@/services/readAgain";
 import { wsPost } from "@/services/ws";
-import { addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "./ownedDemo";
+import { addActionNoteDemo, addIssueNoteDemo, describeAiSystemDemo, markActionDoneDemo, proposeIssueClosureDemo, recordRiskReviewDemo, triageAiSignalDemo, withdrawIssueClosureDemo } from "./ownedDemo";
 
 const seg = (v: string | number) => encodeURIComponent(String(v));
 /** The demo change as a promise, so a refusal (SodError) reaches the dialog the same way as the server's. */
@@ -25,6 +25,8 @@ export const markActionDone = (riskId: string, n: number) =>
   API_ON ? wsPost(`/ws/work/owned/actions/${seg(riskId)}/${seg(n)}/done`) : demo(() => markActionDoneDemo(riskId, n));
 /** Only the fields the person changed, each with what it said when they started (`was`). When somebody changed one of them meanwhile the change
  *  is refused, and the records are read again so the person sees what the field says now. */
+export const recordRiskReview = (id: string, note: string) =>
+  API_ON ? wsPost(`/ws/work/owned/risks/${seg(id)}/reviewed`, { note }) : demo(() => recordRiskReviewDemo(id, note));
 export const describeAiSystem = (id: string, f: AiDescription & { was?: AiDescription }): Promise<unknown> =>
   API_ON ? wsPost(`/ws/work/owned/ai/${seg(id)}`, f).catch(readAgain) : demo(() => describeAiSystemDemo(id, f));
 export const triageAiSignal = (id: string, sid: string, action: "risk" | "issue" | "dismiss", reason?: string) =>

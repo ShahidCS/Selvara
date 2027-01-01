@@ -1,6 +1,8 @@
 export const money = (n: number, cur = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: cur, maximumFractionDigits: cur === "USD" ? 2 : 0 }).format(n);
 export const num = (n: number) => new Intl.NumberFormat("en-US").format(n);
+/** Typed text placed inside a longer sentence: trimmed, and ended with one full stop unless it ends with its own mark. */
+export const sentence = (s: unknown): string => { const t = String(s ?? "").trim(); return !t || /[.!?]$/.test(t) ? t : `${t}.`; };
 const p2 = (x: number) => String(x).padStart(2, "0");
 export function nowStamp(): string {
   const d = new Date();

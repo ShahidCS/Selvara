@@ -77,7 +77,7 @@ describe("risk register", () => {
     expect(r.body).toEqual({ ok: true, id: "RK-01" });
     expect(store.notices.some((n) => n.userId === owen.id && /owner of risk RK-01/.test(n.text))).toBe(true);
     const x = await riskOf(ana.cookie, "RK-01");
-    expect(x).toMatchObject({ status: "Open", review: "Draft", owner: "Owen Hart", cl: 3, ci: 4, team: "Engineering" });
+    expect(x).toMatchObject({ status: "Open", review: "Draft", owner: "Owen Hart", cl: 3, ci: 4 });
     // submit needs a mapped control
     expect((await call("POST", "ws/risks/RK-01/submit", {}, ana.cookie)).body).toEqual({ error: "Map at least one control before submitting" });
     const cid = await control(jordan.cookie);
@@ -417,7 +417,7 @@ describe("my work and overview", () => {
     const cid = await control(jordan.cookie);
     await call("POST", "ws/risks/RK-01/controls", { controlId: cid }, ana.cookie); await call("POST", "ws/risks/RK-01/submit", {}, ana.cookie);
     const wj = body<{ tasks: { title: string; path: string; decision: boolean }[] }>(await call("GET", "ws/data/actionable", {}, casey.cookie));
-    expect(wj.tasks.some((r) => /Approve risk RK-01/.test(r.title) && r.path === "/ws/risk" && r.decision)).toBe(true);
+    expect(wj.tasks.some((r) => /Approve risk RK-01/.test(r.title) && r.path === "/ws/risk/RK-01" && r.decision)).toBe(true);
     // the employee sees figures, never titles or owners
     const o = body<{ risks: { title: string; owner: string }[]; issues: { title: string; due: string }[]; controls: { title: string }[] }>(await call("GET", "ws/data/overview", {}, priya.cookie));
     expect(o.risks).toHaveLength(1); expect(o.risks[0]).toMatchObject({ title: "", owner: "" });
@@ -433,7 +433,7 @@ describe("my work and overview", () => {
     expect((await call("POST", "ws/overview/board-pack", {}, aud.cookie)).status).toBe(403); // GAP-001: an auditor's Overview offers no pack
     // a Member may export none of the pack's areas: totals only, each with its reason
     const bp = await call("POST", "ws/overview/board-pack", {}, priya.cookie);
-    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })) }]);
+    expect([bp.status, bp.body]).toEqual([200, { risks: null, issues: null, audits: null, left: ["risk", "issues", "audits"].map((mod) => ({ mod, why: "Your role does not open this module" })), of: {} }]);
     expect(log("overview.boardpack.exported")[0].cat).toBe("System");
     // the employee's figures carry no N/A reasons, names or custom requirement text
     await call("POST", "ws/frameworks/iso27001/scope", { on: true }, jordan.cookie);

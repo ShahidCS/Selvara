@@ -11,3 +11,7 @@ export const OTHER_QUESTIONNAIRE_MSG = "This browser is now signed in to another
 /** A change that does not say which questionnaire its page shows. */
 export const PORTAL_PAGE_OUTDATED = "PAGE_OUTDATED";
 export const PORTAL_PAGE_OUTDATED_MSG = "Selvara was updated after you opened this page, so nothing was saved. Copy what you typed, reload the page, then try again.";
+/** Signed in with the emailed code only: the second step comes first. It is given on the page the link from the email opens. */
+export const SECOND_STEP_FIRST = "SECOND_STEP_FIRST";
+/** The authenticator set-up shown on the page is over (10 minutes): the page offers to start it again in the same session. */
+export const MFA_SETUP_EXPIRED = "setup_expired";

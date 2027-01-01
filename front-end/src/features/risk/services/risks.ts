@@ -14,9 +14,10 @@ import {
   isoInDays, rband, riskCancelPending, riskCanApprove, riskCanEdit, riskCtrl, riskFindR, riskLog, riskMapped, riskNorm, riskOpen, riskOpenActions,
   riskResetReview, riskRevalidateAcceptance, riskScoresOf, sCur, sInh, sRes, todayIso, type RiskScores,
 } from "@/lib/risk";
+import { acceptRules, ownerMayAccept } from "@/lib/riskData";
 import { API_ON } from "@/lib/rbac";
 import {
-  RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptedBy, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
+  RISK_ACCEPT_NOT_APPROVED, RISK_ANALYST_ACCEPT_BLOCK, type RiskAwaits, RISK_EXPIRED_CLOSE, RISK_EXPIRED_SUBMIT, RISK_ONLY_ARCHIVED, RISK_OWNER_SELF, riskAcceptRoleBlock, riskAcceptSodBlock, riskAcceptedBy, riskOwnerPath, riskCloseRoleBlock, riskClosedBlock, riskCreateTreatBlock, riskOwnerRoleBlock,
   riskRequiredAuthority, RISK_CONTENT_LABEL, RISK_DESC_MAX, riskAcceptPendingBlock, riskNoDeciderText, riskContentBlock, riskContentChanged, riskContentError, type RiskContent,
 } from "@/lib/rulesWs";
 import { ROLE_LABEL } from "@/lib/rules";
@@ -25,9 +26,22 @@ const RISK_AWAITING_REVIEW = "The risk is awaiting approval. Decide the review f
 /** The role and state rules for recording an acceptance (shown on the disabled form): the role's limit (an analyst up to Medium, an owner or
  *  admin up to High; GAP-034 keeps it in the demonstration too) and no acceptance while the review is awaiting a decision. */
 export const acceptRoleBlock = (r: { review?: string; l: number; i: number; rl: number; ri: number }): string | null =>
-  (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+  (r.review === "Submitted" ? RISK_AWAITING_REVIEW : null) || riskAcceptSettingsBlock(appStore.get().role.replace(/2$/, ""), r.review) || riskAcceptRoleBlock(appStore.get().role.replace(/2$/, ""), sRes(r));
+/** Who may record it, for the person signed in: never its last editor or submitter; its owner only as the company's setting allows. */
+export const acceptPeopleBlock = (r: { owner?: unknown; lastEditedBy?: unknown; submittedBy?: unknown; l: number; i: number; rl: number; ri: number }): string | null => {
+  const isOwner = isMe(r.owner); const contributed = isMe(r.lastEditedBy) || isMe(r.submittedBy);
+  return riskOwnerPath(ownerMayAccept(), { isOwner, contributed, residual: sRes(r) }) ? null : riskAcceptSodBlock(isOwner || contributed);
+};
+/** What the company's settings refuse, in the server's words and before anyone writes a rationale (production sends them with the risks). */
+const riskAcceptSettingsBlock = (role: string, review?: string): string | null => {
+  const c = acceptRules(); if (!c) return null;
+  return role === "analyst" && !c.analystMay ? RISK_ANALYST_ACCEPT_BLOCK : c.needsApproved && review !== "Approved" ? RISK_ACCEPT_NOT_APPROVED : null;
+};
 import roles from "@/data/roles.json";
 import { notifyDemo } from "@/lib/demoNotices";
+import { tellDemo } from "@/lib/demoTell";
+import { acceptanceEndedText, riskReviewBlock } from "@/lib/riskReview";
+import { recordReviewDemo } from "@/lib/riskReviewDemo";
 import { selfReason } from "@/lib/grcSod";
 import { apiFetch, viaApi } from "@/services/http";
 import { wsPost } from "@/services/ws";
@@ -121,6 +135,12 @@ export function saveScores(id: string, scores: Partial<RiskScores>, o: { expect?
     return { ok: true, before, changed, invalidated: invalidated || "", reviewReset };
   }, () => post<Res<ScoresSaved>>(`/risks/${enc(id)}/scores`, { scores, ...(o.expect ? { expect: o.expect } : {}), ...(o.undo ? { undo: true } : {}) }));
 }
+/** Owner decision 2026-12-29: the risk's owner records a review that changed nothing (lib/riskReview.ts, the server's rule). */
+export function recordReview(id: string, noteIn: string): Promise<Res<{ reviewed: string }>> {
+  return viaApi<Res<{ reviewed: string }>>(() => recordReviewDemo(riskFindR(id), noteIn), () => post<Res<{ reviewed: string }>>(`/risks/${enc(id)}/reviewed`, { note: noteIn }));
+}
+/** Why the signed-in person cannot record a review of this risk (null: they may; undefined: they do not own it). */
+export const reviewBlock = (r: any): string | null | undefined => (isMe(r.owner) ? riskReviewBlock(r) : undefined);
 export function mapControl(id: string, cid: string): Promise<Res<{ reviewReset: boolean }>> {
   return viaApi<Res<{ reviewReset: boolean }>>(() => {
     if (!edit()) return DENIED;
@@ -188,6 +208,7 @@ export function approveRisk(id: string): Promise<Res> {
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     assertNotSelf("you edited or submitted this risk, so a different person must approve it", r.lastEditedBy, r.submittedBy);
     r.review = "Approved"; r.approvedBy = getActor().name; r.approvedAt = todayIso(); if (r.status === "In review") r.status = "Open"; riskLog(r, "Approved");
+    tellDemo([r.submittedBy, r.owner], "risk", `/ws/risk/${r.id}`, `${getActor().name} approved risk ${r.id} ${String(r.title).slice(0, 80)}.`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/approve`, {}));
 }
@@ -197,6 +218,7 @@ export function requestChanges(id: string, noteIn: string): Promise<Res> {
     const note = clampText(noteIn, 500); if (!note) return { ok: false, msg: "A note is required to request changes" };
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     r.review = "Changes requested"; riskLog(r, "Changes requested: " + note);
+    tellDemo([r.submittedBy, r.owner], "risk", `/ws/risk/${r.id}`, `${getActor().name} asked for changes to risk ${r.id}: ${note.slice(0, 120)}`);
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/request-changes`, { note: noteIn }));
 }
@@ -205,8 +227,8 @@ export interface AcceptInput { why: string; until: string; comp: string; board?:
 /** Accept a risk (also an Expired one, GAP-033). Residual <= 15: named as the recorder and their role, within their role's limit, effective at once.
  *  Residual > 15: Board approval evidence is mandatory; it is recorded here and becomes effective only after a SECOND person verifies it
  *  (approvals engine, kind "risk.board-evidence"). Throws SodError for segregation-of-duties / role failures. */
-export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: boolean; approvalId: string }>> {
-  return viaApi<Res<{ pending: boolean; approvalId: string }>>(() => {
+export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>> {
+  return viaApi<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND;
     if (!riskOpen(r)) return { ok: false, msg: "This risk is already accepted or closed." };
@@ -232,9 +254,9 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
       });
       r.pendingAcceptance = { by: BOARD, at: todayIso(), until, note: why, comp, recordedBy: me, recordedRole: rec.label, required: BOARD, score: sc, board: e, approvalId: ap.id };
       riskLog(r, "Board evidence " + e.ref + " recorded for acceptance; awaiting verification (" + ap.id + ")");
-      deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, "/ws/risk"));
+      deciders.forEach((x) => notifyDemo(x, `${me} recorded Board evidence for risk ${r.id} ${String(r.title).slice(0, 80)} that waits for your decision.`, `/ws/risk/${r.id}`));
       wsLog("risk.board-evidence.recorded", r.id + " — Board ref " + e.ref + " (" + e.date + ", " + e.body + "), approval " + ap.id, "Risk");
-      return { ok: true, pending: true, approvalId: ap.id };
+      return { ok: true, pending: true, approvalId: ap.id, awaiting: "board" };
     }
     const required = riskRequiredAuthority(sc);
     const roleBad = riskAcceptRoleBlock(getActor().base, sc); if (roleBad) throw new SodError(roleBad); // GAP-034: the role's limit, as the server
@@ -245,7 +267,7 @@ export function acceptRisk(id: string, f: AcceptInput): Promise<Res<{ pending: b
     riskLog(r, "Risk accepted by " + rec.by + " (the " + rband(sc).name + " residual requires " + required + ")");
     wsLog("risk.accepted", r.id + " — " + rec.by + " (residual " + sc + ", band requires " + required + ")", "Risk");
     return { ok: true, pending: false };
-  }, () => post<Res<{ pending: boolean; approvalId: string }>>(`/risks/${enc(id)}/accept`, f));
+  }, () => post<Res<{ pending: boolean; approvalId: string; awaiting: RiskAwaits }>>(`/risks/${enc(id)}/accept`, f));
 }
 /** Make a verified Board acceptance effective (called when its approval is Approved). Idempotent. */
 function finalizeBoardAcceptance(r: any): void {
@@ -277,10 +299,11 @@ export function decideBoardEvidence(id: string, decision: "approve" | "reject", 
     if (decision === "approve") {
       const ap = approveReq(p.approvalId, reason);           // engine: second person, approver role, not the requester or a forbidden person
       wsLog("risk.board-evidence.verified", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
-      if (ap.status === "Approved") finalizeBoardAcceptance(r);
+      if (ap.status === "Approved") { finalizeBoardAcceptance(r); if (r.status === "Accepted") tellDemo([p.recordedBy], "risk", `/ws/risk/${r.id}`, `${getActor().name} verified the Board evidence ${p.board.ref} for risk ${r.id}. The risk is accepted.`); }
     } else {
       rejectReq(p.approvalId, reason);
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " rejected: " + reason);
+      tellDemo([p.recordedBy], "risk", `/ws/risk/${r.id}`, `${getActor().name} rejected the Board evidence ${p.board.ref} for risk ${r.id}: ${reason.slice(0, 120)}`);
       wsLog("risk.board-evidence.rejected", r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
     return { ok: true };
@@ -319,7 +342,7 @@ export function syncBoardEvidence(): void {
     if (!ap) return;
     if (ap.status === "Approved") finalizeBoardAcceptance(r);
     else if (ap.status !== "Pending") {
-      if (ap.status === "Expired") notifyDemo(String(p.recordedBy), `Nobody decided the acceptance you recorded for risk ${r.id} ${String(r.title).slice(0, 80)} in time, so it did not take effect. Record it again if the risk is still to be accepted.`, "/ws/risk");
+      if (ap.status === "Expired") notifyDemo(String(p.recordedBy), `Nobody decided the acceptance you recorded for risk ${r.id} ${String(r.title).slice(0, 80)} in time, so it did not take effect. Record it again if the risk is still to be accepted.`, `/ws/risk/${r.id}`);
       delete r.pendingAcceptance; riskLog(r, "Board evidence " + p.board.ref + " " + ap.status.toLowerCase() + "; acceptance not effective");
       wsLog("risk.board-evidence." + ap.status.toLowerCase(), r.id + " — Board ref " + p.board.ref + ", approval " + p.approvalId, "Risk");
     }
@@ -329,8 +352,10 @@ export function reopenRisk(id: string, reason = ""): Promise<Res> {
   return viaApi<Res>(() => {
     if (!edit()) return DENIED;
     const r = riskFindR(id); if (!r) return NOT_FOUND; notClosed(r);
-    if (r.status === "Expired") { retireExpired(r, "reopened by " + getActor().name); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
+    const acc = r.acceptance; const then = reason.trim() ? "reopened: " + clampText(reason, 300) : "reopened by " + getActor().name;
+    if (r.status === "Expired") { retireExpired(r, then); if (r.pendingAcceptance) riskCancelPending(r, "risk reopened"); } // GAP-033
     r.status = "Open"; r.treat = "Mitigate"; delete r.acceptance; touch(r); riskLog(r, "Risk reopened");
+    if (acc) tellDemo([r.owner, acc.recordedBy], "risk", `/ws/risk/${r.id}`, acceptanceEndedText(r, then));
     return { ok: true };
   }, () => post<Res>(`/risks/${enc(id)}/reopen`, { reason }));
 }

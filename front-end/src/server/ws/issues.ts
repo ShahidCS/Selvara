@@ -9,13 +9,14 @@
    is assigned to them or a closure is decided. */
 import { leadsProgramme } from "@/lib/duties";
 import { approvalBlock } from "@/lib/rules";
+import { NO_CLOSURE_VERIFIER } from "@/lib/requestPath";
 import {
   ISSUE_CLOSE_TTL_H, ISSUE_SEVERITIES, ISSUE_STATES, ISSUE_WORK_ACTION, isHighSeverity, isoDayOf, closureSignedOff, issueContentBlock, issueCoreBlock, issueDeleteBlock, issueDueText, issueHasWork, issueReasonBlock,
   issueWriteBlock, localDayOf, roleBlock,
-  archivedControlBlock, recordTitleBlock,
+  archivedControlBlock, closureRejectedText, recordTitleBlock, type ClosureRejection,
 } from "@/lib/rulesWs";
 import type { Deps } from "../types";
-import { approvalsView, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
+import { approvalsView, approversFor, assertApprovers, invalid, membersOf, missing, modAllowed, namesOf, ok, refuse, str, sweepApprovals, tellAboutRecord, txt, wsRoute, type Member, type WsHelpers, baseOf } from "./common";
 import { workOwner } from "./risk";
 import type { Actor, Rec, RecordAuditEntry, WsTx } from "./store";
 
@@ -24,6 +25,7 @@ export interface Issue {
   tasks: { text: string; done: boolean }[]; rootCause: string; corrective: string; linkedControls: string[]; linkedRisks: string[];
   closure?: { approvalId: string; by: string; byId: string; at: string; note: string };
   verification?: { by: string; at: string; note: string; approvalId: string; proposedBy: string };
+  rejected?: ClosureRejection;
   source?: string;
   /** BP-001: the direct closure in force (Low and Medium), as `verification` is for a verified one. */
   closedBy?: { by: string; byId: string; at: string };
@@ -55,15 +57,16 @@ async function pendingOf(t: WsTx, x: Issue) {
   return a && a.status === "Pending" && a.expiresAt > t.now ? a : null;
 }
 /** Creates an issue (also used by other modules: an audit finding, an AI signal, an automation rule). */
-export async function createIssueIn(t: WsTx, f: { title: string; sev: string; owner: { id: string; name: string }; dueDate: string; source?: string }) {
+export async function createIssueIn(t: WsTx, f: { title: string; sev: string; owner: { id: string; name: string }; dueDate: string; source?: string; control?: string }) {
   const id = `R-${await t.next("issue", 60)}`;
   const x: Issue = {
     id, title: f.title, sev: f.sev, status: "Open", owner: f.owner.name, ownerId: f.owner.id, dueDate: f.dueDate, createdBy: t.actor.name, createdById: t.actor.id,
-    tasks: [], rootCause: "", corrective: "", linkedControls: [], linkedRisks: [], ...(f.source ? { source: f.source } : {}),
+    tasks: [], rootCause: "", corrective: "", linkedControls: f.control ? [f.control] : [], linkedRisks: [], ...(f.source ? { source: f.source } : {}),
   };
   await t.insert("issue", id, x);
   await t.audit("issue.created", `${id} (${f.sev}) by ${t.actor.name}`, "Control");
-  if (f.owner.id !== t.actor.id) await t.notify(f.owner.id, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
+  if (f.control) await t.audit("issue.linked", `${id} → ${f.control}`, "Control");
+  await tellAboutRecord(t, [f.owner.id], "issues", `/ws/issues/${id}`, `${t.actor.name} assigned you issue ${id} ${f.title.slice(0, 80)} (due ${f.dueDate}).`);
   return x;
 }
 /** GAP-023: an audit finding accepted as this issue (its source `AUD-nn/F-n`) follows the issue: Closed when the issue is closed (moved to
@@ -91,18 +94,23 @@ async function auditEntryOf(t: WsTx, id: string, match: (e: RecordAuditEntry) =>
 }
 /** The pending closure of an issue, if any (a request that has not run out). */
 export const pendingClosureOf = pendingOf;
+const CLOSURE = { kind: "issue.close", approverRoles: ["admin", "owner", "analyst"] };
+/** The active members who could verify a closure this person proposes. */
+export const closureDeciders = (d: Deps, me: Actor): Promise<Member[]> => approversFor(d, me, "issues", CLOSURE);
 /** Proposes closing the issue: a four-eyes request `issue.close` that a different person verifies (never the owner or the proposer).
  *  `anySeverity` (GAP-028): the owner proposing from My Work, whose role cannot move the status, may propose closing a Low or Medium
- *  issue too; `via` is added to the audit entry. */
-export async function proposeClosureIn(t: WsTx, rec: Rec<Issue>, noteIn: unknown, opts: { anySeverity?: boolean; via?: string } = {}) {
+ *  issue too; `via` is added to the audit entry. `deciders`: closureDeciders, read before the unit of work (connGuard.ts); with none left it
+ *  is refused, because nobody could verify it. */
+export async function proposeClosureIn(t: WsTx, rec: Rec<Issue>, noteIn: unknown, deciders: readonly Member[], opts: { anySeverity?: boolean; via?: string } = {}) {
   const x = rec.data;
   if (x.status === "Closed") invalid("Already closed.");
   if (await pendingOf(t, x)) invalid("A closure is already awaiting verification.");
   if (!opts.anySeverity && !isHighSeverity(x.sev)) invalid("Only High/Critical issues need verification; move the status directly.");
   const note = txt(noteIn, 500); if (note.length < 10) invalid("A description of the fix of at least 10 characters is required.");
+  assertApprovers(t.actor, deciders, { ...CLOSURE, forbid: [x.ownerId], needs: 1, none: NO_CLOSURE_VERIFIER });
   const a = await t.request({ kind: "issue.close", title: `Verify closure of ${x.id} ${x.title}`.slice(0, 200), subject: x.id, payload: { issueId: x.id, note }, needs: 1,
     approverRoles: ["admin", "owner", "analyst"], forbid: [x.ownerId].filter(Boolean), ttlMs: ISSUE_CLOSE_TTL_H * 3600_000 });
-  x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note };
+  x.closure = { approvalId: a.id, by: t.actor.name, byId: t.actor.id, at: isoDayOf(t.now), note }; delete x.rejected;
   await t.update("issue", rec.id, x, rec.version);
   await t.audit("issue.closure.proposed", `${x.id} (${x.sev}) ${a.id} by ${t.actor.name}${opts.via ? `; ${opts.via}` : ""}`, "Control");
   return a.id;
@@ -127,9 +135,9 @@ export async function issueNoteIn(t: WsTx, rec: Rec<Issue>, textIn: unknown, via
 export function issueRoutes(h: WsHelpers) {
   const tx = <T,>(d: Deps, c: { actor: Actor }, w: (t: WsTx) => Promise<T>) => d.ws.tx(c.actor, d.now(), w);
   /** `members`: the company's members, read before the unit of work (connGuard.ts) for the actions that need them. */
-  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { members?: boolean; /** BP-003: decides a request (common.ts wsRoute) */ decides?: boolean } = {}) => wsRoute(h, "issues", async (d, r, c) => {
+  const write = (fn: (d: Deps, t: WsTx, rec: Rec<Issue>, b: Record<string, unknown>, p: string[], members: Member[]) => Promise<unknown>, opts: { members?: boolean; /** the members who could verify a closure instead (closureDeciders) */ deciders?: boolean; /** BP-003: decides a request (common.ts wsRoute) */ decides?: boolean } = {}) => wsRoute(h, "issues", async (d, r, c) => {
     refuse(opts.decides && leadsProgramme(c.actor.duties ?? [], c.actor.tier ?? "standard") ? null : issueWriteBlock(c.actor.role));
-    const members = opts.members ? await membersOf(d, c.actor) : [];
+    const members = opts.members ? await membersOf(d, c.actor) : opts.deciders ? await closureDeciders(d, c.actor) : [];
     return tx(d, c, async (t) => { await sweepApprovals(t, ISSUE_KINDS); const rec = await load(t, r.path[2]); const out = await fn(d, t, rec, r.body, r.path, members); return ok(out ?? true); });
   }, { decides: opts.decides });
 
@@ -146,7 +154,11 @@ export function issueRoutes(h: WsHelpers) {
     const sev = (ISSUE_SEVERITIES as readonly string[]).includes(String(r.body.sev)) ? String(r.body.sev) : "High";
     const owner = await workOwner(d, c.actor, { id: r.body.ownerId, name: r.body.owner }, "issues");
     const dueDate = dueOf(r.body.due, d.now());
-    return tx(d, c, async (t) => ok({ id: (await createIssueIn(t, { title, sev, owner, dueDate })).id }));
+    const about = str(r.body.control, 40); // opened from a failing control: linked to it at once, by the rule of the link below
+    return tx(d, c, async (t) => {
+      if (about) refuse(archivedControlBlock(((await t.get<{ id: string; archived?: unknown }>("control", about)) ?? missing("Control"))!.data));
+      const x = await createIssueIn(t, { title, sev, owner, dueDate, control: about || undefined }); return ok({ id: x.id });
+    });
   });
   const update = wsRoute(h, "issues", async (d, r, c) => {
     refuse(issueWriteBlock(c.actor.role));
@@ -173,7 +185,7 @@ export function issueRoutes(h: WsHelpers) {
       x.title = title; x.sev = sev; if (owner) { x.owner = owner.name; x.ownerId = owner.id; } x.dueDate = dueDate;
       await t.update("issue", rec.id, x, rec.version);
       await t.audit("issue.updated", `${x.id}` + (core ? ` core fields ${was} → ${x.sev}/${x.owner}/${x.dueDate} by ${c.actor.name}` : " title"), "Control");
-      if (owner && owner.id !== c.actor.id && owner.id !== prevOwner) await t.notify(owner.id, `${c.actor.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
+      if (owner && owner.id !== prevOwner) await tellAboutRecord(t, [owner.id], "issues", `/ws/issues/${x.id}`, `${c.actor.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
       return ok(true);
     });
   });
@@ -189,7 +201,7 @@ export function issueRoutes(h: WsHelpers) {
     const from = x.owner; x.owner = to!.name; x.ownerId = to!.id;
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.owner.changed", `${x.id}: ${from} → ${x.owner} by ${me.name}`, "Control");
-    if (to!.id !== me.id) await t.notify(to!.id, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
+    await tellAboutRecord(t, [to!.id], "issues", `/ws/issues/${x.id}`, `${me.name} assigned you issue ${x.id} ${x.title.slice(0, 80)}.`);
     return { owner: x.owner };
   }, { members: true });
   const status = write(async (_d, t, rec, b) => {
@@ -213,14 +225,14 @@ export function issueRoutes(h: WsHelpers) {
         reopenedBy: me.name, reopenedById: me.id, reopenedAt: isoDayOf(t.now), reason });
       delete x.verification; delete x.closure; delete x.closedBy;
     }
-    if (to === "Closed") x.closedBy = { by: me.name, byId: me.id, at: isoDayOf(t.now) };
+    if (to === "Closed") { x.closedBy = { by: me.name, byId: me.id, at: isoDayOf(t.now) }; delete x.rejected; }
     x.status = to; x.progressed = true; await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.status.changed", `${x.id}: ${was} → ${to} by ${me.name}${to === "Closed" && x.createdById === me.id ? " (closer is the creator)" : ""}${reason ? `; reason: ${reason}` : ""}${verified ? "; earlier verification kept in the closure history" : ""}`, "Control");
     if (to === "Closed") await followFinding(t, x, true, "closed");
     else if (was === "Closed") await followFinding(t, x, false, "reopened");
     return { from: was };
   });
-  const propose = write(async (_d, t, rec, b) => proposeClosureIn(t, rec, b.note));
+  const propose = write(async (_d, t, rec, b, _p, deciders) => proposeClosureIn(t, rec, b.note, deciders), { deciders: true });
   const decideClosure = write(async (_d, t, rec, b) => {
     const x = rec.data; const me = t.actor; const a = await pendingOf(t, x); if (!a) invalid("No closure is awaiting verification.");
     const decision = str(b.decision, 10); if (decision !== "verify" && decision !== "reject") invalid("Choose verify or reject.");
@@ -230,7 +242,8 @@ export function issueRoutes(h: WsHelpers) {
     if (decision === "reject") {
       await t.setApproval(a!.id, "Rejected", note); await t.audit("approval.issue.close.rejected", `${a!.title} (${a!.id}); reason: ${note}`, "Approval");
       await t.audit("issue.closure.rejected", `${x.id} ${a!.id} by ${me.name}: ${note}`, "Control");
-      await t.notify(x.closure!.byId, `${me.name} rejected the closure of issue ${x.id}: ${note.slice(0, 120)}`);
+      x.rejected = { by: me.name, at: isoDayOf(t.now), note }; await t.update("issue", rec.id, x, rec.version);
+      await tellAboutRecord(t, [x.closure!.byId], "issues", `/ws/issues/${x.id}`, closureRejectedText(me.name, x.id, note));
       return false;
     }
     await t.vote(a!.id, note); await t.setApproval(a!.id, "Approved", note);
@@ -239,7 +252,7 @@ export function issueRoutes(h: WsHelpers) {
     await t.update("issue", rec.id, x, rec.version);
     await t.audit("issue.closed.verified", `${x.id} (${x.sev}): ${from} → Closed; proposed by ${x.closure!.by}, verified by ${me.name} (${a!.id})`, "Control");
     await followFinding(t, x, true, "closed after the fix was verified");
-    if (x.closure!.byId !== me.id) await t.notify(x.closure!.byId, `${me.name} verified the fix and closed issue ${x.id}.`);
+    await tellAboutRecord(t, [x.closure!.byId], "issues", `/ws/issues/${x.id}`, `${me.name} verified the fix and closed issue ${x.id}.`);
     return true;
   }, { decides: true });
   const withdraw = wsRoute(h, "issues", async (d, r, c) => tx(d, c, async (t) => { await withdrawClosureIn(t, await load(t, r.path[2])); return ok(true); }));

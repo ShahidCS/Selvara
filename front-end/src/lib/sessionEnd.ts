@@ -77,6 +77,13 @@ function aboutDialog(dialog: Element, from: string, typing: HTMLInputElement | H
   let h = 5381; for (const c of shows.join("\n")) h = (Math.imul(h, 33) ^ c.codePointAt(0)!) >>> 0;
   return h.toString(36);
 }
+/** Whether something on the page must not be disturbed: a form with unsaved changes, text typed and not saved, a field being typed in, or a
+ *  dialog. The page reads its records again by itself only when there is none (lib/refresher.ts). */
+export function workInProgress(): boolean {
+  if (openDrafts > 0 || document.querySelector('[role="dialog"]')) return true;
+  const at = document.activeElement; if (at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !isTick(at))) return true;
+  return [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some((el) => !isSearch(el) && !!el.value && (typed.has(el) || !!el.closest(".field.prefilled")));
+}
 /** Every text in a request's body, trimmed. */
 export function textsIn(body: unknown, out = new Set<string>()): Set<string> {
   if (typeof body === "string" || typeof body === "number") out.add(String(body).trim());

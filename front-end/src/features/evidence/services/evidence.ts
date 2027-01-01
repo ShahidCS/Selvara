@@ -1,13 +1,14 @@
 /* Evidence API stubs. Contract: docs/security/SOD_MATRIX.md section 3 (Evidence). Mock mode performs the in-memory DATA mutation and writes wsLog;
  * rules live here (SodError, deny by default) and the UI mirrors them through the `whyCannot*` helpers. In http mode each call goes to the
  * (not yet existing) API, which must re-validate every field, enforce authorization, scan/store uploaded files and own review/deletion state. */
-import { isEvidenceKind } from "@/lib/rulesWs";
+import { isEvidenceKind, manageAuditBlock } from "@/lib/rulesWs";
+import { erShareFor } from "@/lib/evidenceRequests";
 import { DATA } from "@/lib/data";
 import { API_ON, ROLES } from "@/lib/rbac";
 import { nowStamp } from "@/lib/format";
 import { sizeText } from "@/lib/uploadPolicy";
 import { wsLog } from "@/lib/audit";
-import { getActor, SodError } from "@/lib/sod";
+import { getActor, isSamePerson, SodError } from "@/lib/sod";
 import { getApproval, requestApproval, sweepExpired, withdraw as engineWithdraw } from "@/lib/approvals";
 import { approve as engineApprove, reject as engineReject } from "@/lib/approverReason";
 import { decisionWhy } from "@/lib/decisionWhy";
@@ -16,10 +17,13 @@ import { viaApi } from "@/services/http";
 import { wsPatch, wsPost, wsUpload } from "@/services/ws";
 import { assertEvidenceOpen, assertNotFrozen, scoped } from "@/services/audits";
 import { evidenceFilesBlock, keepAccepted, unscannedFiles } from "@/lib/evidenceVersions";
-import { archivedControlBlock, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
+import { archivedControlBlock, EVIDENCE_REVIEWER_ROLES, EVIDENCE_DELETE_REASONS, EVIDENCE_ERROR_DAYS, EVIDENCE_HOLD_BLOCK, EVIDENCE_REMOVE_NOTE, evidenceDecideDeleteBlock, evidenceDeleteReason, evidenceFileRemoveBlock, evidenceRequestDeleteBlock, evidenceRetentionBlock, evidenceReviewBlock, evidenceReviewerRoleBlock, evidenceWriteBlock } from "@/lib/rulesWs";
 import { demoSuspended } from "@/lib/teamRoles";
 import { legalHoldOn, retentionMonthsOf } from "@/lib/legalHold";
 import { onEvidenceReviewedDemo, requestReviewBlock } from "@/services/evidenceRequests";
+import { assertDeciders } from "@/services/deciders";
+import { tellDemo } from "@/lib/demoTell";
+import { NO_OTHER_ADMIN, evidenceRejectedText } from "@/lib/requestPath";
 import { evidenceStoppedDemo } from "@/services/evidenceBacking";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -149,14 +153,16 @@ export function reviewEvidence(id: string, decision: "Accepted" | "Rejected", no
     e.review = { status: decision, by: getActor().name, at: today(), note: n }; if (decision === "Accepted") delete e.accepted;
     const open = decision === "Accepted" ? unscannedFiles(e) : 0;
     wsLog("evidence." + (decision === "Accepted" ? "accepted" : "rejected"), `${e.id} v${e.ver} by ${e.review.by} (collector ${e.by})${late}${open ? `; ${open} file${open === 1 ? "" : "s"} not scanned for malware, confirmed by the reviewer` : ""}`, "Control");
-    onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
-    return e;
+    const { returned, toShare } = onEvidenceReviewedDemo(e, decision, n); // WS4: closes or returns the request it answers
+    if (decision === "Rejected" && !returned.some((x) => isSamePerson(x, e.by))) tellDemo([e.by], "evidence", `/ws/evidence/${enc(id)}`, evidenceRejectedText(getActor().name, e, n)); // the assignee of a request is told there
+    return toShare.length ? { ...e, ...erShareFor(toShare, !manageAuditBlock(getActor().base)) } : e;
   }, () => send<any>("POST", `/evidence/${enc(id)}/review`, { decision, note, ...(unscannedAck ? { unscannedAck } : {}), seen: findEvidence(id)?._v }));
 }
 /** Step 1 of deletion: an admin requests it with a reason. Nothing is deleted until a DIFFERENT admin approves. */
 export function requestDelete(id: string, reason: string, category = "retention") {
   return viaApi(() => {
     const e = need(id); guard(whyCannotRequestDelete(e)); assertNotFrozen("evidence", id, "deletion request");
+    assertDeciders(["admin"], [], NO_OTHER_ADMIN);
     const r = reasonText(reason, 15, "A deletion reason");
     const cat = evidenceDeleteReason(category); const rule = deleteRetention(e, cat); guard(rule.block);
     const a = requestApproval({ kind: "evidence.delete", title: `Delete evidence ${e.id} ${e.name}`, subject: e.id, payload: { evidenceId: e.id, reason: r, category: cat }, needs: 1, approverRoles: ["admin"], ttlHours: 72 });
@@ -235,6 +241,9 @@ export function createVersion(id: string, note: string) {
 
 /** Whether the named reviewer is not an active member (suspended, or gone), so someone else must be named. */
 export const reviewerInactive = (e: any): boolean => !!e.reviewer?.name && (API_ON ? e.reviewer.inactive === true : demoSuspended(e.reviewer.name));
+/** Who is offered as a reviewer: the roles that review evidence (GAP-013). A contributor to one of the items is refused by the service for that item. */
+export const reviewerPick = () => ({ label: "Reviewer", roles: EVIDENCE_REVIEWER_ROLES, help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence, and is not the assignee of a request it answers. They are told, and decide with the usual review rules.",
+  demoPeople: ROLES.filter((r) => r.tenant && !evidenceReviewerRoleBlock(r.person, r.id.replace(/2$/, "")) && !demoSuspended(r.person)).map((r) => r.person).sort() });
 /** WS3 (decision D6): the demonstration build's reviewer assignment for one evidence item (the Evidence list's bulk "Assign reviewer"), with
  *  the server's rules: a writer assigns; the reviewer is a company admin, owner or risk analyst (GAP-013) and never a contributor (collector, versioner, uploader);
  *  accepted evidence needs no reviewer. Production runs POST ws/bulk/evidence.reviewer (each item through POST ws/evidence/<id>/reviewer). */

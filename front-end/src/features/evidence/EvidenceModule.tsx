@@ -4,9 +4,9 @@ import { DataTable, Icon, KpiStrip, KpiTile, Page, Segmented, type DTColumn, Per
 import { DATA } from "@/lib/data";
 import { useApp, useData } from "@/lib/store";
 import { useGo, useRoute } from "@/lib/route";
-import { assignReviewerDemo, evInit, pendingDelete, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
+import { assignReviewerDemo, evInit, pendingDelete, reviewerPick, whyCannotWrite, EVIDENCE_TYPES, REVIEW_STATES } from "@/features/evidence/services/evidence";
 import { useTableExport } from "@/components/kit/TableExport";
-import { demoPeople, openBulkAssign } from "@/components/kit/BulkAssign";
+import { openBulkAssign } from "@/components/kit/BulkAssign";
 import { useLayer } from "@/hooks/useLayer";
 import { runBulk } from "@/services/bulk";
 import { EvidenceDetail, ReviewChip } from "./EvidenceDetail";
@@ -82,7 +82,7 @@ function EvidenceList() {
               ...(hasRole(role, "admin", "owner") ? [{ key: "files", label: "Files", options: [WITHOUT_FILE], get: (e: Ev) => (acceptedWithoutFile(e) ? WITHOUT_FILE : ""), more: true }] : [])]}
             onOpen={(e) => go(`/ws/evidence/${encodeURIComponent(e.id)}`)} export={exportEv}
             bulk={writeWhy ? undefined : [{ label: "Assign reviewer", icon: "user", run: (rows) => openBulkAssign(L, { title: "Assign reviewer", noun: rows.length === 1 ? "evidence item" : "evidence items", ids: rows.map((e: Ev) => String(e.id)),
-              pick: { label: "Reviewer", help: "A company admin, owner or risk analyst who did not collect, version or attach to the evidence. They are told, and decide with the usual review rules.", demoPeople: demoPeople() },
+              pick: reviewerPick(),
               run: ({ person }) => runBulk("evidence.reviewer", "Evidence: assign reviewer", rows.map((e: Ev) => String(e.id)), { reviewerId: person!.id }, (id) => assignReviewerDemo(id, person!.name)) }) }]} />
         </div>
       </div>
@@ -154,7 +154,7 @@ function OverdueSetting() {
   const save = async (v: string) => {
     if (!erOverdueAtOf(v)) { setErr("Enter a time from 00:00 to 23:59."); return; }
     setErr("");
-    try { const r = await setOverdueAt(v); modeSaved(); timeSaved(); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
+    try { const r = await setOverdueAt(v); modeSaved(v === "end-of-day" ? v : "time"); timeSaved(); L.toast(r.overdueAt === "end-of-day" ? "Overdue from the end of the due day" : `Overdue from ${r.overdueAt} on the due day`); }
     catch (e) { setErr(apiMessage(e, "Could not save the setting.")); }
   };
   const pick = (m: "end-of-day" | "time") => { setMode(m); if (m === "end-of-day") void save("end-of-day"); };

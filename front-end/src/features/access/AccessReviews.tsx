@@ -19,7 +19,7 @@ export function AccessReviews({ canAct }: { canAct: boolean }) {
     try {
       const r = await svc.completeReview(rid);
       if (!r) { L.toast("This review cannot be completed yet", false); bumpData(); return; }
-      L.toast("Review completed, " + r.revoked + " of " + r.revocations + " revocation(s) applied"); bumpData();
+      L.toast(svc.reviewDoneText(r)); bumpData();
     } catch (e) { L.toast(sodMessage(e, "Could not complete the review"), false); }
   };
   const block = (rv: { accounts: { level: string; system: string }[] }) => (svc.reviewHasPrivileged(rv) ? sodReason("a review with privileged accounts must be completed by someone other than its creator", svc.reviewCreator(rv)) : null);

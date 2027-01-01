@@ -7,23 +7,27 @@
      expires unissued (audited).
    - Webhooks are real (server/ws/webhooks.ts): signed, SSRF-safe deliveries of company events with a delivery log. A webhook needs a second
      admin's approval; its signing secret is shown once to the admin who asked for it. A paused webhook delivers nothing, tests included.
-   - Custom tests evaluate the events pushed for their target: the latest event's status gives Pass or Fail ("No data" when none arrived, or
-     when it is older than EVENT_MAX_AGE_DAYS). A test runs when an event for its target arrives; no job runs them. A test saved before with
+   - Custom tests evaluate the events pushed for their target: the latest pass or fail gives the result, which stays until a newer one arrives
+     ("No data" when none arrived, or when it is older than EVENT_MAX_AGE_DAYS); an event that only informs changes nothing. A test runs when an event for its target arrives; no job runs them. A test saved before with
      another schedule runs when an admin presses Run (BP-018, lib/customTests.ts).
    - Deleting a webhook or revoking a key withdraws its pending approval. Everything is in the company's audit log. */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
-import { recordTitleBlock } from "@/lib/rulesWs";
-import { isSafeWebhookUrl, logSafeUrl } from "@/lib/security";
+import { eventResult, eventTooOld, ON_PUSH, SCHEDULE_REFUSED, TEST_SCHEDULES } from "@/lib/customTests";
+import { recordTitleBlock, riskRecorded } from "@/lib/rulesWs";
+import { logSafeUrl } from "@/lib/security";
+import { webhookApprovalBlock, webhookUrlBlock } from "@/lib/webhookUrl";
 import { policyBaseStatus } from "@/lib/policyStatus";
 import type { Req, Res } from "../core";
 import type { Deps } from "../types";
-import { approvalsView, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
+import { approvalsView, approversFor, assertApprovers, err, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./common";
 import { pendingOf, registerFourEyes } from "./foureyes";
 import { lapseEmergencies } from "./policies";
 import { WsConflict, type Actor, type WsTx } from "./store";
 import { deliverOne, seal, unseal, WEBHOOK_EVENTS, type Webhook } from "./webhooks";
 import { companyClosing, NOT_AVAILABLE } from "../closing";
+import { logFailure } from "../errors";
+import { CREATOR_LEFT } from "@/lib/apiKeys";
+import { NO_OTHER_ADMIN } from "@/lib/requestPath";
 
 export const KEY_SCOPES = ["Read", "Read/Write"];
 export const KEY_DAYS = [30, 90, 365];
@@ -31,7 +35,7 @@ export const REVEAL_MIN = 60; const EVENT_CAP = 200; export const V1_PER_HOUR = 
 const API_KINDS = ["api.key", "api.webhook"]; const TTL = 24 * 3600_000;
 export const V1_COLLECTIONS: Record<string, string> = { controls: "control", risks: "risk", issues: "issue", policies: "policy", vendors: "vendor", evidence: "evidence", "ai-systems": "ai-system" };
 
-export interface ApiKey { id: string; label: string; scope: string; days: number; status: "Requested" | "Active" | "Approved" | "Revoked" | "Expired"; prefix: string; hash?: string; createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number }
+export interface ApiKey { id: string; label: string; scope: string; days: number; status: "Requested" | "Active" | "Approved" | "Revoked" | "Expired"; prefix: string; hash?: string; createdAt: number; createdBy: string; createdById: string; approvedAt?: number; expiresAt?: number; lastUsedAt?: number; uses: number; /** Why it ended, when nobody pressed Revoke: its creator stopped being a Company Admin. */ endedWhy?: "creator-left"; endedAt?: number }
 interface CustomTest { id: string; name: string; target: string; schedule: string; lastAt?: number; result: "Pending" | "Pass" | "Fail" | "No data"; eventId?: string; /** BP-018: when the event behind the result arrived; missing on a result from before */ eventAt?: number }
 interface ApiEvent { id: string; ev: string; res: string; status: string; detail: string; at: number; source: string }
 
@@ -44,6 +48,7 @@ const keyView = (k: ApiKey, pending: string | undefined, now: number, me: string
   id: k.id, label: k.label, scope: k.scope, prefix: k.status === "Active" || k.status === "Revoked" ? k.prefix || "—" : "—", created: day(k.createdAt), expires: k.expiresAt ? day(k.expiresAt) : `${k.days} days after issue`,
   lastUsed: k.lastUsedAt ? stamp(k.lastUsedAt) : "never", uses: k.uses, requestedBy: k.createdBy, approvalId: pending,
   status: pending ? "Pending approval" : k.status === "Requested" ? "Not approved" : k.status === "Active" && k.expiresAt && k.expiresAt <= now ? "Expired" : k.status === "Approved" ? "Approved, not yet issued" : k.status,
+  endedWhy: k.status === "Revoked" && k.endedWhy === "creator-left" ? CREATOR_LEFT : null,
   revealable: k.status === "Approved" && k.createdById === me && !!k.approvedAt && now - k.approvedAt < REVEAL_MIN * 60_000,
 });
 const seq = (id: string) => Number(id.replace(/\D/g, "")) || 0;
@@ -54,11 +59,14 @@ async function pushEvent(t: WsTx, e: Omit<ApiEvent, "id" | "at">) {
   for (const rec of await t.list<CustomTest>("custom-test")) if (rec.data.schedule === ON_PUSH && rec.data.target === e.res) await evaluate(t, rec.id, rec.data, rec.version, true);
   return id;
 }
-/** A custom test's result: the status of the newest event pushed for its target, while that event is recent enough to count. */
+/** A custom test's result: the newest pass or fail pushed for its target, while that event is recent enough to count. The event may be among the
+ *  older ones, which are not kept (EVENT_CAP): then the recorded result stands, with the event and the time it came from. */
 async function evaluate(t: WsTx, id: string, x: CustomTest, version: number, system: boolean) {
-  const ev = (await t.list<ApiEvent>("api-event")).map((r) => r.data).filter((e) => e.res === x.target).sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id))[0]; // newest; the same millisecond by sequence
-  x.result = !ev || eventTooOld(ev.at, t.now) ? "No data" : /^(pass|ok|success)$/i.test(ev.status) ? "Pass" : /^(fail|error|failed)$/i.test(ev.status) ? "Fail" : "No data"; x.eventId = ev?.id; x.eventAt = ev?.at; x.lastAt = t.now;
-  await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${ev ? ` from ${ev.id}` : ""}`, "Control", system);
+  const ev = (await t.list<ApiEvent>("api-event")).map((r) => r.data).filter((e) => e.res === x.target && eventResult(e.status)).sort((a, b) => b.at - a.at || seq(b.id) - seq(a.id))[0]; // newest; the same millisecond by sequence
+  if (ev) { x.result = eventResult(ev.status)!; x.eventId = ev.id; x.eventAt = ev.at; }
+  if (x.result === "Pending" || eventTooOld(x.eventAt, t.now)) x.result = "No data";
+  x.lastAt = t.now;
+  await t.update("custom-test", id, x, version); await t.audit("customtest.run", `${x.name} (${x.id}): ${x.result}${x.eventId ? ` from ${x.eventId}` : ""}`, "Control", system);
   return x;
 }
 /** The result as it reads now: a Pass or Fail whose event has become too old (or can no longer be dated) reads "No data". */
@@ -104,20 +112,39 @@ async function sweepKeys(t: WsTx) {
   }
 }
 
+/** Revokes the keys whose creator is not among the company's active admins, with their open requests. Returns the text for the admins
+ *  (each is told, except `actorId`), or null when there was none. */
+export async function revokeKeysOf(t: WsTx, admins: readonly string[], actorId = ""): Promise<string | null> {
+  const recs = (await t.list<ApiKey>("api-key")).filter((x) => !admins.includes(x.data.createdById) && ["Active", "Approved", "Requested"].includes(x.data.status) && !(x.data.expiresAt && x.data.expiresAt <= t.now)); if (!recs.length) return null;
+  const open = await pendingOf(t, ["api.key"]); const ended: ApiKey[] = [];
+  for (const rec of recs) {
+    const k = rec.data; const pend = open.find((x) => x.subject === k.id); if (k.status === "Requested" && !pend) continue; // refused or run out before
+    if (pend) { await t.setApproval(pend.id, "Withdrawn"); await t.audit("approval.api.key.withdrawn", `${pend.title} (${pend.id}); ${k.createdBy} is no longer a Company Admin`, "Approval", true); }
+    const live = k.status === "Active"; k.status = "Revoked"; k.endedWhy = "creator-left"; k.endedAt = t.now; delete k.hash; await t.update("api-key", rec.id, k, rec.version);
+    await t.audit("api.key.revoked", `${k.label} (${k.id}): ${k.createdBy}, who created it, is no longer an active Company Admin`, "System", true);
+    await flushReadHours(t, k.id, Infinity); if (live) ended.push(k);
+  }
+  if (!ended.length) return null;
+  const who = [...new Set(ended.map((k) => k.createdBy))]; const named = ended.slice(0, 5).map((k) => `"${k.label.slice(0, 40)}" (${k.id})`).join(", ");
+  const text = `${ended.length === 1 ? "An API key was" : `${ended.length} API keys were`} revoked for good because ${who.slice(0, 3).join(", ")}${who.length > 3 ? " and others" : ""}, who created ${ended.length === 1 ? "it" : "them"}, ${who.length === 1 ? "is" : "are"} no longer a Company Admin: ${named}${ended.length > 5 ? ` and ${ended.length - 5} more` : ""}. An integration that uses one needs a new key.`;
+  for (const id of admins) if (id !== actorId) await t.notify(id, text, "/ws/api");
+  return text;
+}
+
 registerFourEyes("api.key", { mod: "api", apply: async (_d, t, ap, by) => {
   const rec = (await t.get<ApiKey>("api-key", String(ap.payload.id))) ?? missing("Key request"); const k = rec!.data;
   if (k.status !== "Requested") invalid("This key request is no longer open.");
   k.status = "Approved"; k.approvedAt = t.now; await t.update("api-key", rec!.id, k, rec!.version);
   await t.audit("api.key.approved", `${k.label} (${k.scope}; approved by ${by}; requested by ${ap.requestedByName}); the requester has ${REVEAL_MIN} minutes to open it`, "System");
-  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in Developers.`);
+  await t.notify(k.createdById, `Your API key "${k.label.slice(0, 60)}" was approved by ${by}. Open it within ${REVEAL_MIN} minutes in Developers.`, "/ws/api");
 } });
 registerFourEyes("api.webhook", { mod: "api", apply: async (d, t, ap, by) => {
   const rec = (await t.get<Webhook>("webhook", String(ap.payload.id))) ?? missing("Webhook request"); const w = rec!.data;
-  if (w.approved) invalid("Already approved.");
+  if (w.approved) invalid("Already approved."); { const bad = webhookApprovalBlock(w.url); if (bad) invalid(bad); }
   w.approved = true; w.approvedAt = t.now; w.secret = seal(d.secret, `whsec_${randomBytes(32).toString("base64url")}`);
   await t.update("webhook", rec!.id, w, rec!.version);
   await t.audit("webhook.approved", `${logSafeUrl(w.url)} (approved by ${by}; requested by ${ap.requestedByName})`, "System");
-  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in Developers.`);
+  await t.notify(w.createdById, `Your webhook ${logSafeUrl(w.url).slice(0, 120)} was approved by ${by}. Show its signing secret once in Developers.`, "/ws/api");
 } });
 
 export function apiRoutes(h: WsHelpers) {
@@ -148,7 +175,9 @@ export function apiRoutes(h: WsHelpers) {
   const createKey = route(async (d, r, c) => {
     const label = txt(r.body.label, 80); if (!label) invalid("Label is required.");
     const scope = KEY_SCOPES.includes(String(r.body.scope)) ? String(r.body.scope) : "Read"; const days = KEY_DAYS.includes(Number(r.body.days)) ? Number(r.body.days) : 90;
+    const able = scope === "Read" ? [] : await approversFor(d, c.actor, "api", { kind: "api.key", approverRoles: ["admin"] }); // read before the unit of work (connGuard.ts)
     return tx(d, c, async (t) => {
+      if (scope !== "Read") assertApprovers(c.actor, able, { kind: "api.key", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const id = `K${await t.next("api-key", 0)}`;
       const base: ApiKey = { id, label, scope, days, status: "Requested", prefix: "", createdAt: t.now, createdBy: c.actor.name, createdById: c.actor.id, uses: 0 };
       if (scope === "Read") {
@@ -186,10 +215,12 @@ export function apiRoutes(h: WsHelpers) {
 
   /* webhooks */
   const addHook = route(async (d, r, c) => {
-    const url = str(r.body.url, 2048).trim(); if (!isSafeWebhookUrl(url)) invalid("A valid https URL is required.");
+    const url = str(r.body.url, 2048).trim(); const bad = webhookUrlBlock(url); if (bad) invalid(bad);
     const events = (Array.isArray(r.body.events) ? r.body.events : []).map(String).filter((e) => WEBHOOK_EVENTS.includes(e));
     if (!events.length) invalid("Choose at least one event.");
+    const able = await approversFor(d, c.actor, "api", { kind: "api.webhook", approverRoles: ["admin"] });
     return tx(d, c, async (t) => {
+      assertApprovers(c.actor, able, { kind: "api.webhook", forbid: [], needs: 1, none: NO_OTHER_ADMIN });
       const open = await pendingOf(t, ["api.webhook"]);
       if ((await t.list<Webhook>("webhook")).filter((x) => x.data.approved || open.some((p) => p.subject === x.id)).length >= 20) invalid("A company can have at most 20 webhooks.");
       const id = `WH-${await t.next("webhook", 0)}`;
@@ -284,7 +315,10 @@ async function keyActor(d: Deps, r: Req, write: boolean): Promise<{ actor: Actor
   if (write && k.scope !== "Read/Write") return err(403, "This API key can only read.");
   // a key acts for the admin who created it: it stops working when that person is no longer an active admin of the company
   const still = (await d.dir.members(tenantId, k.createdById, "Active")).some((m) => m.userId === k.createdById && m.role === "admin");
-  if (!still) return err(401, "This API key's creator is no longer an admin of the company. Ask an admin to create a new key.");
+  if (!still) { // ended for good now, if the change that took their role away could not do it
+    const admins = await d.dir.admins(tenantId, ""); if (!admins.includes(k.createdById)) await d.ws.tx({ ...probe, name: "System", role: "system" }, d.now(), (t) => revokeKeysOf(t, admins)).catch((e) => logFailure("API keys of a former admin", e));
+    return err(401, "This API key's creator is no longer an admin of the company. Ask an admin to create a new key.");
+  }
   return { actor: { id: k.createdById, name: `API key ${k.label}`, role: "admin", tenantId, ip: r.ip }, key: k };
 }
 /** Counts the call (counters take their own row lock, so parallel calls do not conflict); "last used" is written at most once a minute. */
@@ -299,7 +333,10 @@ async function used(t: WsTx, k: ApiKey) {
 }
 /** Parallel calls that still collide answer 409 (try again), never a server error. */
 const retryable = async (f: () => Promise<Res>): Promise<Res> => { try { return await f(); } catch (e) { if (e instanceof WsConflict) return err(409, "Busy: try the call again."); throw e; } };
-const strip = (x: Record<string, unknown>) => { const o = { ...x }; if (Array.isArray(o.attachments)) o.attachments = (o.attachments as unknown[]).length; return o; };
+/** A record as the API gives it: its files, and those kept from earlier versions, are numbers, never where they are stored or who removed them;
+ *  a risk's team and region, which nobody records, are left out. */
+const FILE_LISTS = ["attachments", "retained"];
+const strip = (x: Record<string, unknown>) => { const o = { ...riskRecorded(x) }; for (const k of FILE_LISTS) if (k in o) o[k] = Array.isArray(o[k]) ? o[k].length : 0; return o; };
 export function v1Routes() {
   const read = async (d: Deps, r: Req): Promise<Res> => {
     const kind = V1_COLLECTIONS[str(r.path[1], 30)]; if (!kind) return err(404, "Not found.");

@@ -128,7 +128,7 @@
       "from": "Open or Expired",
       "to": "Accepted",
       "action": "Accept risk (residual 15 or less)",
-      "by": "Owner or Company Admin up to High; Risk Analyst up to Medium; never the owner, last editor or submitter. The acceptance names the recorder and their app role (GAP-034)"
+      "by": "Owner or Company Admin up to High; a Risk Analyst only where a Standard company allows it, up to Medium, never on Regulated; never its last editor or submitter, and the risk's owner only as the company allows (risk.ownerMayAccept: never; with second-line concurrence, the default; or alone on Standard). The acceptance names the recorder and their app role (GAP-034)"
     },
     {
       "from": "Open or Expired",
@@ -140,7 +140,7 @@
       "from": "Awaiting evidence verification",
       "to": "Accepted",
       "action": "Verify Board evidence",
-      "by": "Company Admin or Owner other than the recorder, owner, last editor and submitter"
+      "by": "Standard plan: a Company Admin or Process Owner other than the recorder, owner, last editor and submitter, or a Risk Committee member. Regulated plan: a Risk Committee member only"
     },
     {
       "from": "Awaiting evidence verification",
@@ -171,15 +171,15 @@
     "**Risk Analyst** adds a risk with scores and a treatment → the system stores it as Open / Draft, writes risk.created and tells the chosen owner",
     "**Risk Analyst** maps at least one control and adds treatment actions → each change makes them the last editor and is logged",
     "**Risk Analyst** submits → a **Company Admin** who did not last edit or submit it approves (or requests changes with a note, which goes back to the submitter)",
-    "For residual 15 or less, an **Owner** or **Company Admin** (an analyst up to Medium) who is not the owner, last editor or submitter records the acceptance with a rationale and an expiry of at most 12 months → effective at once, named as them and their role (GAP-034)",
-    "For residual above 15, a **Company Admin** records Board evidence → a second **Company Admin or Owner** verifies it within 72 hours → the risk is Accepted",
+    "For residual 15 or less, an **Owner** or **Company Admin** (an analyst only where a Standard company allows it, up to Medium) who is not its last editor or submitter (the risk's owner only as the company allows, by default with a second-line concurrence) records the acceptance of an approved assessment with a rationale and an expiry within the company's longest acceptance (12 months by default) → effective at once below the band that needs a second person (High by default, Medium on Regulated), otherwise once that person approves, named as them and their role (GAP-034)",
+    "For residual above 15, a **Company Admin** records Board evidence → a second person verifies it within 72 hours: on the Standard plan another **Company Admin or Process Owner**, or a **Risk Committee member**; on the Regulated plan a **Risk Committee member** only → the risk is Accepted",
     "When an acceptance passes its date, the system makes the risk **Expired** and tells its owner → an **Owner** or **Company Admin** accepts it again or reopens it (GAP-033)",
     "When treatment actions are done or cancelled, an **Owner** or **Company Admin** who is not the last editor (nor the owner, when actions exist) closes the risk"
   ],
   "sod": [
     "Approving a review: Company Admin only, never the last editor or the submitter (server check by user id).",
-    "Accepting (residual 15 or less): one person, the recorder, whose role must rank for the residual band (analyst up to Medium, owner/admin up to High), never the risk owner, last editor or submitter. The 'accepting authority' chosen from the ladder is a label; only the recorder's role is checked.",
-    "Accepting above 15: two people. A Company Admin records Board evidence; a different Company Admin or Owner (not the recorder, owner, last editor or submitter) verifies it. The database also refuses a vote by the requester or a forbidden person.",
+    "Accepting (residual 15 or less): the recorder's role must rank for the residual band (owner/admin up to High; an analyst is refused by default, may be allowed up to Medium by a Standard company and is always refused on Regulated), never the last editor or submitter, and the risk's owner only as the company allows (risk.ownerMayAccept: never; with second-line concurrence, the default; or alone on Standard); from High (Medium on Regulated) a second person approves it, for High on Regulated a Risk Committee member (section 32 of the SoD matrix). The 'accepting authority' chosen from the ladder is a label; only the recorder's role is checked.",
+    "Accepting above 15: two people. A Company Admin records Board evidence; a different person (not the recorder, owner, last editor or submitter) verifies it: on the Standard plan a Company Admin or Process Owner, or a Risk Committee member; on the Regulated plan a Risk Committee member only (SOD_MATRIX section 25). The database also refuses a vote by the requester or a forbidden person.",
     "Closing: Company Admin or Owner, never the last editor, never the owner when the risk has treatment actions, never with open actions.",
     "Import updates: staged until a Company Admin other than the importer approves (one approver, reason, 72 h). New-only files apply without approval.",
     "The scale of an import: the importer says which scale the file's scores use (1 to 3 or 1 to 5; 1 to 10 when the file has such a score). One scale applies to the whole file, a score above it stops the check with its row, and every converted score is marked and counted before the import is confirmed. The server refuses scores sent without a scale and a converted score that does not match it, and records the scale and the count in the audit entry, each converted score in the risk's history and in the approver's changes (owner decision 2026-12-29).",
@@ -209,7 +209,7 @@
     },
     {
       "trigger": "Changes requested",
-      "recipients": "the submitter",
+      "recipients": "the submitter and the risk owner",
       "channel": "in-app"
     },
     {
@@ -223,9 +223,34 @@
       "channel": "in-app"
     },
     {
-      "trigger": "Risk submitted, Board evidence recorded, import staged",
+      "trigger": "Risk submitted, import staged",
       "recipients": "eligible deciders see it in My Work; no notice is sent",
       "channel": "none"
+    },
+    {
+      "trigger": "An acceptance is recorded that waits for a decision",
+      "recipients": "the people who may decide it",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An acceptance, a review or an import is decided",
+      "recipients": "the person who asked, with the reason of a rejection; for a review the risk owner too",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A request runs out before it is decided",
+      "recipients": "the person who asked, once",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "An acceptance in force is withdrawn (a score change, a reopening, an import) or a waiting one is cancelled",
+      "recipients": "the risk owner and the person who recorded it, never the person who acted; one notice for all the risks of one import",
+      "channel": "in-app"
+    },
+    {
+      "trigger": "A risk's periodic review is due",
+      "recipients": "the risk owner (and a My Work item until the review is recorded); the company admins instead, with the reason, while the owner cannot act on it (no owner, suspended, no longer a member, or a role that opens neither Risk nor My Work); nobody while an acceptance of the risk waits for a decision",
+      "channel": "in-app"
     }
   ],
   "auditEvents": [
@@ -283,6 +308,11 @@
       "event": "risk.edited",
       "when": "title, description, category or treatment edited on the risk page (BP-024)",
       "fields": "actor, time, risk id, the fields that changed with the values before and after, IP <IP>"
+    },
+    {
+      "event": "risk.reviewed",
+      "when": "the owner records a review that changes nothing",
+      "fields": "actor, time, risk id, note; \"by the owner from My Work\" when recorded there"
     }
   ],
   "edgeCases": [
@@ -326,7 +356,7 @@
     },
     {
       "q": "Who approves risk acceptance and at what risk level?",
-      "a": "Residual 15 or less: the person recording it accepts (single person), within their role's limit: Risk Analyst up to Medium (10 or less), Owner and Company Admin up to High (15). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. \"Risk owner\" is an authority level, shown as \"Risk owner level (anyone with risk-owner authority except this risk's owner)\": the risk's own owner never accepts it (owner decision 2026-12-06). Never the risk owner, last editor or submitter; not while Submitted; rationale required; expiry optional, at most 12 months, default 12 months. Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry of at most 12 months; it becomes effective only when a different Company Admin or Owner, or a Risk Committee member whatever their role (on the Regulated plan only a Risk Committee member; never the recorder, owner, last editor or submitter), verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
+      "a": "Residual 15 or less: an Owner or Company Admin records it, up to High (15), once its review is Approved. A Risk Analyst is refused by default; a Standard company may allow it up to Medium (10 or less), and it is always refused on Regulated. A High residual needs a second person's approval (on Regulated from Medium, and for High a Risk Committee member); below that the acceptance takes effect at once (section 32 of the SoD matrix). The acceptance names them and their app role (\"Jane Doe, Company Admin\", GAP-034); the ladder title (Low = Risk owner, Medium = Department head, High = CISO) is shown only as what the band requires. \"Risk owner\" is an authority level, shown as \"Risk owner level (an authority level, not this risk's own owner)\" (owner decision 2026-12-06). Never the last editor or submitter; the risk's owner only as the company allows (risk.ownerMayAccept: never; with second-line concurrence, the default; or alone on Standard); not while Submitted; rationale required; expiry optional, at most the company's longest acceptance (risk.maxAcceptanceMonths, 12 months by default). Residual above 15: only a Company Admin records it with Board evidence (BRD-YYYY-NN, decision date not in the future and at most 90 days old, Board of Directors or Board Risk Committee, minutes reference), reason of 20+ characters and an expiry within the same limit; it becomes effective only when a different Company Admin or Owner, or a Risk Committee member whatever their role (on the Regulated plan only a Risk Committee member; never the recorder, owner, last editor or submitter), verifies it within 72 hours. Expiry (GAP-033): the sweep makes the risk Expired once (risk.acceptance.expired), tells the owner and adds a My Work item; it is then accepted again or reopened."
     },
     {
       "q": "What are the risk appetite and the Board threshold?",
@@ -355,12 +385,16 @@
     {
       "q": "What does the approver of a staged import see?",
       "a": "Review changes in Pending imports (GET ws/risk-imports/:id, 100 rows a page) shows the file name, who staged it and when, the expiry, the counts, the score scale of the file and how many scores were converted (each noted on its row), and each row as approving would apply it: for an updated risk only the changed fields, each with its current and imported value, a count of the unchanged fields, and 'Changed since staging' with the current value when the risk's version differs from the one recorded at staging (a request staged before versions were kept says 'Not known'); for a new risk every imported value; closed risks and owners that cannot be set are noted. People are shown by name. Only an admin who could decide the request now (not its importer, pending, within 72 hours) or the importer can read it; others are refused and another company's request is not found. The read is not audited, like the other approval details; the decision is. Approving still applies the file as staged."
+    },
+    {
+      "q": "How does a periodic review end when nothing changed?",
+      "a": "The risk's owner records it (Record review, in the register or from My Work) with a note of what they checked. The next review is counted from that day by the company's review period for the risk's rating. The scores, the approval and the last editor stay. A change of the scores saved by anyone who may save them counts as a review too."
     }
   ],
   "demoDifferences": [
     "Demo compares people by name (personKey), production by user id.",
     "Demo approve has no state or role-rank checks beyond riskCanApprove (super and admin); request changes keeps the status; reopen works from any state without a reason.",
-    "The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. Acceptance applies the same role limits as production (an analyst up to Medium; GAP-034).",
+    "The demo close applies production's role rule (riskCloseRoleBlock: admin or owner; a Risk Analyst sees Close risk disabled with the reason) but does not refuse while a review is Submitted. In the demonstration an analyst records an acceptance up to Medium and no second person approves one (GAP-034; section 32 of the SoD matrix is production's rule).",
     "Demo snapshots use an FNV content hash in memory; production seals with SHA-256 and stores the frozen content.",
     "Demo import applies new rows in the browser and forbids the importer by name; production re-validates rows on the server.",
     "Demo staged-import changes are computed in the browser by the same rules (importDiffBlock, importChanges); 'changed since staging' compares a fingerprint of each risk taken at staging, where production compares the record version.",
@@ -1018,7 +1052,7 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "kind: \"risk.import\", title:",
+          "find": "const asked = { kind: \"risk.import\", approverRoles: [\"admin\"] };",
           "what": "staged import request"
         }
       ]
@@ -1038,7 +1072,7 @@
         "billing": "N"
       },
       "notes": {
-        "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not the risk owner, last editor or submitter; not while Submitted; rationale required; expiry at most 12 months (default 12 months). Phase 4d: only once the review is Approved (risk.acceptNeedsApproved); effective at once below the band of risk.fourEyesFrom (High by default, Medium on Regulated), otherwise after a second person's approval (a High residual: the Risk Committee). The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
+        "admin": "Residual up to High (15); an Open, In review (approved) or Expired risk; not its last editor or submitter, and the risk's owner only as the company allows (risk.ownerMayAccept: never; with second-line concurrence, the default; or alone on Standard); not while Submitted; rationale required; expiry within the company's longest acceptance (12 months by default). Phase 4d: only once the review is Approved (risk.acceptNeedsApproved); effective at once below the band of risk.fourEyesFrom (High by default, Medium on Regulated), otherwise after a second person's approval (a High residual: the Risk Committee). The acceptance names them and their app role (\"Casey Morgan, Company Admin\"); the ladder title is recorded only as what the band requires (GAP-034). Accepting an Expired risk keeps its old acceptance as invalidated (GAP-033).",
         "owner": "As Company Admin.",
         "analyst": "Phase 4d: refused by default (risk.analystMayAccept No; locked on Regulated). When a Standard company allows it: residual Low or Medium only (10 or less); same segregation rules; named as \"<name>, Risk Analyst\"."
       },
@@ -1065,12 +1099,12 @@
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (me.role === \"analyst\" && settingOf<string>(gov, \"risk.analystMayAccept\") !== \"yes\") refuse(RISK_ANALYST_ACCEPT_BLOCK);",
+          "find": "if (me.role === \"analyst\" && !rules.analystMay) refuse(RISK_ANALYST_ACCEPT_BLOCK);",
           "what": "no analyst acceptance by default"
         },
         {
           "file": "front-end/src/server/ws/risk.ts",
-          "find": "if (settingOf<string>(gov, \"risk.acceptNeedsApproved\") === \"required\" && r.review !== \"Approved\") invalid(RISK_ACCEPT_NOT_APPROVED);",
+          "find": "if (rules.needsApproved && r.review !== \"Approved\") invalid(RISK_ACCEPT_NOT_APPROVED);",
           "what": "an Approved review first"
         }
       ],
@@ -1167,8 +1201,9 @@
       },
       "notes": {
         "admin": "Not the recorder, the risk owner, the last editor or the submitter; reason of 10+ characters; within 72 hours. The risk's scores do not change while it waits. On the Regulated plan only a Risk Committee member.",
-        "owner": "As Company Admin.",
-        "employee": "Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29)."
+        "owner": "As Company Admin. On the Regulated plan only a Risk Committee member.",
+        "employee": "Only with the Risk Committee duty, in My Work (owner decision of 2026-12-29).",
+        "analyst": "Only with the Risk Committee member duty, on the Standard plan: on the Regulated plan a Risk Analyst cannot hold it."
       },
       "sources": [
         {
@@ -1250,6 +1285,41 @@
           "file": "front-end/src/server/ws/risk.ts",
           "find": "if (r.status === \"Expired\") invalid(RISK_EXPIRED_CLOSE); // GAP-033",
           "what": "not an Expired risk"
+        }
+      ],
+      "extra": true
+    },
+    {
+      "action": "Record a review that changes nothing",
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "C"
+      },
+      "notes": {
+        "admin": "Only the risk's owner, with a note of 10 to 500 characters: the review day moves; scores, review status, approval and last editor stay. Not on a closed or expired risk, nor while an acceptance waits.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin.",
+        "employee": "The same rule, from My Work, for a risk they own.",
+        "billing": "The same rule, from My Work, for a risk they own."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/lib/riskReview.ts",
+          "find": "export const RISK_REVIEW_OWNER_ONLY",
+          "what": "the owner alone"
+        },
+        {
+          "file": "front-end/src/server/ws/risk.ts",
+          "find": "\"POST ws/risks/:id/reviewed\": reviewed",
+          "what": "the register's route"
         }
       ],
       "extra": true
