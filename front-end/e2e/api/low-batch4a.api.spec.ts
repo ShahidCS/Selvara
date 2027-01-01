@@ -2,6 +2,7 @@ import { enterEmail } from "../helpers";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
 import { ApiServer, PW, settle } from "./apiServer";
+import { still } from "../still";
 
 /* Low findings, batch 4a (GAP-076, owner's decision "Either one"), in the production screens (NEXT_PUBLIC_API_MODE=http) against the real
    server code over the in-memory stand-ins (apiServer.ts), through the browser's real WebAuthn API: Chromium's virtual authenticator (DevTools
@@ -10,7 +11,7 @@ import { ApiServer, PW, settle } from "./apiServer";
 const DEV_ONLY = /_clientMiddlewareManifest/;
 const push = (page: Page, to: string) => page.evaluate((p) => (window as unknown as { next: { router: { push: (u: string) => Promise<boolean> } } }).next.router.push(p), to);
 const axe = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   return r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}`);
 };
 

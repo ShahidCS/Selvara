@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import { closingText } from "@/components/kit/ClosingBanner";
 import { ApiServer, settle } from "./apiServer";
+import { still } from "../still";
 
 /* People and Team & Rules in the production screens against the real server code over the in-memory stand-ins (apiServer.ts): what a form says is
    what the server does. Synthetic people and company only. */
@@ -15,7 +16,7 @@ async function as(browser: Browser, api: ApiServer, cookie: string, to: string) 
   return { page, errors, close: () => ctx.close() };
 }
 const accessible = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0]?.target.join(" ")}`)).toEqual([]);
 };
 

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { gotoModule, nextPush, openAs } from "./helpers";
+import { still } from "./still";
 
 /* Phase 5, autonomy ladder on custom agents. */
 test("new agents start at suggests only; lowering is immediate; raising shows the track record and the reason it is blocked", async ({ browser }, ti) => {
@@ -23,7 +24,7 @@ test("new agents start at suggests only; lowering is immediate; raising shows th
   await expect(dlg).toContainText("It needs 3 approved suggestions");
   await expect(dlg.getByRole("button", { name: "Request approval" })).toBeDisabled();
   await p.waitForTimeout(600);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
 });
@@ -70,7 +71,7 @@ test("agents acting before the ladder show a transition deadline and can be rece
   await expect(dlg).toContainText("Evidence chaser");
   await expect(dlg).toContainText("Two (it runs as a service account)");
   await p.waitForTimeout(600);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
   await dlg.getByLabel(/^Attestation/).fill("Reviewed its last month of emails to owners");

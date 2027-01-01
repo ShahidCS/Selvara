@@ -7,6 +7,7 @@ import type { SsoConnection } from "@/server/sso/connection";
 import { settleRequirement } from "@/server/sso/planPause";
 import { withSetting } from "@/lib/governance";
 import { ApiServer, PW, settle } from "./apiServer";
+import { still } from "../still";
 
 /* Two owner decisions of 2026-12-29 in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory
    stand-ins (apiServer.ts): the reset of a company's only admin, confirmed by a contact on record (SOD_MATRIX section 4), and "Single sign-on
@@ -22,7 +23,7 @@ async function as(browser: Browser, api: ApiServer, cookie: string, start: strin
   return { page, errors, close: () => ctx.close() };
 }
 const accessible = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0]?.target.join(" ")}`)).toEqual([]);
 };
 async function staff(api: ApiServer, email: string, person: string, role: "super" | "support") {

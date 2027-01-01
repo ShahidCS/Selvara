@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Browser, type ConsoleMessage, type Page } from "@playwright/test";
 import type { IncidentView } from "@/lib/incidentApi";
 import { ApiServer, confirmItsYou, settle } from "./apiServer";
+import { still } from "../still";
 
 /* Incidents in the production screens (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins (apiServer.ts): an incident
    from its report in My Work to its closure, with people who do not have the module as its reporter, its lead and somebody named on it; and the company's
@@ -23,7 +24,7 @@ async function as(browser: Browser, api: ApiServer, cookie: string, to: string) 
   return { page, errors, close: async () => { expect(errors).toEqual([]); await ctx.close(); } };
 }
 const accessible = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0]?.target.join(" ")}`)).toEqual([]);
 };
 const ok = async (api: ApiServer, method: string, path: string, body: Record<string, unknown>, cookie: string) => {

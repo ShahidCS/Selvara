@@ -5,6 +5,7 @@ import { pstoreOf } from "@/server/closure";
 import type { Account } from "@/server/billing";
 import { testAuthenticator } from "../../tests/unit/passkeyHelper";
 import { ApiServer, PW, settle } from "./apiServer";
+import { still } from "../still";
 
 /* The billing contact whose membership ended (owner decision 2026-12-29; SOD_MATRIX section 22), in the production screens
    (NEXT_PUBLIC_API_MODE=http) against the real server code over the in-memory stand-ins (apiServer.ts): a labelled warning beside the contact
@@ -32,7 +33,7 @@ const contact = (api: ApiServer, name: string, email: string) => pstoreOf(api.d)
   const r = await t.get("billing-account", api.company); if (r) await t.update("billing-account", api.company, acc, r.version); else await t.insert("billing-account", api.company, api.company, acc);
 });
 const accessible = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id}: ${v.nodes[0]?.target.join(" ")}`)).toEqual([]);
 };
 
