@@ -7,10 +7,10 @@
 [![Security](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ShahidCS/Selvara/actions/workflows/security.yml)
 [![Deploy staging](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml/badge.svg?branch=staging)](https://github.com/ShahidCS/Selvara/actions/workflows/deploy-staging.yml)
 ![Licence: proprietary](https://img.shields.io/badge/licence-proprietary%20(all%20rights%20reserved)-lightgrey)
-![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.9.0](https://img.shields.io/badge/release-v0.9.0-5b36e0)<!-- /generated:release-badge -->
+![Node 20.9+](https://img.shields.io/badge/node-%E2%89%A520.9-339933) <!-- generated:release-badge -->![Release: v0.10.0](https://img.shields.io/badge/release-v0.10.0-5b36e0)<!-- /generated:release-badge -->
 ![Status: server built, in review](https://img.shields.io/badge/status-server%20built%2C%20in%20review-blue)
 
-> **Status:** latest release <!-- generated:release -->v0.9.0 (30 Dec 2026)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
+> **Status:** latest release <!-- generated:release -->v0.10.0 (2 Jan 2027)<!-- /generated:release -->, in production once its signed tag is approved; **owner setup and review pending.** Every module runs on the server (Next.js API routes on Supabase Postgres with row level security per company, Supabase Auth with MFA). The same app also builds as a demonstration on synthetic in-browser data. See [Project status](#project-status).
 
 ![Overview dashboard](docs/screenshots/01-overview.png)
 
@@ -64,7 +64,7 @@ It is designed for **regulated sectors** (banks and financial institutions, crit
 
 <!-- generated:module-index -->
 - **Workspace › Overview:** [Overview](docs/guides/workflows/overview.md) · [My Work](docs/guides/workflows/work.md) · [Reports](docs/guides/workflows/reports.md)
-- **Workspace › Assurance:** [Frameworks](docs/guides/workflows/frameworks.md) · [Controls & Tests](docs/guides/workflows/controls.md) · [Evidence](docs/guides/workflows/evidence.md) · [Policies](docs/guides/workflows/policies.md) · [Audits](docs/guides/workflows/audits.md) · [Issues](docs/guides/workflows/issues.md)
+- **Workspace › Assurance:** [Frameworks](docs/guides/workflows/frameworks.md) · [Controls & Tests](docs/guides/workflows/controls.md) · [Evidence](docs/guides/workflows/evidence.md) · [Policies](docs/guides/workflows/policies.md) · [Audits](docs/guides/workflows/audits.md) · [Issues](docs/guides/workflows/issues.md) · [Incidents](docs/guides/workflows/incidents.md)
 - **Workspace › Internal risk:** [Risk Register](docs/guides/workflows/risk.md) · [People & Devices](docs/guides/workflows/people.md) · [Access](docs/guides/workflows/access.md) · [AI Governance](docs/guides/workflows/ai.md)
 - **Workspace › External risk:** [Third Parties](docs/guides/workflows/vendors.md)
 - **Workspace › Customer trust:** [Questionnaires](docs/guides/workflows/questionnaires.md) · [Commitments](docs/guides/workflows/commitments.md) · [Trust Center (admin)](docs/guides/workflows/trust.md)
@@ -153,7 +153,7 @@ All screenshots use synthetic data and were taken on 8 Dec 2026, except the two 
 | Server (API, database, authentication, sessions, tenant isolation) | **Built**: every module ([production programme](docs/architecture/PRODUCTION_PROGRAMME.md)) |
 | Segregation of duties | Enforced on the server and in the database; mirrored in the UI. Findings and fixes: [gap report](docs/rbac-gap-report.md) |
 | Automated tests and CI/CD | Unit, database-isolation and end-to-end suites; security gates; staging previews; signed-tag releases |
-| Production | Latest release <!-- generated:release -->v0.9.0 (30 Dec 2026)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
+| Production | Latest release <!-- generated:release -->v0.10.0 (2 Jan 2027)<!-- /generated:release -->, deployed by the signed-tag release once approved; what each release changes and needs is in the [CHANGELOG](CHANGELOG.md). Owner setup and review pending |
 | Back-end v2 (redesign) | Design approved through an independent audit; readiness gate **No-Go** until budget, vendor facts, open decisions and legal assumptions are settled ([backend-v2](docs/architecture/backend-v2/README.md)) |
 
 What production still needs: the owner setup in section 3 (production reviewer, platform super admins, the first company, an email provider, a separate staging database), the technical, security and management review, and the items listed as **Not implemented** in this guide and in the [gap report](docs/rbac-gap-report.md).
@@ -197,10 +197,10 @@ flowchart LR
 |---|---|
 | Web app | One Next.js 16 application (Pages Router, React 19, TypeScript) in `front-end/`. The browser code only mirrors the rules; the server enforces them. |
 | Server API | Next.js API routes under `front-end/src/server`, one entry point (`src/pages/api/[...path].ts`). Every write is checked for the site's origin; every response passes a guard that strips credential fields. Without its required settings the API answers 503 and the demonstration is unaffected. |
-| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0052`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
+| Database | Supabase Postgres. Migrations <!-- generated:migrations -->`supabase/migrations/0001` to `0053`<!-- /generated:migrations -->. Workspace records live in one generic table (`ws_records`, per company), platform records in `platform_records`. The server refuses to run on an older schema. |
 | Authentication | Supabase Auth for passwords and TOTP; the sign-in page asks for the email first, then the company's single sign-on or the password; a company may allow a single-use emailed link in place of the password (off by default); passkeys (WebAuthn) for platform super admins, asked again to start every elevation; an authenticator app (TOTP) for vendor portal contacts after their emailed code; sessions in an HttpOnly, Secure, SameSite=Strict `__Host-` cookie. |
 | File storage | One private Supabase Storage bucket. Paths start with the company's id; files are viewed and downloaded only through the server, after the same checks as their record, and each view and download is audited (no signed storage links; CONTROLS DATA-10). The platform's signed audit checkpoints are kept under `platform/audit-checkpoints/`, which no company path, signed link or removal reaches. |
-| Background jobs | Two Vercel Cron jobs, both with `CRON_SECRET`. **The scheduler** (`/api/cron/tick`, daily at 04:07 UTC while the hosting plan allows daily jobs only, exception EX-11) runs inside each company: due and overdue tests, evidence validity, evidence requests, reviews and reminders for risks, policies, issues, vendors and AI systems, access that ends, contractors and suspended members, approval reminders. For the platform it re-checks domains and certificates, verifies every audit chain and checks that the day's signed checkpoint exists. A run starts no work after 45 seconds and the next one goes on where it stopped; section 3.10 says how to watch it. **The retention purge** (`/api/cron/purge`, daily at 03:17 UTC) is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), for a scheduler outside Vercel (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
+| Background jobs | Two Vercel Cron jobs, both with `CRON_SECRET`. **The scheduler** (`/api/cron/tick`, daily at 04:07 UTC while the hosting plan allows daily jobs only, exception EX-11) runs inside each company: due and overdue tests, evidence validity, evidence requests, reviews and reminders for risks, policies, issues, vendors and AI systems, access that ends, contractors and suspended members, approval reminders, deadlines of incident notices. For the platform it re-checks domains and certificates, verifies every audit chain and checks that the day's signed checkpoint exists. A run starts no work after 45 seconds and the next one goes on where it stopped; section 3.10 says how to watch it. **The retention purge** (`/api/cron/purge`, daily at 03:17 UTC) is report-only for its first 30 days; switching deletion on needs two platform super admins. It also deletes companies whose approved closure has passed its 30-day export window (section 3.5), even while retention deletion is off, makes the day's signed audit checkpoint (section 2, LOG-05) and runs the evidence request reminders. The reminder job also has its own route (`/api/cron/reminders`, `CRON_SECRET`, safe hourly), for a scheduler outside Vercel (docs/guides/SUPABASE.md 4l). Agent schedules, integration syncs, automatic invoicing, rate refresh and email digests are **not implemented**. |
 | Demonstration build | The same app built with `NEXT_PUBLIC_API_MODE=mock` runs on synthetic data in the browser, with demo accounts. It is not a security boundary. |
 
 **Tenant routing.** There is no per-company domain. A person signs in once; the session carries their company and their role there, read again from the membership on every request. People join a company by its company code (an admin approves) or by an emailed invitation. External visitors reach a company's public Trust Center at `/trust/<company-code>` and the vendor portal at `/vendor-portal` with an emailed one-time code followed by an authenticator app code.
@@ -268,7 +268,7 @@ The full list with comments is [`front-end/.env.example`](front-end/.env.example
 ### 3.4 Database
 
 - **One database per environment**, shared by all companies, with row level security per company (section 1). There are no per-tenant databases to migrate.
-- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0052`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
+- **Migrations:** run <!-- generated:migrations -->`supabase/migrations/0001` to `0053`<!-- /generated:migrations --> in order (SQL editor, or `supabase db push`). A release that needs a new migration says so in its CHANGELOG deploy notes; run it **before** approving that release.
 - **Schema check:** the server reads the schema version and answers 503 (`SCHEMA_OUTDATED`) if the database is older than it needs.
 - **Least privilege:** the app connects as `selvara_app`, which cannot bypass row level security; platform writes to company data are refused by restrictive policies.
 - **Connection pooling:** connect through the provider's transaction pooler (port 6543), as `selvara_app.<project-ref>`.
@@ -419,6 +419,7 @@ Platform staff never see company data, except a **read-only support session** (m
 | [Policies](docs/guides/workflows/policies.md) | ❌ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | ❌ | ❌ | ❌ |
 | [Audits](docs/guides/workflows/audits.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
 | [Issues](docs/guides/workflows/issues.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [Incidents](docs/guides/workflows/incidents.md) | ❌ | ❌ | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Risk Register](docs/guides/workflows/risk.md) | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [People & Devices](docs/guides/workflows/people.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [Access](docs/guides/workflows/access.md) | ❌ | ❌ | ✅ | ✅ | ❌ | ⚠️ | ❌ | ❌ | ❌ | ❌ |
@@ -471,7 +472,7 @@ This section states what the product supports. It does not claim compliance with
 | Records of processing (RoPA) | Each company keeps its own register of processing activities: a Company Admin drafts a version, a second admin approves it, and each activity says whether the company is controller, joint controller or processor. Filtered and exported by role; audit events are tagged to activities. | — |
 | Data subject requests | Erasure: requested through support, four-eyes between platform super admins, completed after 14 days; the account is deleted, the profile pseudonymised and personal data in audit entries redacted without breaking the chain. | Self-service access or portability export. End-of-contract deletion is built (section 3.5); the customer's written confirmation is still sent by a person |
 | Security of processing | MFA for everyone, row level security per company, least-privilege database role, append-only hash-chained audit logs, four-eyes approvals, response guard, upload checks, malware scanning of uploads once the owner's scanner is configured | Scanner configured in production (go-live item); single sign-on and SCIM are built, draft for security review (3.8) |
-| Breach and incident handling | The Commitments module tracks contractual incident clocks; audit logs support investigation. | Automatic breach notification |
+| Breach and incident handling | The Incidents module follows an incident from the report to its closing review, records who decided whether it is a personal data breach and why, and counts the deadlines of the company's own confirmed rules, with reminders (drafts for compliance and legal review); audit logs support investigation. | Automatic breach notification: Selvara sends no notice, people record what they sent |
 
 **UK GDPR** (and EU GDPR): the features above support accountability (audit logs, RoPA register), security of processing, erasure and retention. Access and portability requests, and the operator's own RoPA, need manual processes today.
 
@@ -505,6 +506,7 @@ This section states what the product supports. It does not claim compliance with
 
 | Date | Version | Change |
 |---|---|---|
+| 2027-01-02 | v0.10.0 | Incidents have a module of their own: reporting by everybody in the company, triage to a closing review that a second person approves, the decision whether an incident is a personal data breach, the company's own notification rules with deadlines and reminders, and restricted incidents. The incident clock in Commitments moves there. One migration (0053): the server needs schema 53 |
 | 2026-12-30 | v0.9.0 | Daily work from end-to-end testing of every role: requests, decisions, dates and questions reach the people concerned and are listed in My Work, resets that nobody else in a company could approve are decided by Selvara platform staff, external auditors read only the outcome of control exceptions, text typed during a save stays, and guides and messages state the rules in force. One migration (0052): the server needs schema 52 |
 | 2026-12-29 | v0.8.0 | Security and control fixes from end-to-end testing of every role: password recovery and the reset of a company's only admin, single sign-on required for everyone and paused with the plan, two-step control tests and the hand-over of earlier audit work, emergency policy changes one at a time, delegations and support sessions that end with the right behind them. One migration (0051): the server needs schema 51 |
 | 2026-12-29 | v0.7.2 | The first fixes from end-to-end testing of every role: entering another company from a single sign-on session, two-step resets for people in several companies, risk acceptances, emergency policy changes, vendors raised to Critical, report packs, vendor questionnaires, the Internal Auditor and Risk Committee duties, and saving from several tabs; dependency updates (#332). One migration (0050): the server needs schema 50 |
@@ -569,7 +571,7 @@ On staging, use the *Staging demo* preview for these accounts; *Staging live* is
 | Area | Routes |
 |---|---|
 | Overview | `/ws/overview`, `/ws/work`, `/ws/reports` |
-| Assurance | `/ws/frameworks`, `/ws/controls`, `/ws/evidence`, `/ws/policies`, `/ws/audits`, `/ws/issues` |
+| Assurance | `/ws/frameworks`, `/ws/controls`, `/ws/evidence`, `/ws/policies`, `/ws/audits`, `/ws/issues`, `/ws/incidents` |
 | Internal risk | `/ws/people`, `/ws/access`, `/ws/risk`, `/ws/ai` |
 | External risk and customer trust | `/ws/vendors`, `/ws/trust`, `/ws/questionnaires`, `/ws/commitments` |
 | Settings | `/ws/integrations`, `/ws/api`, `/ws/assistant`, `/ws/team`, `/ws/billingws`, `/ws/auditlog`, `/ws/appsec` |

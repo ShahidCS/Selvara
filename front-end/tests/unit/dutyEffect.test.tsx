@@ -13,11 +13,18 @@ const who = (role: string, tier: "standard" | "regulated" = "standard", over: Re
   ({ role, tier, effective: dutiesOf(role, extra, tier).effective, settings: settings(tier, over), opens: (m: string) => modAllowed(role, m) });
 
 describe("which duties are recorded only", () => {
-  it("for a member on Standard: all but Risk Committee member and Internal Auditor", () => {
-    expect(EXTRA_DUTIES.filter((x) => !recordedOnly(who("employee")).includes(x)).sort()).toEqual(["internal_auditor", "risk_committee"]);
+  it("for a member on Standard: all but the four that decide something or read everything", () => {
+    expect(EXTRA_DUTIES.filter((x) => !recordedOnly(who("employee")).includes(x)).sort()).toEqual(["compliance_lead", "internal_auditor", "privacy_officer", "risk_committee"]);
+  });
+  it("Privacy Officer and Compliance Lead decide personal data breaches, unless the company chose any other Company Admin", () => {
+    const admins = { "incident.breachDecider": "admin" };
+    for (const duty of ["privacy_officer", "compliance_lead"] as Duty[]) {
+      for (const role of ["employee", "analyst", "owner"]) { expect(recordedOnly(who(role)), role + duty).not.toContain(duty); expect(recordedOnly(who(role, "standard", { "incident.breachDecider": "two" })), role + duty).not.toContain(duty); expect(recordedOnly(who(role, "standard", admins)), role + duty).toContain(duty); }
+    }
+    expect(recordedOnly(who("employee", "regulated"))).not.toContain("privacy_officer"); expect(recordedOnly(who("employee", "regulated", admins))).toContain("privacy_officer");
   });
   it("on Regulated, Compliance Lead decides programme requests", () => {
-    expect(recordedOnly(who("employee", "regulated"))).not.toContain("compliance_lead"); expect(recordedOnly(who("employee"))).toContain("compliance_lead");
+    expect(recordedOnly(who("employee", "regulated"))).not.toContain("compliance_lead"); expect(recordedOnly(who("employee", "regulated", { "incident.breachDecider": "admin" }))).not.toContain("compliance_lead");
   });
   it("Risk Manager counts for a Process Owner while the company names it for the second approval, and never for a member", () => {
     const named = { "risk.authority.medium": "risk_manager" };

@@ -11,7 +11,7 @@ import { wsPost } from "./ws";
 export const SERVER_ROUTES: Record<string, string> = {
   "report.distribution": "/ws/report-approvals", "report.domain": "/ws/report-approvals",
   "vendor.request.critical": "/ws/four-eyes", "vendor.gate": "/ws/four-eyes", "vendor.tier": "/ws/four-eyes", "vendor.waiver": "/ws/four-eyes", "vendor.portal.mfa-reset": "/ws/four-eyes", "trust.publish": "/ws/four-eyes", "trust.nda": "/ws/four-eyes", "trust.public-page": "/ws/four-eyes", "trust.section-controls": "/ws/four-eyes", "q.send": "/ws/four-eyes", "control.restore": "/ws/four-eyes", "q.publish": "/ws/four-eyes",
-  ...Object.fromEntries(["ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", "export.permission.widen", "export.stepup.relax", "export.secret.unblock", "ropa.version", "ropa.retire", "vendor.settings.critical-approvers", "policy.window.lengthen", "scim.token", "scim.mapping"].map((k) => [k, "/ws/four-eyes"])),
+  ...Object.fromEntries(["ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", "export.permission.widen", "export.stepup.relax", "export.secret.unblock", "ropa.version", "ropa.retire", "incident.close", "incident.breach", "incident.rule", "vendor.settings.critical-approvers", "policy.window.lengthen", "scim.token", "scim.mapping"].map((k) => [k, "/ws/four-eyes"])),
 };
 
 export type Decision = "approve" | "reject" | "withdraw";

@@ -465,7 +465,7 @@
         },
         {
           "file": "front-end/src/server/ws/foureyes.ts",
-          "find": "if (!opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
+          "find": "if (!own && !opensRequest(me, k.mod, a)) refuse(\"Not permitted.\");",
           "what": "decider must be able to open Integrations"
         },
         {

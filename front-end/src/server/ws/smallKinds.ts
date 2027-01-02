@@ -26,6 +26,7 @@ export const SMALL_KINDS: Readonly<Record<string, SmallKind>> = {
   audit: { bound: "design", why: "audit engagements an admin or owner opens (audits.ts): a few a year" },
   ropa: { bound: "design", why: "RoPA activities an admin adds one at a time: at most 200 not retired (ropa.ts, ROPA_MAX); a retired or discarded one stays as a record (design)" },
   "vendor-question": { bound: "design", why: "the company's own vendor questions a company admin adds one at a time: at most 50 active (lib/vendorQuestions.ts MAX_ACTIVE, ws/vendorQuestions.ts); a retired one stays as a record (design)" },
+  "incident-rule": { bound: "design", why: "the company's own notification rules an admin or owner writes one at a time: at most 50 not retired (lib/incidentRules.ts RULES_MAX); a retired one stays as a record (design)" },
   "risk-party": { bound: "design", why: "interested parties of the risk register (ISO/IEC 27001 clause 4.2) an editor adds one at a time (risk.ts)" },
 };
 

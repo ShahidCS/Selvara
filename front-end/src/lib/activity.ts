@@ -35,7 +35,8 @@ export const ACTIVITY_KINDS: Record<string, ActivityKind> = {
   "access-request": { mod: "access", roles: ["admin", "owner", "employee"], legacy: [] },
   "access-review": { mod: "access", roles: MANAGERS, legacy: [] },
   commitment: { mod: "commitments", roles: MANAGERS, legacy: [] },
-  incident: { mod: "commitments", roles: MANAGERS, legacy: [] },
+  /* A named person reads it under My Work; the server checks the record itself (lib/incidents.ts seesIncident): a role alone opens none */
+  incident: { mod: "incidents", alsoMod: "work", roles: ["admin", "owner", "analyst", "employee", "billing"], legacy: ["incident.", "approval.incident."] },
   agent: { mod: "assistant", roles: MANAGERS, legacy: [] }, // GAP-068: an Owner decides on agents
   "api-key": { mod: "api", roles: ["admin"], legacy: [] },
   webhook: { mod: "api", roles: ["admin"], legacy: [] },
@@ -78,6 +79,7 @@ const LABELS: Record<string, string> = {
   closedAt: "Closed", certifiedUntil: "Certified until", expiresAt: "Expires", until: "Until", revokedAt: "Ended", role: "Role", dept: "Department", freq: "Frequency",
   next: "Next run", cadence: "Cadence", evidenceIds: "Evidence", types: "Expected file types", notApplicable: "Not applicable", acknowledgedVersion: "Acknowledged version", file: "File", fileId: "File id", note: "Note",
   title: "Title", desc: "Description", cat: "Category", coRequesterIds: "Co-requesters", engagementId: "Engagement",
+  leadId: "Lead", restricted: "Restricted", accessIds: "People named", personalData: "Personal data", awareAt: "Became aware", mergedInto: "Merged into", followUpOf: "Follow-up of", outcomeKind: "Outcome",
 };
 /** "map[ISO27001]" -> "Mapping ISO27001"; "versions[1.0]" -> "Version 1.0"; known fields by their label; others as words. */
 export function fieldLabel(field: string): string {

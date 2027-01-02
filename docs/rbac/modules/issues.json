@@ -22,7 +22,7 @@
         "linked controls and risks (must exist)",
         "closure proposal and verification (who, when, note, approval id)",
         "closure history (each earlier closure, who reopened the issue, when and why)",
-        "source (audit finding, AI signal)"
+        "source (audit finding, AI signal, incident)"
       ],
       "ownedBy": "the issue owner (ownerId); the creator is recorded"
     }
@@ -229,6 +229,10 @@
     {
       "q": "Can the proposer or owner verify?",
       "a": "No. The server refuses both (owner at proposal time is in the request's forbid list, the current owner and proposer are checked again), and the database trigger refuses a vote by the requester or a forbidden person."
+    },
+    {
+      "q": "Which issues come from an incident?",
+      "a": "An action created in the review of an incident is an issue whose source is the incident's id. It follows the rules of this module, for everybody who opens Issues; the incident itself stays visible only to its own people. The company API and the AI Assistant get the issue without that id."
     }
   ],
   "demoDifferences": [

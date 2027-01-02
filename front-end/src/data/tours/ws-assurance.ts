@@ -1,4 +1,4 @@
-/* Guided tours for Policies, Audits, Issues, People & Devices, Access and the Risk Register.
+/* Guided tours for Policies, Audits, Issues, Incidents, People & Devices, Access and the Risk Register.
    Steps whose element is missing for a role (create buttons, auditor-only panels, another tab's content) are skipped by the engine. */
 import type { Tours } from "./types";
 
@@ -41,6 +41,20 @@ export const TOURS: Tours = {
       { target: '[data-tour="issues-add"]', title: "Create an issue", body: "New issue records something to fix. Give it a severity, an owner and a due date; the owner is told in the app." },
       { title: "Closing an issue", body: "Medium and Low issues close directly. For a High or Critical issue, propose the closure with the fix; someone other than its owner and the proposer verifies it within 14 days. Closing an issue also closes the audit finding it came from." },
       { title: "Owners update from My Work", body: "People whose role does not open Issues find the issues they own in My Work. There they add progress notes and propose a closure, which someone else verifies." },
+    ],
+  },
+  incidents: {
+    version: 1,
+    title: "Handling incidents",
+    steps: [
+      { target: "main#content h1", title: "Security and privacy incidents", body: "Every incident from the first report to the closing review. Company Admins and Process Owners work here. Anybody else in the company reports one from My Work, and opens the incidents they are named on there." },
+      { target: "main#content .kpi-strip", title: "What is waiting", body: "Open incidents, reports nobody has looked at, missing breach decisions, and notices that are overdue or due in the next 24 hours." },
+      { target: '[data-tour="incidents-table"]', title: "Find and open an incident", body: "The tabs show open incidents, those that need action, and closed ones. Click a row to open the record. The next step, who takes it and what is missing stay at the top of its page." },
+      { target: '[data-tour="incidents-add"]', title: "Record an incident", body: "Say what happened, when you noticed it and whether personal data could be involved. Keep it confidential when it concerns a colleague: then only Company Admins, the lead and the people named on it see it." },
+      { title: "From report to closing", body: "Triage sets the severity, the type and the lead. Deadlines show before it when the report says that personal data was involved. Then the incident is contained, recovered and reviewed. A second person who can see it and never led it approves the closure." },
+      { target: '[data-tour="incidents-decisions"]', title: "Breach decisions", body: "When personal data was or may have been involved, somebody has to decide whether it is a personal data breach and who has to be told. Nobody who leads or led the incident decides. Each decision is kept with its reasons." },
+      { target: '[data-tour="incidents-rules"]', title: "Notification rules", body: "Your company's own rules for whom to tell, and by when. A rule works once a Company Admin who did not write it confirms it. The examples from public law are a start: have your legal team check them." },
+      { title: "Sending a notice", body: "Selvara counts the time and reminds you, but it sends no notice to an authority, a customer or the people affected. Send it yourself, then record when and how under Notifications." },
     ],
   },
   people: {

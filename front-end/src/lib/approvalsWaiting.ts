@@ -13,6 +13,7 @@ import { getActor, hasRole, isSamePerson } from "./sod";
 import { inlineApprovalsFor, inlineHome } from "./inboxApprovals";
 import { wsMeta } from "@/services/ws";
 import { demoFlagTasks } from "@/services/exports";
+import { demoIncidentWork, demoRequestHidden } from "@/services/incidentsDemo";
 import { WORK_REVIEWS } from "@/data/workReviews";
 import { actionable, EMPTY_ACTIONABLE, joinTask, type AckItem, type ActionItem, type Actionable, type Owned, type OwnedIssue, type OwnedNote } from "./actionable";
 import { approvals, getApproval, whyCannotApprove } from "./approvals";
@@ -162,11 +163,13 @@ export function actionableFor(role: string): Actionable {
   // already voted; the access second approval never to its first approver). Kinds the bell decides inline are listed by decisionsFor.
   if (getActor().roleId === role) for (const a of approvals.get().list) {
     const mod = FOUR_EYES_DECIDED_IN[a.kind];
-    if (!mod || inlineHome(a.kind) || a.domain !== "ws" || a.status !== "Pending" || a.expiresAt <= Date.now() || !opens(mod) || whyCannotApprove(a) !== null) continue;
+    if (!mod || inlineHome(a.kind) || a.domain !== "ws" || a.status !== "Pending" || a.expiresAt <= Date.now() || !opens(mod) || whyCannotApprove(a) !== null || demoRequestHidden(role, a)) continue;
     if (a.kind === "access-request" && a.payload?.firstApprover && isSamePerson(String(a.payload.firstApprover), me)) continue;
     tasks.push({ id: `approval:${a.id}`, kind: a.kind === "access-request" ? "access-request" : "approval", title: a.title, detail: `Requested by ${a.requestedBy}`,
       path: fourEyesPath(a.kind, mod, a.subject, a.payload), due: new Date(a.expiresAt - 1).toISOString().slice(0, 10), decision: true, sev: "Medium" });
   }
+  // as the server: what the incidents this person sees ask of them (lib/incidentWork.ts), and the state of the ones they reported, below the list
+  const incidents = demoIncidentWork(role, (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 10)); tasks.push(...incidents.tasks);
   for (const d of decisionsFor(role)) tasks.push({ id: `approval:${d.id}`, kind: d.kind ?? (d.mod === "access" ? "access-request" : "approval"), title: d.title, detail: d.detail, path: d.path, due: d.due ?? (d.overdue ? dayPlus(-1) : d.week ? dayPlus(3) : null), decision: true, sev: d.sev === "High" ? "High" : d.sev === "Low" ? "Low" : "Medium" });
   // as the server: an emergency change in force although it was rejected or ran out, for every company admin until one of them decides, and the
   // draft of its normal approval, for the policy's owner until they submit it
@@ -208,7 +211,7 @@ export function actionableFor(role: string): Actionable {
   const vendorRequests = ownVendorRequests([...VENDOR_REQS_DECIDED, ...asks.slice().reverse()].filter((q) => isSamePerson(requesterOf(q.requester), me)));
   const asked = (ACCESS_REQUESTS as (AccessRequestFacts & { requester?: string })[]).filter((q) => isSamePerson(String(q.requester || q.user), me));
   const accessRequests = ownAccessRequests(asked.slice().reverse().map((q) => ({ ...q, own: isSamePerson(q.user, me) })));
-  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests };
+  return { ...actionable(tasks, acks, today), owned, vendorRequests, accessRequests, incidentReports: incidents.reports };
 }
 /** How many decisions are waiting for this person (the header pill and My Work's "Decisions waiting"). */
 export function approvalsWaiting(role: string): number { return actionableFor(role).counts.decisions; }

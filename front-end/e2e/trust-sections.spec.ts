@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { gotoModule, nextPush, openAs, pickOption, switchTo } from "./helpers";
+import { still } from "./still";
 
 /* Security fix F1-02 (demonstration): the company chooses what visitors of its Trust Center see. Showing the live control status needs a
    different admin or owner; documents under NDA are counted, never named, on the public view. One session for the four-eyes step, because
@@ -48,7 +49,7 @@ test("an admin chooses the sections; live control status needs a second admin; t
   const approveBtn = p.getByRole("button", { name: "Approve: Show the live control status on the Trust Center" });
   await expect(approveBtn).toBeDisabled();
   await p.waitForTimeout(400);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
 

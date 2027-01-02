@@ -135,19 +135,19 @@ test("SSO S5: the Company Owner maps a pushed group to a role and a duty, a seco
   await j.page.getByRole("menuitem", { name: "Map Risk team to a role or duties" }).click();
   await j.page.getByLabel("Role for members of Risk team").click();
   await j.page.getByRole("option", { name: "Risk Analyst" }).click();
-  await j.page.getByRole("checkbox", { name: "Privacy Officer" }).check(); // decides nothing: given at once
+  await j.page.getByRole("checkbox", { name: "Policy Owner" }).check(); // decides nothing: given at once
   await j.page.getByRole("button", { name: "Ask for approval" }).click();
-  await expect(groups.getByText("To Risk Analyst + Privacy Officer")).toBeVisible({ timeout: 30_000 });
+  await expect(groups.getByText("To Risk Analyst + Policy Owner")).toBeVisible({ timeout: 30_000 });
   expect(j.errors).toEqual([]); await j.close();
 
   const c = await as(browser, api, casey.cookie, "/ws/team/scim");
-  await c.page.getByRole("button", { name: 'Actions for Map group "Risk team" to Risk Analyst + Privacy Officer' }).click({ timeout: 30_000 });
-  await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst + Privacy Officer' }).click();
+  await c.page.getByRole("button", { name: 'Actions for Map group "Risk team" to Risk Analyst + Policy Owner' }).click({ timeout: 30_000 });
+  await c.page.getByRole("menuitem", { name: 'Approve: Map group "Risk team" to Risk Analyst + Policy Owner' }).click();
   await c.page.getByLabel(/Reason/).fill("Approved: the risk team analyses risks");
   await c.page.getByRole("dialog").getByRole("button", { name: "Approve" }).click();
   await confirmItsYou(c.page, api, "casey@northwind.example", c.errors); // BP-029
-  await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst + Privacy Officer", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(c.page.getByRole("table", { name: "Groups" }).getByText("Risk Analyst + Policy Owner", { exact: true })).toBeVisible({ timeout: 30_000 });
   const m = (await api.dir.members(api.company, "")).find((x) => x.userId === avery);
-  expect(m?.role).toBe("analyst"); expect(m?.duties).toEqual(["privacy_officer"]);
+  expect(m?.role).toBe("analyst"); expect(m?.duties).toEqual(["policy_owner"]);
   expect(c.errors).toEqual([]); await c.close();
 });

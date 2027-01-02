@@ -6,9 +6,10 @@
     "/ws/work",
     "/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)",
     "/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)",
-    "/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)"
+    "/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)",
+    "/ws/work/INC-n (an incident the person leads or is named on, when their role does not open Incidents)"
   ],
-  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. WS6: \"Read & acknowledge\" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and \"Raise a concern\" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also \"Request access\" and \"Request a new vendor\". Low batch 4b (GAP-028, GAP-045; in production and, since the owner decision of 2026-12-06, the demonstration): what the person owns in a module their role cannot open has an Update button in My tasks (AI systems also in a Your AI systems card). It opens a dialog to add progress notes, propose an issue's closure (someone else verifies it) or withdraw that proposal, mark their treatment action done, edit their AI system's name, purpose and basis, and triage its signals. Everything else stays with roles that open the module.",
+  "purpose": "The signed-in person's own page. WS9 (owner decision D12): one list of what is waiting for them, served by GET ws/data/actionable and read by the header, the summary cards, My tasks, the header's approvals pill and the sidebar badge: issues assigned to them, their open risk treatment actions, the reviews and approvals they can decide now (also by delegation; each access request on its own), evidence requests assigned to them (WS4) and evidence reviews assigned to them; published policies to acknowledge are a separate count; the badge is both. My tasks is sorted by due date with the overdue first. WS4: a request's own page (/ws/work/ER-n) lets its assignee upload and submit, and its requester reassign or cancel. Two tabs, Tasks and Policies (WS1: account security and delegation moved to Settings › Your account; their old links redirect there). My tasks has a link \"Away? Delegate your approvals\" for admins and owners. WS6: \"Read & acknowledge\" opens the policy viewer (the approved version, its owner and approval date); Acknowledge and \"Raise a concern\" open once the text has been read to its end, and the server records an acknowledgement only for the version and content hash it served to the person. My remarks (Tasks tab) lists the person's remarks and concerns with their status and the owner's answers. Also \"Request access\" and \"Request a new vendor\". Low batch 4b (GAP-028, GAP-045; in production and, since the owner decision of 2026-12-06, the demonstration): what the person owns in a module their role cannot open has an Update button in My tasks (AI systems also in a Your AI systems card). It opens a dialog to add progress notes, propose an issue's closure (someone else verifies it) or withdraw that proposal, mark their treatment action done, edit their AI system's name, purpose and basis, and triage its signals. Everything else stays with roles that open the module. Everybody of the company's own roles reports an incident here (Report an incident), follows their own reports in plain words, and finds their incident tasks.",
   "objects": [
     {
       "name": "Work item (computed)",
@@ -43,6 +44,16 @@
         "at (server time)"
       ],
       "ownedBy": "the acknowledging member"
+    },
+    {
+      "name": "Own incident report (computed)",
+      "fields": [
+        "id INC-n",
+        "their own title",
+        "when they reported it",
+        "where it stands: waiting, being handled, resolved, handled with another report, not an incident"
+      ],
+      "ownedBy": "the reporter; the incident itself belongs to the Incidents module"
     }
   ],
   "states": [
@@ -61,13 +72,15 @@
     "**Any of those members** reads a published policy and acknowledges it → the server records the live version with the server's time → `policy.acknowledged`.",
     "**Any of those members** requests a new vendor → stored as a pending vendor request (max 20 waiting per person, one per vendor name) → every other active Admin and Owner is told in-app and has the decision in My tasks → decided in Vendors. The person who asked follows their own requests, for access and for a new vendor, under **My requests**, whichever modules their role opens: waiting, approved, or declined with the reason; every waiting one and the 5 newest decided ones of each kind.",
     "WS9: **anyone with My Work** opens it: the header, the cards and My tasks read the same list (GET ws/data/actionable); open tasks first by due date, overdue first; policies to acknowledge apart; the sidebar badge and the header pill are the same figures",
-    "**The owner of an issue, treatment action or AI system whose role cannot open its module** clicks Update in My tasks → adds a progress note, proposes the issue's closure (verified in Issues by someone else) or withdraws the proposal, marks the action done, or edits the AI system's description and triages its signals → each change is audited with \"by the owner from My Work\"."
+    "**The owner of an issue, treatment action or AI system whose role cannot open its module** clicks Update in My tasks → adds a progress note, proposes the issue's closure (verified in Issues by someone else) or withdraws the proposal, marks the action done, or edits the AI system's description and triages its signals → each change is audited with \"by the owner from My Work\".",
+    "**Anyone with My Work** reports an incident → it is stored in Incidents as Reported → they see their open reports and the 5 newest finished ones here, and are told in neutral words how each ended."
   ],
   "sod": [
     "My Work lists only decisions the person may take (approvalBlock: not the requester, not a forbidden subject/owner, an approver role, not already voted, not expired). The decision itself runs in each module's route with the same checks and a reason of at least 10 characters; the database refuses a requester's or forbidden person's vote.",
     "Decisions by delegation (Your account › Out of office & delegation, see the account module) are listed for the live delegate through the named approver; the decision's own route applies every rule again.",
     "Where two approvers are needed the delegate counts as the named approver, never as the second person.",
-    "The owner path never decides: an issue closure the owner proposes is verified by someone other than the owner and the proposer; marking an action done does not make them the risk's last editor; closing, approving, reopening and reassigning are not possible from My Work."
+    "The owner path never decides: an issue closure the owner proposes is verified by someone other than the owner and the proposer; marking an action done does not make them the risk's last editor; closing, approving, reopening and reassigning are not possible from My Work.",
+    "Incident tasks follow the incident's own rules: nobody gets a task for an incident they do not see, and a request to close an incident, to confirm a breach decision or about a notification rule is listed only for somebody who may decide it (never its requester, never somebody who leads or led the incident). It is read and decided on the incident's page."
   ],
   "deletion": [
     "Nothing is deleted here. Acknowledgements are kept per version; delegations are in the account module."
@@ -112,6 +125,11 @@
       "trigger": "An open item of an engagement's request list (PBC) names the person",
       "recipients": "listed as a task until it is received",
       "channel": "My Work task"
+    },
+    {
+      "trigger": "An incident waits for triage, has no lead, is led by the person, needs their breach decision, or has a notice that is due",
+      "recipients": "the managers for triage and a missing lead; the lead for the next step and every due notice, the managers for one that is late or due within 24 hours; who decides now for the breach decision",
+      "channel": "a My Work task that opens the incident"
     }
   ],
   "auditEvents": [
@@ -134,12 +152,17 @@
       "event": "issue.progress.noted, issue.closure.proposed / withdrawn, risk.action.noted / done, ai.updated, ai.signal.*",
       "when": "the owner path (Low batch 4b)",
       "fields": "actor, time, record id, the note or reason, ending \"; by the owner from My Work\""
+    },
+    {
+      "event": "incident.reported",
+      "when": "an incident is reported here",
+      "fields": "actor, time, the incident's id (never its title or text)"
     }
   ],
   "edgeCases": [
     {
       "case": "Owner leaves the company",
-      "behaviour": "Offboarding in People hands their work over and ends every live delegation they gave or received (audited as delegation.revoked). A membership removed another way (Team) does not end a delegation: actsAs checks only the delegate's role and the delegation record, so a delegate could still decide pending requests that name the departed delegator until it expires."
+      "behaviour": "Offboarding in People hands their work over and ends every live delegation they gave or received (audited as delegation.revoked). A membership removed another way (Team) does not end a delegation: actsAs checks only the delegate's role and the delegation record, so a delegate could still decide pending requests that name the departed delegator until it expires. Incidents they lead go to the person who receives their work, with the exceptions in the Incidents module."
     },
     {
       "case": "Role downgraded mid-workflow",
@@ -151,7 +174,7 @@
     },
     {
       "case": "Plan limit reached",
-      "behaviour": "No plan limit. Vendor requests: at most 20 waiting per person and one waiting request per vendor name."
+      "behaviour": "No plan limit. Vendor requests: at most 20 waiting per person and one waiting request per vendor name. Incident reports: at most 20 of one person wait for triage."
     },
     {
       "case": "File upload rejected",
@@ -178,6 +201,10 @@
     {
       "q": "Who lands on My Work after signing in?",
       "a": "A Member (role id employee) lands on My Work, in the demonstration and in production (owner decision 2026-12-06; lib/rbac.ts landingPath). Every other company role still lands on the Overview, a Vendor Contact on Questionnaires, a Trust Center Visitor on the Trust Center and platform staff on Customers & Usage. The Overview stays open to Members."
+    },
+    {
+      "q": "Who reports an incident, and what do they see afterwards?",
+      "a": "Company Admin, Process Owner, Risk Analyst, Member and Billing admin. They see their own title, the time and a plain state; not who handles it or what was found. Somebody who is named on the incident also opens its page here. External Auditors, Vendor Contacts and Visitors report nothing here."
     }
   ],
   "demoDifferences": [
@@ -778,6 +805,46 @@
           "file": "front-end/src/lib/approvalsWaiting.ts",
           "find": "const owned: Owned = { issues: [], actions: [], ai: [] };",
           "what": "the demonstration: what they own"
+        }
+      ]
+    },
+    {
+      "action": "Report an incident",
+      "extra": true,
+      "cells": {
+        "super": "N",
+        "support": "N",
+        "admin": "C",
+        "owner": "C",
+        "analyst": "C",
+        "employee": "C",
+        "auditor": "N",
+        "vendor": "N",
+        "viewer": "N",
+        "billing": "C"
+      },
+      "notes": {
+        "admin": "At most 20 of their own reports wait for triage at a time.",
+        "owner": "As Company Admin.",
+        "analyst": "As Company Admin.",
+        "employee": "As Company Admin.",
+        "billing": "As Company Admin."
+      },
+      "sources": [
+        {
+          "file": "front-end/src/server/ws/incidents.ts",
+          "find": "const report = wsRoute(h, \"work\", async (d, r, c) => {",
+          "what": "POST ws/incident-reports, module My Work"
+        },
+        {
+          "file": "front-end/src/lib/incidents.ts",
+          "find": "export const reportBlock =",
+          "what": "the company's own roles"
+        },
+        {
+          "file": "front-end/src/server/ws/insight.ts",
+          "find": "const incidentReports = ownReports(",
+          "what": "their own reports in GET ws/data/actionable"
         }
       ]
     }

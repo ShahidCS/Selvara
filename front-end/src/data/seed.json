@@ -8010,5 +8010,945 @@
     }
    ]
   }
- ]
+ ],
+ "incidents": [
+  {
+   "id": "INC-6",
+   "title": "Contact list posted in a public channel",
+   "reportTitle": "Contact list posted in a public channel",
+   "description": "A spreadsheet with names and phone numbers of customer contacts was posted in a chat channel that guests can read. The post was deleted after about an hour.",
+   "status": "Reported",
+   "severity": null,
+   "type": null,
+   "reporterId": "analyst",
+   "reporter": "Sam Lee",
+   "reportedAt": -2,
+   "noticedAt": -10,
+   "awareAt": -10,
+   "leadId": null,
+   "lead": null,
+   "ledIds": [],
+   "restricted": false,
+   "accessIds": [],
+   "personalData": "yes",
+   "assessment": {},
+   "impact": "",
+   "rootCause": "",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": 38,
+   "needsDecision": false,
+   "_v": 1
+  },
+  {
+   "id": "INC-5",
+   "title": "Status page was down for an hour",
+   "reportTitle": "Status page was down for an hour",
+   "description": "The public status page did not load between 09:00 and 10:00. Customers could still use the product. It came back without anybody changing anything.",
+   "status": "Reported",
+   "severity": null,
+   "type": null,
+   "reporterId": "employee",
+   "reporter": "Priya Nair",
+   "reportedAt": -3,
+   "noticedAt": -4,
+   "awareAt": -4,
+   "leadId": null,
+   "lead": null,
+   "ledIds": [],
+   "restricted": false,
+   "accessIds": [],
+   "personalData": "no",
+   "assessment": {},
+   "impact": "",
+   "rootCause": "",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": null,
+   "needsDecision": false,
+   "_v": 1
+  },
+  {
+   "id": "INC-4",
+   "title": "Unusual sign-ins to a payroll folder",
+   "reportTitle": "Unusual sign-ins to a payroll folder",
+   "description": "The access log shows sign-ins to a payroll folder at night, from an account that normally does not open it. I did not speak to the account's owner yet.",
+   "status": "Triage",
+   "severity": null,
+   "type": "Unauthorised access",
+   "reporterId": "analyst",
+   "reporter": "Sam Lee",
+   "reportedAt": -10,
+   "noticedAt": -11,
+   "awareAt": -11,
+   "leadId": "admin2",
+   "lead": "Casey Morgan",
+   "ledIds": [],
+   "restricted": true,
+   "accessIds": [
+    "employee"
+   ],
+   "personalData": "unknown",
+   "assessment": {},
+   "impact": "",
+   "rootCause": "",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": 37,
+   "needsDecision": true,
+   "_v": 1
+  },
+  {
+   "id": "INC-3",
+   "title": "Laptop with customer files left on a train",
+   "reportTitle": "Laptop with customer files left on a train",
+   "description": "A work laptop was left on a train on the way home. It may hold exported customer files. Lost property has not found it yet.",
+   "status": "Investigating",
+   "severity": "Medium",
+   "type": "Lost or stolen device",
+   "reporterId": "billing",
+   "reporter": "Robin Vale",
+   "reportedAt": -29,
+   "noticedAt": -30,
+   "awareAt": -30,
+   "leadId": "owner2",
+   "lead": "Taylor Reed",
+   "ledIds": [
+    "owner2"
+   ],
+   "restricted": false,
+   "accessIds": [
+    "employee"
+   ],
+   "personalData": "unknown",
+   "assessment": {
+    "dataKinds": "Names, email addresses and contract values, if the export was still on the laptop.",
+    "measures": "The laptop was locked from a distance and its sessions were ended."
+   },
+   "impact": "",
+   "rootCause": "",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [
+    {
+     "kind": "control",
+     "id": "END-1",
+     "name": "Endpoints are encrypted, locked and monitored",
+     "at": -26,
+     "byId": "owner2"
+    }
+   ],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": 18,
+   "needsDecision": true,
+   "_v": 1
+  },
+  {
+   "id": "INC-2",
+   "title": "Customer export sent to the wrong recipient",
+   "reportTitle": "Customer export sent to the wrong recipient",
+   "description": "A weekly export with customer contact details went to a former supplier, because an old address was still on the distribution list.",
+   "status": "In review",
+   "severity": "High",
+   "type": "Data sent to the wrong person",
+   "reporterId": "analyst",
+   "reporter": "Sam Lee",
+   "reportedAt": -142,
+   "noticedAt": -144,
+   "awareAt": -144,
+   "leadId": "owner",
+   "lead": "Owen Hart",
+   "ledIds": [
+    "owner"
+   ],
+   "restricted": false,
+   "accessIds": [
+    "employee"
+   ],
+   "personalData": "yes",
+   "assessment": {
+    "dataKinds": "Names, business email addresses and phone numbers.",
+    "people": "Contact persons of customers.",
+    "peopleCount": "About 40",
+    "consequences": "Unwanted messages are possible. No passwords, payment or identity data were in the file.",
+    "measures": "The recipient confirmed in writing that the file was deleted. The address was removed from the list.",
+    "recommendation": "Tell the customers and the authority. The affected people do not have to be told."
+   },
+   "impact": "Contact details of about 40 people at customers reached one former supplier, who deleted them the same day.",
+   "rootCause": "The distribution list of the export is kept by hand and was not checked when the supplier's contract ended.",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [
+    {
+     "kind": "risk",
+     "id": "RK-03",
+     "name": "Sub-processor data breach of KYC data",
+     "at": -120,
+     "byId": "owner"
+    }
+   ],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": null,
+   "needsDecision": false,
+   "_v": 1
+  },
+  {
+   "id": "INC-1",
+   "title": "Password given away on a fake sign-in page",
+   "reportTitle": "Password given away on a fake sign-in page",
+   "description": "A colleague typed their password on a page that looked like our sign-in page. They noticed it a few minutes later and changed it.",
+   "status": "Closed",
+   "severity": "Medium",
+   "type": "Phishing or social engineering",
+   "reporterId": "owner2",
+   "reporter": "Taylor Reed",
+   "reportedAt": -960,
+   "noticedAt": -961,
+   "awareAt": -961,
+   "leadId": "analyst",
+   "lead": "Sam Lee",
+   "ledIds": [
+    "analyst"
+   ],
+   "restricted": false,
+   "accessIds": [],
+   "personalData": "no",
+   "assessment": {},
+   "impact": "One account was at risk for about ten minutes. Nobody else signed in with it.",
+   "rootCause": "The message passed the mail filter and the colleague had not done the phishing training.",
+   "lessons": "Report quickly: the fast password change is what kept this small.",
+   "noActionsWhy": "",
+   "links": [
+    {
+     "kind": "risk",
+     "id": "RK-06",
+     "name": "Phishing leading to credential theft",
+     "at": -950,
+     "byId": "analyst"
+    },
+    {
+     "kind": "issue",
+     "id": "R-041",
+     "name": "Awareness training below 95% target",
+     "at": -800,
+     "byId": "analyst",
+     "action": true
+    }
+   ],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": -780,
+   "closedBy": "Owen Hart",
+   "closedById": "owner",
+   "outcome": "The password was changed in time and no account was misused. The training is followed up as an issue.",
+   "outcomeKind": "Resolved",
+   "nextDueAt": null,
+   "needsDecision": false,
+   "_v": 1
+  }
+ ],
+ "incidentEvents": [
+  {
+   "id": "INC-1.e1",
+   "incidentId": "INC-1",
+   "at": -960,
+   "byId": "owner2",
+   "by": "Taylor Reed",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-1.e2",
+   "incidentId": "INC-1",
+   "at": -958,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "status.changed",
+   "text": "Reported to Triage."
+  },
+  {
+   "id": "INC-1.e3",
+   "incidentId": "INC-1",
+   "at": -958,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "severity.changed",
+   "text": "Severity Medium."
+  },
+  {
+   "id": "INC-1.e4",
+   "incidentId": "INC-1",
+   "at": -958,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "type.changed",
+   "text": "Type: Phishing or social engineering."
+  },
+  {
+   "id": "INC-1.e5",
+   "incidentId": "INC-1",
+   "at": -957,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "personal-data.changed",
+   "text": "Personal data involved: No (before: Not known yet). Reason: The account holds no personal data."
+  },
+  {
+   "id": "INC-1.e6",
+   "incidentId": "INC-1",
+   "at": -957,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "lead.changed",
+   "text": "Sam Lee leads this incident."
+  },
+  {
+   "id": "INC-1.e7",
+   "incidentId": "INC-1",
+   "at": -956,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "status.changed",
+   "text": "Triage to Investigating."
+  },
+  {
+   "id": "INC-1.e8",
+   "incidentId": "INC-1",
+   "at": -950,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "link.added",
+   "text": "Risk RK-06 linked."
+  },
+  {
+   "id": "INC-1.e9",
+   "incidentId": "INC-1",
+   "at": -948,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "status.changed",
+   "text": "Investigating to Contained. The password was changed and all sessions were ended."
+  },
+  {
+   "id": "INC-1.e10",
+   "incidentId": "INC-1",
+   "at": -900,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "status.changed",
+   "text": "Contained to Recovered. The mail filter now blocks the sender."
+  },
+  {
+   "id": "INC-1.e11",
+   "incidentId": "INC-1",
+   "at": -850,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "status.changed",
+   "text": "Recovered to In review."
+  },
+  {
+   "id": "INC-1.e12",
+   "incidentId": "INC-1",
+   "at": -800,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "action.created",
+   "text": "Action created as issue R-041."
+  },
+  {
+   "id": "INC-1.e13",
+   "incidentId": "INC-1",
+   "at": -799,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "review.changed",
+   "text": "Changed: Impact, Root cause, What you learned."
+  },
+  {
+   "id": "INC-1.e14",
+   "incidentId": "INC-1",
+   "at": -798,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "close.asked",
+   "text": "A second person was asked to close this incident (Resolved)."
+  },
+  {
+   "id": "INC-1.e15",
+   "incidentId": "INC-1",
+   "at": -780,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "closed",
+   "text": "Closed: Resolved."
+  },
+  {
+   "id": "INC-2.e1",
+   "incidentId": "INC-2",
+   "at": -142,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-2.e2",
+   "incidentId": "INC-2",
+   "at": -141,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "status.changed",
+   "text": "Reported to Triage."
+  },
+  {
+   "id": "INC-2.e3",
+   "incidentId": "INC-2",
+   "at": -141,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "notice.added",
+   "text": "Customer breach notice (customers), from rule NR-0."
+  },
+  {
+   "id": "INC-2.e4",
+   "incidentId": "INC-2",
+   "at": -141,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "assessment.opened",
+   "text": "The breach assessment is open: personal data was or may have been involved."
+  },
+  {
+   "id": "INC-2.e5",
+   "incidentId": "INC-2",
+   "at": -141,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "people.changed",
+   "text": "Priya Nair was named on this incident, to decide whether it is a personal data breach."
+  },
+  {
+   "id": "INC-2.e6",
+   "incidentId": "INC-2",
+   "at": -140,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "severity.changed",
+   "text": "Severity High."
+  },
+  {
+   "id": "INC-2.e7",
+   "incidentId": "INC-2",
+   "at": -140,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "type.changed",
+   "text": "Type: Data sent to the wrong person."
+  },
+  {
+   "id": "INC-2.e8",
+   "incidentId": "INC-2",
+   "at": -140,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "notice.changed",
+   "text": "Customer breach notice: due."
+  },
+  {
+   "id": "INC-2.e9",
+   "incidentId": "INC-2",
+   "at": -140,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "lead.changed",
+   "text": "Owen Hart leads this incident."
+  },
+  {
+   "id": "INC-2.e10",
+   "incidentId": "INC-2",
+   "at": -139,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "status.changed",
+   "text": "Triage to Investigating."
+  },
+  {
+   "id": "INC-2.e11",
+   "incidentId": "INC-2",
+   "at": -138,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "personal-data.changed",
+   "text": "Personal data involved: Yes (before: Not known yet). Reason: The export holds contact details of people."
+  },
+  {
+   "id": "INC-2.e12",
+   "incidentId": "INC-2",
+   "at": -134,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "status.changed",
+   "text": "Investigating to Contained. The recipient confirmed in writing that the file was deleted."
+  },
+  {
+   "id": "INC-2.e13",
+   "incidentId": "INC-2",
+   "at": -130,
+   "byId": "employee",
+   "by": "Priya Nair",
+   "code": "assessment.changed",
+   "text": "Changed: What kinds of personal data, Whose data it is, About how many people, Likely consequences for them, What has been done about it, Recommendation."
+  },
+  {
+   "id": "INC-2.e14",
+   "incidentId": "INC-2",
+   "at": -126,
+   "byId": "employee",
+   "by": "Priya Nair",
+   "code": "decision.recorded",
+   "text": "A personal data breach. Tell the authority and customers. Decided by a Privacy Officer."
+  },
+  {
+   "id": "INC-2.e15",
+   "incidentId": "INC-2",
+   "at": -126,
+   "byId": "employee",
+   "by": "Priya Nair",
+   "code": "notice.changed",
+   "text": "Customer breach notice: due."
+  },
+  {
+   "id": "INC-2.e16",
+   "incidentId": "INC-2",
+   "at": -126,
+   "byId": "employee",
+   "by": "Priya Nair",
+   "code": "notice.added",
+   "text": "Tell the authority (authority)."
+  },
+  {
+   "id": "INC-2.e17",
+   "incidentId": "INC-2",
+   "at": -122,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "notice.sent",
+   "text": "Customer breach notice: recorded as sent."
+  },
+  {
+   "id": "INC-2.e18",
+   "incidentId": "INC-2",
+   "at": -120,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "notice.sent",
+   "text": "Tell the authority: recorded as sent."
+  },
+  {
+   "id": "INC-2.e19",
+   "incidentId": "INC-2",
+   "at": -120,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "link.added",
+   "text": "Risk RK-03 linked."
+  },
+  {
+   "id": "INC-2.e20",
+   "incidentId": "INC-2",
+   "at": -96,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "status.changed",
+   "text": "Contained to Recovered. The distribution list was cleaned and is now checked every month."
+  },
+  {
+   "id": "INC-2.e21",
+   "incidentId": "INC-2",
+   "at": -72,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "status.changed",
+   "text": "Recovered to In review."
+  },
+  {
+   "id": "INC-2.e22",
+   "incidentId": "INC-2",
+   "at": -48,
+   "byId": "owner",
+   "by": "Owen Hart",
+   "code": "review.changed",
+   "text": "Changed: Impact, Root cause."
+  },
+  {
+   "id": "INC-3.e1",
+   "incidentId": "INC-3",
+   "at": -29,
+   "byId": "billing",
+   "by": "Robin Vale",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-3.e2",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "status.changed",
+   "text": "Reported to Triage."
+  },
+  {
+   "id": "INC-3.e3",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "notice.added",
+   "text": "Customer breach notice (customers), from rule NR-0."
+  },
+  {
+   "id": "INC-3.e4",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "assessment.opened",
+   "text": "The breach assessment is open: personal data was or may have been involved."
+  },
+  {
+   "id": "INC-3.e5",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "people.changed",
+   "text": "Priya Nair was named on this incident, to decide whether it is a personal data breach."
+  },
+  {
+   "id": "INC-3.e6",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "severity.changed",
+   "text": "Severity Medium."
+  },
+  {
+   "id": "INC-3.e7",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "type.changed",
+   "text": "Type: Lost or stolen device."
+  },
+  {
+   "id": "INC-3.e8",
+   "incidentId": "INC-3",
+   "at": -28,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "lead.changed",
+   "text": "Taylor Reed leads this incident."
+  },
+  {
+   "id": "INC-3.e9",
+   "incidentId": "INC-3",
+   "at": -27,
+   "byId": "owner2",
+   "by": "Taylor Reed",
+   "code": "status.changed",
+   "text": "Triage to Investigating."
+  },
+  {
+   "id": "INC-3.e10",
+   "incidentId": "INC-3",
+   "at": -26,
+   "byId": "owner2",
+   "by": "Taylor Reed",
+   "code": "link.added",
+   "text": "Control END-1 linked."
+  },
+  {
+   "id": "INC-3.e11",
+   "incidentId": "INC-3",
+   "at": -25,
+   "byId": "owner2",
+   "by": "Taylor Reed",
+   "code": "note",
+   "text": "The laptop was last online before the train ride. We are checking whether the export was still on it."
+  },
+  {
+   "id": "INC-3.e12",
+   "incidentId": "INC-3",
+   "at": -24,
+   "byId": "owner2",
+   "by": "Taylor Reed",
+   "code": "assessment.changed",
+   "text": "Changed: What kinds of personal data, What has been done about it."
+  },
+  {
+   "id": "INC-3.e13",
+   "incidentId": "INC-3",
+   "at": -6,
+   "byId": "",
+   "by": "System",
+   "code": "notice.reminder",
+   "text": "Customer breach notice: half of the time is gone."
+  },
+  {
+   "id": "INC-4.e1",
+   "incidentId": "INC-4",
+   "at": -10,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "reported",
+   "text": "Reported as restricted."
+  },
+  {
+   "id": "INC-4.e2",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "status.changed",
+   "text": "Reported to Triage."
+  },
+  {
+   "id": "INC-4.e3",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "notice.added",
+   "text": "Customer breach notice (customers), from rule NR-0."
+  },
+  {
+   "id": "INC-4.e4",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "assessment.opened",
+   "text": "The breach assessment is open: personal data was or may have been involved."
+  },
+  {
+   "id": "INC-4.e5",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "people.changed",
+   "text": "Priya Nair was named on this incident, to decide whether it is a personal data breach."
+  },
+  {
+   "id": "INC-4.e6",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "type.changed",
+   "text": "Type: Unauthorised access."
+  },
+  {
+   "id": "INC-4.e7",
+   "incidentId": "INC-4",
+   "at": -9,
+   "byId": "admin",
+   "by": "Jordan Avery",
+   "code": "lead.changed",
+   "text": "Casey Morgan leads this incident."
+  },
+  {
+   "id": "INC-5.e1",
+   "incidentId": "INC-5",
+   "at": -3,
+   "byId": "employee",
+   "by": "Priya Nair",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-6.e1",
+   "incidentId": "INC-6",
+   "at": -2,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-6.e2",
+   "incidentId": "INC-6",
+   "at": -2,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "notice.added",
+   "text": "Customer breach notice (customers), from rule NR-0."
+  }
+ ],
+ "incidentNotices": [
+  {
+   "id": "INC-2.n1",
+   "incidentId": "INC-2",
+   "ruleId": "NR-0",
+   "recipient": "customers",
+   "name": "Customer breach notice",
+   "hours": 48,
+   "source": "Standard terms, Breach notification",
+   "dueAt": -96,
+   "status": "Sent",
+   "byData": false,
+   "requiredBy": "INC-2.d1",
+   "createdAt": -141,
+   "notified": {},
+   "sends": [
+    {
+     "at": -122,
+     "sentAt": -122.5,
+     "channel": "Email",
+     "reference": "Notice 2026-04",
+     "note": "Sent to the security contact of every customer on the export.",
+     "byId": "owner",
+     "by": "Owen Hart",
+     "late": false
+    }
+   ]
+  },
+  {
+   "id": "INC-2.n2",
+   "incidentId": "INC-2",
+   "recipient": "authority",
+   "name": "Tell the authority",
+   "hours": null,
+   "source": "Breach decision INC-2.d1",
+   "dueAt": null,
+   "status": "Sent",
+   "byData": false,
+   "byDecision": true,
+   "requiredBy": "INC-2.d1",
+   "createdAt": -126,
+   "notified": {},
+   "sends": [
+    {
+     "at": -120,
+     "sentAt": -120.5,
+     "channel": "Online form",
+     "reference": "Case 0000-TEST",
+     "note": "",
+     "byId": "owner",
+     "by": "Owen Hart",
+     "late": false
+    }
+   ]
+  },
+  {
+   "id": "INC-3.n1",
+   "incidentId": "INC-3",
+   "ruleId": "NR-0",
+   "recipient": "customers",
+   "name": "Customer breach notice",
+   "hours": 48,
+   "source": "Standard terms, Breach notification",
+   "dueAt": 18,
+   "status": "Waiting for decision",
+   "byData": true,
+   "createdAt": -28,
+   "notified": {
+    "half": -6
+   },
+   "sends": []
+  },
+  {
+   "id": "INC-4.n1",
+   "incidentId": "INC-4",
+   "ruleId": "NR-0",
+   "recipient": "customers",
+   "name": "Customer breach notice",
+   "hours": 48,
+   "source": "Standard terms, Breach notification",
+   "dueAt": 37,
+   "status": "Waiting for decision",
+   "byData": true,
+   "createdAt": -9,
+   "notified": {},
+   "sends": []
+  },
+  {
+   "id": "INC-6.n1",
+   "incidentId": "INC-6",
+   "ruleId": "NR-0",
+   "recipient": "customers",
+   "name": "Customer breach notice",
+   "hours": 48,
+   "source": "Standard terms, Breach notification",
+   "dueAt": 38,
+   "status": "Waiting for decision",
+   "byData": true,
+   "createdAt": -2,
+   "notified": {},
+   "sends": [],
+   "data": true
+  }
+ ],
+ "incidentDecisions": [
+  {
+   "id": "INC-2.d1",
+   "incidentId": "INC-2",
+   "at": -126,
+   "deciderId": "employee",
+   "decider": "Priya Nair",
+   "as": "privacy_officer",
+   "setting": "duty",
+   "outcome": {
+    "breach": true,
+    "authority": true,
+    "people": false,
+    "customers": true
+   },
+   "reasons": "Contact details of people reached a company that had no right to them, so it is a personal data breach. The file was deleted the same day and holds nothing sensitive, so the risk for the people is low.",
+   "severity": "High",
+   "type": "Data sent to the wrong person",
+   "awareAt": -144
+  }
+ ],
+ "incidentRules": []
 }

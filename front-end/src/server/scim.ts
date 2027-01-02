@@ -36,6 +36,8 @@ import { sendMail } from "./mail";
 import { approvalsView, approversFor, assertApprovers, governanceIn, invalid, membersOf, missing, namesOf, ok, refuse, str, sweepApprovals, txt, wsRoute, type WsHelpers } from "./ws/common";
 import { pendingOf, registerFourEyes } from "./ws/foureyes";
 import { afterLoss, leadsHeld } from "./ws/afterLoss";
+import type { Deciding } from "./ws/incidentLeaver";
+import { setupOf } from "./ws/incidentStore";
 import { dropFiles, endSessions, LEFT_SUSPENDED, offboardIn, type LeftSuspended } from "./ws/people";
 import { WsConflict, type Actor, type WsTx } from "./ws/store";
 import { seatRefusalAsCompany, seatRefused } from "./seats";
@@ -211,11 +213,11 @@ export function scimAdminRoutes(h: WsHelpers) {
     }
     let ended: string | null = null; let files: string[] = []; const had = await leadsHeld(d, me.tenantId, h.userId);
     const to = (await pickTarget(d, me.tenantId, h.userId)) ?? { id: me.id, name: me.name };
-    const owner = await ownerNow(d, me.tenantId);
+    const owner = await ownerNow(d, me.tenantId); const s = await setupOf(d, me);
     const out = await tx(d, me, async (t) => {
       const rec = (await t.get<ScimHeld>("scim-held", heldId)) ?? missing("Held change");
       await t.remove("scim-held", rec!.id, rec!.version);
-      files = await deactivateIn(d, t, { id: h.userId, person: h.person, member: !!m }, h.action as "deactivate" | "delete", to, `; held change ${h.id} applied by ${me.name}`);
+      files = await deactivateIn(d, t, { id: h.userId, person: h.person, member: !!m }, h.action as "deactivate" | "delete", to, `; held change ${h.id} applied by ${me.name}`, s);
       if (m) ended = h.userId;
       return ok({ id: h.id, status: "Applied" });
     });
@@ -244,9 +246,9 @@ async function closeHeld(t: WsTx, userId: string, why: string) {
 /** The same for requests to give them a role or a duty (Team & Rules, Requests), which the directory keeps. */
 const dropRequests = (d: Deps, a: Actor, userId: string, why: string) => d.dir.withdrawAccessRequests(a.tenantId, userId, (action, target) => audited(a, action, `${target}; ${why}`, d.now()));
 /** Ends the membership with the person's records moved (as People's offboarding), and marks the link inactive or over. */
-async function deactivateIn(d: Deps, t: WsTx, p: { id: string; person: string; member: boolean }, action: "deactivate" | "delete", to: { id: string; name: string }, note: string) {
+async function deactivateIn(d: Deps, t: WsTx, p: { id: string; person: string; member: boolean }, action: "deactivate" | "delete", to: { id: string; name: string }, note: string, deciders: Deciding) {
   const { id: userId, person, member } = p;
-  const files = member ? (await offboardIn(t, d, { id: userId, name: person, member: true }, to, note)).files : [];
+  const files = member ? (await offboardIn(t, d, { id: userId, name: person, member: true }, to, note, deciders)).files : [];
   const link = await linkOf(t, userId);
   if (link) {
     if (action === "delete") {
@@ -477,7 +479,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
   const privileged = !!m && isPrivilegedRole(m.role); // the Company Owner and the deputy are admins
   const to = m ? await pickTarget(d, a.tenantId, cur.id) : null;
   if (m && !to) return scimRes(409, "Refused: no other admin can receive this person's items.");
-  let ended = false; let files: string[] = []; const had = m ? await leadsHeld(d, a.tenantId, cur.id) : []; const owner = await ownerNow(d, a.tenantId);
+  let ended = false; let files: string[] = []; const had = m ? await leadsHeld(d, a.tenantId, cur.id) : []; const owner = await ownerNow(d, a.tenantId); const s = await setupOf(d, a);
   const res = await d.ws.tx(a, d.now(), async (t): Promise<Res | null> => {
     const n = await t.next(`scim-chg-${Math.floor(t.now / SCIM_WINDOW_MS)}`, 0);
     const why: ScimHeld["why"] | null = privileged ? "privileged" : n > c.bulkHold ? "bulk" : null;
@@ -491,7 +493,7 @@ async function deprovision(d: Deps, c: ScimCtx, cur: ScimUser, action: "deactiva
       }
       return scimRes(409, why === "privileged" ? "Held: this person is privileged in Selvara. A company admin applies or discards the change in Team & Rules, Provisioning." : `Held: more than ${c.bulkHold} deactivations in 10 minutes. A company admin reviews them in Team & Rules, Provisioning.`);
     }
-    files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "");
+    files = await deactivateIn(d, t, { id: cur.id, person: cur.displayName, member: !!m }, action, to ?? { id: "", name: "System" }, "", s);
     ended = !!m; return null;
   });
   if (ended) { await endSessions(d, cur.id, a.tenantId, "Deprovisioned by the identity provider"); await afterLoss(d, a, { id: cur.id, name: cur.displayName }, "was removed by the identity provider", had, owner); await afterLeaving(d, a); }

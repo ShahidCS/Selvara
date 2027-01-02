@@ -1,3 +1,4 @@
+import { LinkedIncidents } from "@/components/kit/LinkedIncidents";
 import { inAuditorScope } from "@/services/audits";
 import { mappedFws } from "@/lib/data";
 import { ArchivedNotice, openArchive, openDelete, openRestore } from "./ControlLifecycle";
@@ -117,6 +118,7 @@ export function ControlDetail({ id }: { id: string }) {
               <dl className="meta-grid"><dt>Domain</dt><dd>{c.domain}</dd><dt>Owner</dt><dd>{c.owner}</dd><dt>Frameworks mapped</dt><dd>{keys.length}</dd><dt>Tests</dt><dd>{tests.length}</dd></dl>
             </div></div>
 
+            <LinkedIncidents kind="control" id={c.id} />
             <div className="card"><div className="c-head"><h2>Owner attestation</h2></div><div className="c-body">
               {att ? (
                 <div className="card" style={{ boxShadow: "none", background: "var(--accent-weak)", borderColor: "transparent" }}><div className="c-body" style={{ padding: 11 }}>

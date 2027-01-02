@@ -93,6 +93,11 @@ const CUR_BAND_SQL = `(case when ${CUR_SCORE_SQL} between 20 and 25 then 'Extrem
  *  `isPrivilegedLevel` (/^(super\s*admin|admin)/i, which matches only these ASCII letters): callers read these grants and decide with
  *  `isPrivilegedLevel` itself, so the result is exactly the rule's in both stores. */
 const ADMIN_LIKE = /^(super[\s\S]*admin|admin)/i;
+/** An incident's state: a row without one (release 0.9.0 and earlier) is closed when it has a closing time, else open (lib/incidents.ts asIncident). */
+const INC_STATUS_SQL = `coalesce((w.data ->> 'status'), (case when ${NUM_SQL("closedAt")} is not null then 'Closed' else 'Investigating' end))`;
+/** A text for a computed field; a JSON object or array there (the server writes none) equals no text asked for. */
+const asText = (v: string | null | typeof NOT_TEXT): string | null => (v === NOT_TEXT ? "(JSON)" : v);
+const incStatus = (d: Obj) => asText(textOf(d.status)) ?? (numOf(d.closedAt) !== null ? "Closed" : "Investigating");
 const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 /** `coalesce((<expr>) = 'true', false)` in memory: the text the database reads is "true". */
 const isTrueText = (v: unknown) => textOf(v) === "true";
@@ -200,8 +205,28 @@ export const WS_FIELDS: Readonly<Record<string, Readonly<Record<string, FieldDef
     /** the due date is a day (issueDueText counts days only then; anything else is shown as written and is never overdue) */
     dueIsDay: bool("coalesce((w.data ->> 'dueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false)", (d) => { const v = textOf(d.dueDate); return typeof v === "string" && ISO_DAY.test(v); }),
   },
-  /** an incident that is not closed has no closing time (commitments.ts) */
-  incident: { closedAt: num("closedAt", "(case when jsonb_typeof(w.data -> 'closedAt') = 'number' then (w.data ->> 'closedAt')::numeric end)") },
+  /** incidents (lib/incidents.ts asIncident). A row of release 0.9.0 and earlier has no status: a summary, who started it and when, a deadline and perhaps a
+   *  closing time. Each field reads such a row as asIncident does, in both stores, so a list, a tile and a sweep count it like any other. */
+  incident: {
+    closedAt: num("closedAt", "(case when jsonb_typeof(w.data -> 'closedAt') = 'number' then (w.data ->> 'closedAt')::numeric end)"),
+    id: text("id", "(w.data ->> 'id')"),
+    status: computed(INC_STATUS_SQL, (d) => incStatus(d)),
+    title: computed("coalesce((w.data ->> 'title'), (w.data ->> 'summary'))", (d) => asText(textOf(d.title) ?? textOf(d.summary))),
+    severity: text("severity", "(w.data ->> 'severity')"), type: text("type", "(w.data ->> 'type')"), lead: text("lead", "(w.data ->> 'lead')"), leadId: text("leadId", "(w.data ->> 'leadId')"),
+    /** who reported it: an old row's starter */
+    reporterId: computed("coalesce((w.data ->> 'reporterId'), (w.data ->> 'startedById'))", (d) => asText(textOf(d.reporterId) ?? textOf(d.startedById))),
+    restricted: bool("coalesce((w.data ->> 'restricted') = 'true', false)", (d) => isTrueText(d.restricted)), accessIds: json("accessIds", "(w.data -> 'accessIds')"), links: json("links", "(w.data -> 'links')"),
+    followUpOf: text("followUpOf", "(w.data ->> 'followUpOf')"),
+    reportedAt: computedNum(`coalesce(${NUM_SQL("reportedAt")}, ${NUM_SQL("startedAt")})`, (d) => numOf(d.reportedAt) ?? numOf(d.startedAt)),
+    /** the earliest open deadline, which every write keeps (lib/incidentSteps.ts listFacts): an open old row's own */
+    nextDueAt: computedNum(`(case when (w.data ->> 'status') is not null then ${NUM_SQL("nextDueAt")} when ${NUM_SQL("closedAt")} is null then ${NUM_SQL("deadline")} end)`, (d) => (textOf(d.status) !== null ? numOf(d.nextDueAt) : numOf(d.closedAt) === null ? numOf(d.deadline) : null)),
+    /** a breach decision is missing: always so on an open old row */
+    needsDecision: bool(`(case when (w.data ->> 'status') is not null then coalesce((w.data ->> 'needsDecision') = 'true', false) else ${NUM_SQL("closedAt")} is null end)`, (d) => (textOf(d.status) !== null ? isTrueText(d.needsDecision) : numOf(d.closedAt) === null)),
+  },
+  "incident-event": { incidentId: text("incidentId", "(w.data ->> 'incidentId')"), at: num("at", NUM_SQL("at")) },
+  "incident-decision": { incidentId: text("incidentId", "(w.data ->> 'incidentId')") },
+  "incident-notice": { incidentId: text("incidentId", "(w.data ->> 'incidentId')"), status: text("status", "(w.data ->> 'status')"), dueAt: num("dueAt", NUM_SQL("dueAt")) },
+  "incident-rule": { status: text("status", "(w.data ->> 'status')") },
   "ai-system": {
     ownerId: text("ownerId", "(w.data ->> 'ownerId')"), status: text("status", "(w.data ->> 'status')"),
     /** "assistant" on the company's built-in AI Assistant (ai.ts) */

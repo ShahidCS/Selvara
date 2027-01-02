@@ -42,6 +42,8 @@ import { sweepAccess } from "./access";
 import { PAGE_DEFAULT, PAGE_MAX, WsConflict, type Actor, type Rec, type ScanCursor, type WsTx } from "./store";
 import { compileWhere, type Where } from "./fields";
 import { WITHOUT_FILE } from "@/lib/evidenceVersions";
+import { INCIDENT_KIND, INCIDENT_STATUSES, INCIDENT_TYPES, SEVERITIES, incidentScope } from "@/lib/incidents";
+import { INCIDENT_TABS, incidentRow, kpiWheres, tabWhere } from "@/lib/incidentSteps";
 
 /** What a dataset's functions know about the request: who asks, when, and the day it is for them (their time zone, as the data routes). */
 export interface QueryCtx { actor: Actor; now: number; today: string }
@@ -61,7 +63,7 @@ export interface QueryDataset {
   /** The viewer's scope, or null when they see none of it (the answer is then empty). */
   scope: (t: WsTx, c: QueryCtx) => Promise<QueryScope | null>;
   /** The status tabs: their keys and the where of each. */
-  tabs?: { keys: readonly string[]; where: (k: string) => Where };
+  tabs?: { keys: readonly string[]; where: (k: string, c: QueryCtx) => Where };
   filters: Readonly<Record<string, QueryFilter>>;
   /** Reviewed text fields the search looks in. */ search: readonly string[];
   /** The KPI strip: each KPI is how many records of the scope match its where (`total`, the whole scope, is always there). */
@@ -143,6 +145,16 @@ export const QUERY_DATASETS: Readonly<Record<string, QueryDataset>> = {
     search: ["user", "system", "level"],
     kpis: () => ({}),
   },
+  /* Incidents: the scope is who sees one (lib/incidents.ts seesIncident as a filter), so a restricted incident is in no row, count or search of
+     somebody it is hidden from. Overdue and due soon are worked out when they are read, so its export needs no sweep first. */
+  incidents: {
+    mod: "incidents", kind: INCIDENT_KIND, key: "incidents", order: "newest", sweep: async () => undefined,
+    scope: async (_t, c) => { const mine = incidentScope(c.actor); return mine && { where: mine as Where, auditor: false, view: (rows) => plain(rows).map(incidentRow) }; },
+    tabs: { keys: INCIDENT_TABS, where: (k, c) => tabWhere(k, c.now) as Where },
+    filters: { severity: { options: SEVERITIES, where: (v) => ({ severity: v }) }, status: { options: INCIDENT_STATUSES, where: (v) => ({ status: v }) }, type: { options: INCIDENT_TYPES, where: (v) => ({ type: v }) }, lead: eq("lead") },
+    search: ["id", "title", "lead"],
+    kpis: (c) => kpiWheres(c.now) as Record<string, Where>,
+  },
 };
 /** The request's view, checked. */
 export interface View { limit: number; cursor: string | null; tab: string | null; words: string[]; sort: "newest" | "oldest"; filters: [string, string][] }
@@ -202,7 +214,7 @@ export function readCursor(d: Deps, a: Actor, dataset: string, v: View, cursor: 
 /** The view's conditions (its tab, filters and search words), each added to the scope (`$and`), so none can widen it. */
 function partsOf(ds: QueryDataset, v: View, c: QueryCtx): Where[] {
   const parts: Where[] = [];
-  if (v.tab && ds.tabs) parts.push(ds.tabs.where(v.tab));
+  if (v.tab && ds.tabs) parts.push(ds.tabs.where(v.tab, c));
   for (const [k, x] of v.filters) parts.push(ds.filters[k].where(x, c));
   for (const w of v.words) parts.push({ $or: ds.search.map((f) => ({ [f]: { has: w } })) });
   return parts;
@@ -235,12 +247,12 @@ export async function runQuery(d: Deps, r: Req, actor: Actor, dataset: string): 
       const from = after ? hits.findIndex((x) => x.id === after.id) + 1 : 0; if (after && !from) return invalid(BAD_CURSOR);
       const rows = hits.slice(from, from + v.limit); const more = from + v.limit < hits.length;
       return { rows: withoutMemberIds(scope.view(rows, c)), next: more ? signCursor(d, actor, dataset, v, { createdMs: 0, id: rows[rows.length - 1].id }) : null, limit: v.limit, total: all.length, matched: hits.length,
-        tabs: ds.tabs ? Object.fromEntries(tabKeys.map((k) => [k, count(ds.tabs!.where(k))])) : null, kpis: { total: all.length, ...Object.fromEntries(Object.entries(kpiWheres).map(([k, w]) => [k, count(w)])) } };
+        tabs: ds.tabs ? Object.fromEntries(tabKeys.map((k) => [k, count(ds.tabs!.where(k, c))])) : null, kpis: { total: all.length, ...Object.fromEntries(Object.entries(kpiWheres).map(([k, w]) => [k, count(w)])) } };
     }
     const page = await t.page<Record<string, unknown>>(ds.kind, { $and: [scope.where, ...parts] }, { limit: v.limit, after, sort: v.sort === "newest" ? "desc" : "asc" });
     // one read of the scope counts it all: the total, the view's matches, each tab and each KPI (names stay here, never in the statement)
     const named: Record<string, Where> = {};
-    tabKeys.forEach((k, i) => { named[`tab${i}`] = ds.tabs!.where(k); });
+    tabKeys.forEach((k, i) => { named[`tab${i}`] = ds.tabs!.where(k, c); });
     for (const [k, w] of Object.entries(kpiWheres)) named[`kpi.${k}`] = w;
     if (parts.length) named.matched = { $and: parts };
     const n = await t.countMany(ds.kind, scope.where, named);

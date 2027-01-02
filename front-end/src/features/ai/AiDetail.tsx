@@ -1,5 +1,6 @@
 /* An AI system as a page (`/ws/ai/:id`) with the same tabs the drawer had: overview, EU AI Act, impact, bias, signals. The short dialogs (guardrail, EU
    classification, impact assessment, bias test, oversight, owner) stay dialogs; the page re-renders from the data store behind them. */
+import { LinkedIncidents } from "@/components/kit/LinkedIncidents";
 import type { ReactNode } from "react";
 import { Chip, Empty, Icon, IconAction, Page, RecordStamps, StatusChip, Table, When } from "@/components/ui";
 import { ActivityPanel, useCanSeeActivity } from "@/components/kit/ActivityPanel";
@@ -71,6 +72,7 @@ export function AiDetail({ id }: { id: string }) {
             <dt>Owner</dt><dd>{a.owner}</dd><dt>Added on</dt><dd>{a.added || "-"}</dd><dt>Next review</dt><dd>{a.nextReview || "-"}</dd><dt>Evidence</dt><dd>{a.evidence ? a.evidence : "None attached"}</dd>
           </dl>
         </div>
+        <div style={{ marginTop: 14 }}><LinkedIncidents kind="ai-system" id={a.id} /></div>
         <div className="hr" /><div className="sectitle">Guardrail tier</div>
         <div style={{ border: "1px solid var(--line)", borderRadius: "var(--radius-md)", padding: "12px 14px", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <AiGuardChip g={a.guardrail} />

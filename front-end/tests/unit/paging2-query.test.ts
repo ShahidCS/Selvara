@@ -15,6 +15,8 @@ import { norm } from "@/lib/dataTable";
 import { EVIDENCE_TYPES, ISSUE_SEVERITIES, ISSUE_STATES } from "@/lib/rulesWs";
 import { rband, riskNormRows, riskOpen, sCur } from "@/lib/riskData";
 import { totpAt } from "@/lib/totp";
+import { INCIDENT_STATUSES, INCIDENT_TYPES, SEVERITIES, asIncident, isFinal, seesIncident } from "@/lib/incidents";
+import { INCIDENT_TABS, incidentKpis, incidentRow, inTab, type IncidentRow } from "@/lib/incidentSteps";
 import { acceptStored } from "./evidenceFixtures";
 
 /* Paging phase 2: GET /api/ws/query/<dataset> (server/ws/query.ts), through `handle` as /api runs it, against the in-memory stand-ins.
@@ -69,11 +71,11 @@ const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
 const WORDS = ["Access", "review", "REVIEW", "Payroll", "vpn", "Firewall", "backup", "Quarterly", "encryption", "Vendor", "log", "Logging", "Change", "R-7", "privileged", "MFA"];
 const text = (n: number) => Array.from({ length: n }, () => pick(WORDS)).join(" ");
 const SYSTEMS = ["Payroll", "CRM", "VPN", "Wiki", "Cloud Console", "HR System"];
-interface Cast { admin: Person; ana: Person; emp: Person; aud: Person; admin2: Person }
+interface Cast { admin: Person; ana: Person; emp: Person; aud: Person; admin2: Person; own: Person }
 async function cast(): Promise<Cast> {
   return { admin: await member("jordan@acme.example", "admin", "Jordan Avery"), ana: await member("ana@acme.example", "analyst", "Ana Silva"),
     emp: await member("eli@acme.example", "employee", "Eli Moss"), aud: await member("morgan@auditfirm.example", "auditor", "Morgan Blake"),
-    admin2: await member("riley@acme.example", "admin", "Riley Chen") };
+    admin2: await member("riley@acme.example", "admin", "Riley Chen"), own: await member("omar@acme.example", "owner", "Omar Haddad") };
 }
 /** About 140 of each wired kind, with ties on the created time (three records per millisecond). */
 function fill(c: Cast, n = 140) {
@@ -95,6 +97,12 @@ function fill(c: Cast, n = 140) {
     const who = pick([c.admin, c.ana, c.emp, null, { id: "00000000-0000-4000-8000-000000000098", name: "Contractor Lee" }]);
     put("grant", `G-${i}`, { id: `G-${i}`, userId: who?.id ?? null, user: who?.name ?? pick(["Service account", "Build bot"]), system: pick(SYSTEMS), level: pick(["Read", "Write", "Admin"]),
       status: pick(["Active", "Active", "Revoked"]), granted: day(-50 + (i % 30)) }, at(i));
+    const started = clock - Math.floor(rnd() * 20) * DAY; const lead = pick([c.admin, c.own, c.ana, null]); const status = pick(INCIDENT_STATUSES); const over = isFinal(status);
+    put("incident", `INC-${i + 1}`, i % 7 === 0 // a row of release 0.9.0 and earlier has no state
+      ? { id: `INC-${i + 1}`, summary: text(3), startedAt: started, started: day(0), startedBy: c.admin.name, startedById: c.admin.id, deadline: started + 2 * DAY, ...(i % 2 ? { closedAt: started + DAY, closedBy: c.admin.name, outcome: text(4) } : {}) }
+      : { id: `INC-${i + 1}`, title: text(3), reportTitle: text(3), description: text(6), status, severity: pick([...SEVERITIES, null]), type: pick([...INCIDENT_TYPES, null]), reporterId: c.emp.id, reporter: c.emp.name, reportedAt: started, noticedAt: started, awareAt: started,
+        leadId: lead?.id ?? null, lead: lead?.name ?? null, ledIds: [], restricted: rnd() < 0.3, accessIds: pick([[], [], [c.own.id], [c.emp.id, c.ana.id]]), personalData: pick(["yes", "no", "unknown"]), links: [], nextDueAt: over ? null : pick([null, clock - DAY, clock + DAY / 2, clock + 5 * DAY]), needsDecision: !over && rnd() < 0.4,
+        closedAt: over ? clock - DAY : null, outcomeKind: status === "Closed" ? "Resolved" : null }, at(i));
   }
 }
 
@@ -104,13 +112,17 @@ const DATA_OF: Record<string, { route: string; ds: string; key: string }> = { is
 /** The Issues table has no search box today (nor its export): the dataset's search fields, matched as the shared table matches. */
 const ISSUE_SEARCH = (i: Record<string, unknown>) => `${i.id} ${i.title} ${i.owner}`;
 type Row = Record<string, unknown>;
+/** Incidents have no other list: what the rules themselves (lib/incidents.ts seesIncident and asIncident) make of the stored rows. */
+const incidentRows = (p: { id: string }, role: string) => [...ws.rows.values()].filter((r) => r.kind === "incident" && seesIncident({ id: p.id, role }, asIncident(r.data as Row))).map((r) => incidentRow(r.data as Row)).reverse() as unknown as Row[];
 async function browserRows(dataset: string, p: Person): Promise<Row[]> {
+  if (dataset === "incidents") return incidentRows(p, "admin");
   const res = await call("GET", `ws/data/${DATA_OF[dataset].route}`, {}, p.cookie); expect(res.status).toBe(200);
   return (res.body as Record<string, Row[]>)[DATA_OF[dataset].key]; // the answer as sent (the browser normalises risks in its own copy: browserView)
 }
 function browserView(dataset: string, rows: Row[], q: Record<string, string>, me: Person): Row[] {
-  const ds = EXPORT_DATASETS[DATA_OF[dataset].ds]; const { tab, q: words, sort, ...filters } = q;
-  const f: ExportFilter = { tab: tab ?? null, filters };
+  const ds = EXPORT_DATASETS[DATA_OF[dataset]?.ds ?? dataset]; const { tab, q: words, sort, ...filters } = q;
+  const timed = dataset === "incidents" && !!tab; // the table's own tab asks the real clock; here the test's
+  const f: ExportFilter = { tab: timed ? null : tab ?? null, filters }; if (timed) rows = rows.filter((r) => inTab(r as unknown as IncidentRow, tab, clock));
   const work = dataset === "risks" ? riskNormRows(structuredClone(rows)) : rows; const byId = new Map(rows.map((r) => [String(r.id), r]));
   let out = applyExportFilter(ds, work, f, { mine: (r) => r.ownerId === me.id }) as Row[];
   if (words) { const ws_ = norm(words).split(/\s+/).filter(Boolean); const hay = ds.search ?? ISSUE_SEARCH; out = out.filter((r) => { const h = norm(hay(r as never)); return ws_.every((w) => h.includes(w)); }); }
@@ -133,7 +145,7 @@ const ids = (rows: Row[]) => rows.map((r) => String(r.id));
 const countIf = (rows: Row[], f: (r: Row) => boolean) => rows.filter(f).length;
 
 describe("paging phase 2: GET ws/query/<dataset>", () => {
-  it("parity: every view of the four wired lists selects the rows, the order, the content and the counts the browser's definitions do", async () => {
+  it("parity: every view of the five wired lists selects the rows, the order, the content and the counts the browser's definitions do", async () => {
     const c = await cast(); fill(c);
     const views: Record<string, Record<string, string>[]> = {
       issues: [{}, { sort: "oldest" }, ...ISSUE_STATES.map((tab) => ({ tab })), { tab: "All" }, ...ISSUE_SEVERITIES.map((sev) => ({ sev })), { owner: "Ana Silva" }, { owner: "Former Member" }, { owner: "nobody" },
@@ -146,6 +158,8 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
         ...["inh:3:4", "inh:1:1", "res:2:2", "res:5:5", "cur:3:3", "cur:2:4", "cur:4:2", "cur:5:5", "cur:1:1"].map((cell) => ({ cell })), { cell: "cur:3:3", cat: "Compliance" },
         { q: "firewall" }, { q: "rk-1" }, { q: "MFA log" }, { q: "firewall vendor", status: "Open" }],
       access: [{}, { sort: "newest" }, { system: "VPN" }, { status: "Revoked" }, { system: "Payroll", status: "Active" }, { q: "admin" }, { q: "eli" }, { q: "build bot" }, { q: "hr system read" }],
+      incidents: [{}, { sort: "oldest" }, { tab: "All" }, ...INCIDENT_TABS.map((tab) => ({ tab })), ...SEVERITIES.map((severity) => ({ severity })), ...INCIDENT_STATUSES.map((status) => ({ status })), { type: INCIDENT_TYPES[0] }, { type: INCIDENT_TYPES[9] },
+        { lead: "Omar Haddad" }, { q: "inc-1" }, { q: "payroll" }, { q: "omar" }, { tab: "Needs action", severity: "High", sort: "oldest" }, { tab: "Open", lead: "Ana Silva" }, { tab: "Closed", q: "review" }],
     };
     let empty = 0, views_ = 0;
     for (const [dataset, list] of Object.entries(views)) {
@@ -174,9 +188,24 @@ describe("paging phase 2: GET ws/query/<dataset>", () => {
     const rk = riskNormRows(await browserRows("risks", c.admin)); const ra = body<QueryAnswer>(await ask("risks", { cat: "Cyber" }, c.admin.cookie));
     const open = rk.filter((r) => riskOpen(r as never));
     expect(ra.tabs).toBeNull();
+    const inc = await browserRows("incidents", c.admin) as unknown as IncidentRow[]; const na = body<QueryAnswer>(await ask("incidents", { severity: "High" }, c.admin.cookie));
+    expect(na.tabs).toEqual(Object.fromEntries(INCIDENT_TABS.map((k) => [k, inc.filter((x) => inTab(x, k, clock)).length]))); expect(na.kpis).toEqual({ total: inc.length, ...incidentKpis(inc, clock) });
     expect(ra.kpis).toEqual({ total: rk.length, open: open.length, ...Object.fromEntries(["Extreme", "High", "Medium", "Low"].map((b) => [b.toLowerCase(), countIf(open, (r) => rband(sCur(r as never)).name === b)])) });
     for (const b of ["extreme", "high", "medium", "low"]) expect(ra.kpis[b], `some open risks are ${b}`).toBeGreaterThan(0); // the data reaches every band
   }, 60_000);
+
+  it("scope: a Process Owner reads the incidents that are not restricted and those they lead or are named on, in every row, count and search; nobody else has the list", async () => {
+    const c = await cast(); fill(c); const all = incidentRows(c.admin, "admin") as unknown as IncidentRow[]; const mine = incidentRows(c.own, "owner") as unknown as IncidentRow[];
+    expect(mine.length).toBeGreaterThan(50); expect(mine.length).toBeLessThan(all.length); expect(mine.some((x) => x.restricted)).toBe(true);
+    const got = await walk("incidents", {}, c.own); expect(got.rows).toEqual(mine); expect(got.first.total).toBe(mine.length);
+    expect(got.first.tabs).toEqual(Object.fromEntries(INCIDENT_TABS.map((k) => [k, mine.filter((x) => inTab(x, k, clock)).length]))); expect(got.first.kpis).toEqual({ total: mine.length, ...incidentKpis(mine, clock) });
+    const hidden = all.find((x) => x.restricted && !mine.some((m) => m.id === x.id))!;
+    for (const q of [{ q: hidden.id }, { q: hidden.title, severity: hidden.severity ?? "" }, { tab: "All", status: hidden.status }]) expect(ids((await walk("incidents", q as Record<string, string>, c.own)).rows)).not.toContain(hidden.id);
+    expect(ids((await walk("incidents", { q: hidden.id }, c.admin)).rows)).toContain(hidden.id);
+    expect(Object.keys(got.rows[0])).not.toEqual(expect.arrayContaining(["description"])); expect(JSON.stringify(got.rows)).not.toContain(c.emp.id); // no free text, no reporter
+    for (const p of [c.ana, c.emp, c.aud]) { const r = await ask("incidents", {}, p.cookie); expect([r.status, error(r)]).toEqual([403, "Not permitted."]); }
+    for (const [q, msg] of [["severity=Severe", "Unknown value for the severity filter."], ["restricted=yes", "Unknown filter for this list: restricted."], ["reporterId=x", "Unknown filter for this list: reporterId."]]) { const r = await ask("incidents", q, c.admin.cookie); expect([r.status, error(r)]).toEqual([400, msg]); }
+  });
 
   it("scope: an employee sees only their own grants and no other list; an analyst sees risks, issues and evidence (GAP-013), not the account inventory", async () => {
     const c = await cast(); fill(c);

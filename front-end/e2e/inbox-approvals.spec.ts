@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { confirmItsYou, gotoModule, nextPush, openAs, switchTo } from "./helpers";
+import { still } from "./still";
 
 /* Phase 5, step 1: decide from the notifications panel. One session throughout, because approvals live in memory. */
 async function raiseWriteKey(p: Page, label: string) {
@@ -31,7 +32,7 @@ test("a second admin approves a write-scope key from the bell; the requester can
   await approve.click();
   // the open reason form is accessible too (scan once it has settled)
   await p.waitForTimeout(600);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
   const confirm = panel(p).getByRole("button", { name: "Confirm approve" });

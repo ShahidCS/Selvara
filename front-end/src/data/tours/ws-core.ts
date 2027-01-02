@@ -20,7 +20,7 @@ export const TOURS: Tours = {
     ],
   },
   work: {
-    version: 3, // the summary, evidence requests, the owner path, My remarks and the request buttons added; read to the end before acknowledging
+    version: 4, // reporting an incident added
     title: "Your work",
     steps: [
       { target: "main#content h1", title: "Everything waiting for you", body: "My Work collects what you need to act on: your tasks, the decisions waiting for you and the policies to acknowledge." },
@@ -30,6 +30,7 @@ export const TOURS: Tours = {
       { title: "Records you own elsewhere", body: "If you own an issue, treatment action or AI system in a module your role cannot open, Update in My tasks lets you add notes, propose closure or mark an action done. Someone else verifies a closure." },
       { target: 'main#content [role="tablist"] [role="tab"]:nth-of-type(2)', title: "Policies to acknowledge", body: "Policies lists every published policy. Open one to read it: Acknowledge becomes available once you have read it to the end. You can also send its owner a remark or raise a concern." },
       { target: '[data-tour="work-remarks"]', title: "My remarks", body: "The remarks and concerns you sent to policy owners, with their status and the owners' answers. Reply from here." },
+      { target: '[data-tour="work-incident"]', title: "Report an incident", body: "Something went wrong, or might have? Report it here as soon as you can; you do not have to be sure. Follow your report under My requests." },
       { target: '[data-tour="work-requests"]', title: "Ask for something", body: "Request access asks for access to a system, and Request a new vendor puts a vendor forward for approval. Other people decide both." },
       { target: '[data-tour="work-delegate"]', title: "Away?", body: "Admins and owners can hand their approvals to another admin or owner for up to 14 days, under Your account › Out of office & delegation. Your sign-in and security settings are under Your account too." },
     ],

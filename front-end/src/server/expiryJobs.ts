@@ -41,7 +41,7 @@ export interface ExpiryCtx {
   members: { id: string; name: string; role: string; email: string; since: number; decidedAt?: number; lastActive?: number; /** 0044 */ manager?: string | null }[];
   /** BP-028: members whose access is suspended, and since when. */ suspended?: { id: string; name: string; since: number }[];
   settings: Record<string, string | number>;
-  /** Work for after the unit of work committed that is always done (ending a membership). */ after: ((d: Deps) => Promise<void>)[];
+  /** Work for after the unit of work committed that is always done (ending a membership). `left`: the milliseconds the run has left. A number it answers: what failed. */ after: ((d: Deps, left?: () => number) => Promise<void | number>)[];
   /** Its emails, sent then too, for a limited time (`ms`, server/runTime.ts); one not sent in it, or refused by the provider, is a failure of the job. */ mails: JobMail[];
   /** What to record about the emails that ended, in one unit of work after them. */ settle?: ((t: WsTx) => Promise<void>)[];
   /** No email provider is set up: nothing is marked as sent. */ noMail?: boolean;

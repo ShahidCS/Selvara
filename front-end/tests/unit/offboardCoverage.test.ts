@@ -46,7 +46,7 @@ describe("BP-019: offboarding covers every record that names a responsible perso
   });
   it("each moved kind is counted in the list shown before confirming", () => {
     const counted = readFileSync(path.resolve(__dirname, "../../src/server/ws/offboardWork.ts"), "utf8").split("export async function moveWork")[0];
-    for (const k of new Set(Object.values(MOVED))) {
+    for (const k of new Set<keyof OffboardLeft>([...Object.values(MOVED), "incidents"])) { // an incident's type is in lib/incidents.ts: its lead moves, and a leaver's name comes off it (incident-around-server.test.ts)
       expect(counted, k).toMatch(new RegExp(`\\b${k}: `));
       expect(offboardLeftLines({ ...NOTHING_LEFT, [k]: 2 })).toEqual([{ key: k, n: 2, text: expect.stringMatching(/^2 /) }]);
     }

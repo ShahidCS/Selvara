@@ -31,7 +31,6 @@ const TO_MIGRATE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
     "audit-package": 1, // display: evidence packages of the audit log
   },
   "src/server/ws/commitments.ts": {
-    incident: 1, // display: incidents
     commitment: 2, // display: commitments and their analysis
   },
   "src/server/ws/evidence.ts": { evidence: 1 }, // display: the evidence register

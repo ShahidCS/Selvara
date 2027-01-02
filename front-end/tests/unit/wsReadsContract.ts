@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { PAGE_DEFAULT, PAGE_MAX, WsTooLarge, cursorOf, type Actor, type Page, type Rec, type ScanCursor, type WsStore, type WsTx } from "@/server/ws/store";
 import type { Where } from "@/server/ws/fields";
+import { asIncident, incidentScope, seesIncident } from "@/lib/incidents";
+import { INCIDENT_TABS, inTab, incidentKpis, kpiWheres, tabWhere, type IncidentKpi } from "@/lib/incidentSteps";
 
 /* Paging phase 1a: the contract of the store's targeted reads (getMany, find, exists, count, scan), run against the in-memory stand-in
    (tests/unit/wsReads.test.ts) and against Postgres (tests/db/paging.test.ts), so both stores give the same answers: equality, `in`, `not`,
@@ -229,6 +231,36 @@ export function wsReadsContract(store: string, harness: () => ReadsHarness) {
       expect(await tx((t) => t.count("export-flag", { status: "Allowed" }))).toBe(2);
       expect(ids(await tx((t) => t.find("incident", { closedAt: null })))).toEqual(["I2", "I3", "I4"]); // missing, JSON null, or not a number
       expect(ids(await tx((t) => t.find("incident", { closedAt: { gte: 0 } })))).toEqual(["I1", "I5"]);
+    });
+
+    it("incidents: a row of release 0.9.0 and earlier, without a status, filters as asIncident reads it, and the scope is the rule of who sees one", async () => {
+      const T = h.t0; const rows: [string, Record<string, unknown>][] = [
+        ["INC-901", { id: "INC-901", summary: "Old open clock", startedAt: T - 10, startedBy: "Ann", startedById: "iu1", deadline: T + 48 }],
+        ["INC-902", { id: "INC-902", summary: "Old closed clock", startedAt: T - 20, startedBy: "Ann", startedById: "iu1", deadline: T - 1, closedAt: T - 5, closedBy: "Ann", outcome: "Sorted out" }],
+        ["INC-903", { id: "INC-903", title: "Lost laptop", status: "Reported", reporterId: "iu2", reportedAt: T, restricted: false, leadId: null, accessIds: [], nextDueAt: null, needsDecision: false }],
+        ["INC-904", { id: "INC-904", title: "Payroll file", status: "Triage", severity: "High", reporterId: "iu2", reportedAt: T - 3, restricted: true, leadId: "iu3", accessIds: ["iu4"], nextDueAt: T + 7, needsDecision: true, links: [{ kind: "risk", id: "RK-1", name: "x" }] }],
+        ["INC-905", { id: "INC-905", title: "Mail outage", status: "Closed", reporterId: "iu1", reportedAt: T - 9, closedAt: T, restricted: false, leadId: "iu3", accessIds: ["iu5"], nextDueAt: null, needsDecision: false }],
+        // the previous release wrote a closing time on an open row of the new shape: it stays open
+        ["INC-906", { id: "INC-906", title: "Left open", status: "Investigating", reporterId: "iu1", reportedAt: T - 2, closedAt: T, leadId: "iu3", restricted: "true", deadline: T + 1 }],
+      ];
+      await h.ws.tx(h.X, h.t0 + 9, async (t) => { for (const [id, d] of rows) await t.insert("incident", id, d); await t.insert("incident-notice", "INC-904.n1", { incidentId: "INC-904", status: "Due", dueAt: T + 7 });
+        await t.insert("incident-event", "INC-904.e1", { incidentId: "INC-904", at: T }); await t.insert("incident-decision", "INC-904.d1", { incidentId: "INC-904" }); await t.insert("incident-rule", "NR-901", { status: "In force" }); });
+      const inc = async (w: Where) => ids(await tx((t) => t.find("incident", w))).filter((id) => id.startsWith("INC-9"));
+      expect(await inc({ status: "Investigating" })).toEqual(["INC-901", "INC-906"]); expect(await inc({ status: "Closed" })).toEqual(["INC-902", "INC-905"]);
+      expect(await inc({ title: { has: "clock" } })).toEqual(["INC-901", "INC-902"]); expect(await inc({ reporterId: "iu1" })).toEqual(["INC-901", "INC-902", "INC-905", "INC-906"]);
+      expect(await inc({ reportedAt: { lte: T - 9 } })).toEqual(["INC-901", "INC-902", "INC-905"]); expect(await inc({ nextDueAt: { gte: T } })).toEqual(["INC-901", "INC-904"]);
+      expect(await inc({ needsDecision: true })).toEqual(["INC-901", "INC-904"]); expect(await inc({ restricted: true })).toEqual(["INC-904", "INC-906"]);
+      expect(await inc({ links: { contains: [{ kind: "risk", id: "RK-1" }] } })).toEqual(["INC-904"]);
+      const reads = async (w: Where) => ids(await tx((t) => t.find("incident", w))); // every row the contract wrote, by the pure rules and by the store
+      const all = await tx((t) => t.find<Record<string, unknown>>("incident", {}));
+      for (const p of [{ id: "iu1", role: "admin" }, { id: "iu9", role: "owner" }, { id: "iu4", role: "owner" }, { id: "iu3", role: "analyst" }, { id: "iu5", role: "employee" }, { id: "iu2", role: "employee" }, { id: "iu5", role: "auditor" }])
+        expect(incidentScope(p) ? await reads(incidentScope(p)!) : [], p.role + p.id).toEqual(ids(all.filter((x) => seesIncident(p, asIncident(x.data)))));
+      for (const tab of [...INCIDENT_TABS, "All"]) expect(await reads(tabWhere(tab, T)), tab).toEqual(ids(all.filter((x) => inTab(asIncident(x.data), tab, T))));
+      const kpis = incidentKpis(all.map((x) => asIncident(x.data)), T);
+      for (const [k, w] of Object.entries(kpiWheres(T))) expect((await reads(w)).length, k).toBe(kpis[k as IncidentKpi]);
+      expect(ids(await tx((t) => t.find("incident-notice", { incidentId: "INC-904", status: { in: ["Due", "Waiting for decision"] }, dueAt: { lte: T + 7 } })))).toEqual(["INC-904.n1"]);
+      expect(ids(await tx((t) => t.find("incident-event", { incidentId: "INC-904", at: { gte: T } })))).toEqual(["INC-904.e1"]); expect(ids(await tx((t) => t.find("incident-decision", { incidentId: "INC-904" })))).toEqual(["INC-904.d1"]);
+      expect(ids(await tx((t) => t.find("incident-rule", { status: { not: "Retired" } })))).toEqual(["NR-901"]);
     });
 
     it("My Work's fields: a test's pending Pass, who collected evidence, a questionnaire's state and people, an answer's verification, a commitment's state", async () => {

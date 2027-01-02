@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { gotoModule, nextPush, openAs, pickOption, switchTo } from "./helpers";
+import { still } from "./still";
 
 /* Phase 5, step 2: delegation of a named approver slot. One session throughout, because delegations and policies live in memory.
    WS1: it lives on Settings › Your account › Out of office & delegation, every change asks for a fresh step-up ("Confirm it's you", the
@@ -48,7 +49,7 @@ test("an admin delegates the approver slot; the delegate approves a policy on th
   await card(p).getByLabel(/^Reason/).fill("Away on leave until Thursday");
   // the section is accessible
   await p.waitForTimeout(400);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
   await go.click();

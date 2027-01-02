@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { DEMO_PASS, demoEmail, demoSecondStep, gotoModule, heading, nextPush, openAs, totpNow, enterEmail } from "./helpers";
+import { still } from "./still";
 
 /* Login and sign-up controls: challenge step, last sign-in, password reset, the account page, company settings. DEMO ONLY (src/lib/session.ts). */
 async function signedOut(browser: Browser, ti: TestInfo) {
@@ -10,7 +11,7 @@ async function signedOut(browser: Browser, ti: TestInfo) {
   return page;
 }
 const axe = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   return r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
 };
 const fill = async (p: Page, email: string, pw: string) => {

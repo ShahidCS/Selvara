@@ -13,6 +13,7 @@ export const RETENTION_DEFS: readonly RetentionDef[] = [
   { id: "risks", label: "Closed risks and acceptances", months: 84, floor: 60, basis: "Risk decisions and their approvals" },
   { id: "policies", label: "Retired policy versions", months: 120, floor: 60, basis: "What rule applied when" },
   { id: "issues", label: "Closed issues", months: 36, floor: 12, basis: "Remediation history" },
+  { id: "incidents", label: "Closed incidents", months: 84, floor: 60, basis: "The incident, its timeline and its notices, counted from the closing; a data protection authority can ask for them (draft). Breach decisions and their reasons are kept for good, and go only when the whole company is deleted" },
   { id: "access", label: "Access reviews and former contractors", months: 36, floor: 12, basis: "Access recertification evidence; the address of a contractor who left, to check that they have no account left" },
   { id: "security", label: "Sign-in history and security alerts", months: 12, floor: 6, basis: "Account security investigations" },
   { id: "nda", label: "Trust Center NDA acceptances", months: 84, floor: 60, basis: "Proof of who agreed to which confidentiality terms, counted from the acceptance" },

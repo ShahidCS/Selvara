@@ -16,13 +16,14 @@ export const VARIANTS: Record<string, TourVariant> = {
     ],
   },
   work: {
-    version: 1,
+    version: 2,
     title: "Your work",
     steps: [
       { target: "main#content h1", title: "What is assigned to you", body: "As Billing admin, My Work shows only the tasks assigned to you. There are no Policies or remarks sections: policies are not put to your role for acknowledgement." },
       { target: "main#content .kpi-strip", title: "Your counts", body: "Open tasks, overdue and due this week. Decisions waiting and Policies to acknowledge stay at zero for your role: no review or approval is assigned to a Billing admin." },
       { target: '[data-tour="work-tasks"]', title: "My tasks", body: "Issues and risk treatment actions you own, overdue first. Usually this list is empty. You are not asked for evidence." },
       { title: "Records you own elsewhere", body: "If you own an issue, treatment action or AI system, Update lets you add notes, propose closing an issue or mark an action done, without opening those modules. Someone else verifies a closure." },
+      { target: '[data-tour="work-incident"]', title: "Report an incident", body: "Something went wrong, or might have? Report it here as soon as you can; you do not have to be sure. Follow your report under My requests." },
       { target: '[data-tour="work-requests"]', title: "Ask for something", body: "Request access asks for access to a system for yourself, and Request a new vendor puts a vendor forward with its name and purpose. Other people decide both." },
       { title: "Your other pages", body: "Billing & Invoices is the other module you open. Your sign-in and security settings are under Your account." },
     ],

@@ -44,6 +44,7 @@ export const MODULES: Record<string, ComponentType<ModuleProps>> = {
   policies: lazy(() => import("@/features/policies").then((m) => m.PoliciesModule)),
   audits: lazy(() => import("@/features/audits").then((m) => m.AuditsModule)),
   issues: lazy(() => import("@/features/issues").then((m) => m.IssuesModule)),
+  incidents: lazy(() => import("@/features/incidents").then((m) => m.IncidentsModule)),
   people: lazy(() => import("@/features/people").then((m) => m.PeopleModule)),
   access: lazy(() => import("@/features/access").then((m) => m.AccessModule)),
   risk: lazy(() => import("@/features/risk").then((m) => m.RiskModule)),

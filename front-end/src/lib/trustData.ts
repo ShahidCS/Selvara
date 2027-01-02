@@ -53,7 +53,6 @@ export function setVendorAnswer(i: number, answer: string) { VENDOR_Q[i].a = ans
 export const DEMO_VENDOR_Q_TIER = "Medium";
 export const VENDOR_Q: { id: string; q: string; a: string; required: boolean }[] = demo(presetQuestions(DEMO_VENDOR_Q_TIER).map((x) => ({ id: x.id, q: x.text, a: "", required: true })), []);
 
-export const INCIDENT: { active: boolean; started: string | null; startedBy?: string; closedBy?: string; summary?: string; deadline?: string; overdue?: boolean } = { active: false, started: null };
 export const STANDARD_TERMS: { term: string; val: string }[] = demo(seed.STANDARD_TERMS, []);
 
 /** "On demand" was missing from the source list although the form branch and the seeded "Audit evidence pack" use it (made reachable). */

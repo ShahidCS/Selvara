@@ -31,6 +31,7 @@ import { vendorQuestionRoutes } from "./vendorQuestions";
 import { questionnaireRoutes } from "./questionnaires";
 import { trustRoutes } from "./trust";
 import { commitmentRoutes } from "./commitments";
+import { incidentRoutes } from "./incidents";
 import { auditRoutes, scopeGuard } from "./audits";
 import { aiRoutes } from "./ai";
 import { assistantRoutes } from "./assistant";
@@ -85,6 +86,6 @@ export function workspaceRoutes(h: WsHelpers) {
   });
   return { "GET ws/members": members, "POST ws/exports": document, ...exportRoutes(h), ...assuranceRoutes(h), ...evidenceRoutes(h), ...evidenceRequestRoutes(h), ...policyRoutes(h), ...policyReadingRoutes(h), ...delegationRoutes(h), ...peopleRoutes(h), ...suspensionRoutes(h), ...accessRoutes(h), ...flowRoutes(h),
     ...riskRoutes(h), ...issueRoutes(h), ...reportRoutes(h), ...insightRoutes(h), ...ownedRoutes(h),
-    ...fourEyesRoutes(h), ...vendorRoutes(h), ...vendorSettingsRoutes(h), ...vendorQuestionRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...auditRoutes(h),
+    ...fourEyesRoutes(h), ...vendorRoutes(h), ...vendorSettingsRoutes(h), ...vendorQuestionRoutes(h), ...questionnaireRoutes(h), ...trustRoutes(h), ...commitmentRoutes(h), ...incidentRoutes(h), ...auditRoutes(h),
     ...aiRoutes(h), ...assistantRoutes(h), ...apiRoutes(h), ...integrationRoutes(h), ...billingWsRoutes(h), ...uploadSettingsRoutes(h), ...fileRoutes(h), ...activityRoutes(h), ...timeZoneRoutes(h), ...policyWindowRoutes(h), ...queryRoutes(h), ...ropaRoutes(h), ...scimAdminRoutes(h), ...scimGroupAdminRoutes(h), ...ssoAdminRoutes(h) };
 }

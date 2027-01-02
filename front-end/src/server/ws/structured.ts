@@ -66,7 +66,8 @@ export const RECORD_KINDS: Record<string, Kind> = {
   "access-request": { actions: ["access.request", "access.requested", "approval.access-request."], keys: ["status", "stage"] },
   "access-review": { actions: ["access.review."], keys: ["status"] },
   commitment: { actions: ["contract."], keys: ["status"] },
-  incident: { actions: ["incident."], keys: ["closedAt"] },
+  /* people by id, codes and times only: never a title, a reason or anything about the people affected */
+  incident: { actions: ["incident.", "approval.incident."], keys: ["status", "severity", "type", "leadId", "restricted", "accessIds", "personalData", "awareAt", "mergedInto", "followUpOf", "outcomeKind", "closedAt"] },
   agent: { actions: ["assistant.agent.", "approval.assistant."], keys: ["status", "autonomy", "certifiedUntil"] },
   "api-key": { actions: ["api.key.", "approval.api.key."], keys: ["status", "expiresAt"] },
   webhook: { actions: ["webhook.", "approval.api.webhook."], keys: ["status"] },
@@ -81,7 +82,7 @@ const APPROVAL_RECORD: Record<string, string> = {
   "ai.archive": "ai-system", "ai.guardrail": "ai-system", "api.key": "api-key", "api.webhook": "webhook", "assistant.agent.autonomy": "agent", "assistant.agent.enable": "agent",
   "assistant.agent.recertify": "agent", "control.exception": "control", "control.restore": "control", "evidence.delete": "evidence", "issue.close": "issue", "policy.approve": "policy", "policy.emergency": "policy", "q.send": "questionnaire",
   "risk.board-evidence": "risk", "trust.publish": "trust-resource", "vendor.gate": "vendor", "vendor.tier": "vendor", "vendor.waiver": "vendor", "vendor.request.critical": "vendor-request",
-  "integration.connect": "integration",
+  "integration.connect": "integration", "incident.close": "incident", "incident.breach": "incident",
 };
 export function approvalRecord(a: { kind: string; subject?: string | null; payload?: Record<string, unknown> }): RecordRef | undefined {
   if (a.kind === "access-request" && typeof a.payload?.reqId === "string") return { kind: "access-request", id: a.payload.reqId };

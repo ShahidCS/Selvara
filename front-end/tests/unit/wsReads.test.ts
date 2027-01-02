@@ -59,7 +59,16 @@ const REVIEWED_FIELDS = [
   // paging phase 2: the issues list's query: severity, owner, search, and the due buckets from the stored due day
   "issue.sev (w.data ->> 'sev')", "issue.owner (w.data ->> 'owner')", "issue.id (w.data ->> 'id')", "issue.title (w.data ->> 'title')", "issue.dueDate (w.data ->> 'dueDate')",
   "issue.dueIsDay coalesce((w.data ->> 'dueDate') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', false)",
-  `incident.closedAt ${NUM("closedAt")}`, "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
+  // incidents: a row of release 0.9.0 and earlier has no status; the computed fields read it as lib/incidents.ts asIncident does
+  `incident.closedAt ${NUM("closedAt")}`, "incident.id (w.data ->> 'id')", `incident.status coalesce((w.data ->> 'status'), (case when ${NUM("closedAt")} is not null then 'Closed' else 'Investigating' end))`,
+  "incident.title coalesce((w.data ->> 'title'), (w.data ->> 'summary'))", "incident.severity (w.data ->> 'severity')", "incident.type (w.data ->> 'type')", "incident.lead (w.data ->> 'lead')", "incident.leadId (w.data ->> 'leadId')",
+  "incident.reporterId coalesce((w.data ->> 'reporterId'), (w.data ->> 'startedById'))", "incident.restricted coalesce((w.data ->> 'restricted') = 'true', false)", "incident.accessIds (w.data -> 'accessIds')", "incident.links (w.data -> 'links')",
+  "incident.followUpOf (w.data ->> 'followUpOf')", `incident.reportedAt coalesce(${NUM("reportedAt")}, ${NUM("startedAt")})`,
+  `incident.nextDueAt (case when (w.data ->> 'status') is not null then ${NUM("nextDueAt")} when ${NUM("closedAt")} is null then ${NUM("deadline")} end)`,
+  `incident.needsDecision (case when (w.data ->> 'status') is not null then coalesce((w.data ->> 'needsDecision') = 'true', false) else ${NUM("closedAt")} is null end)`,
+  "incident-event.incidentId (w.data ->> 'incidentId')", `incident-event.at ${NUM("at")}`, "incident-decision.incidentId (w.data ->> 'incidentId')",
+  "incident-notice.incidentId (w.data ->> 'incidentId')", "incident-notice.status (w.data ->> 'status')", `incident-notice.dueAt ${NUM("dueAt")}`, "incident-rule.status (w.data ->> 'status')",
+  "ai-system.ownerId (w.data ->> 'ownerId')", "ai-system.status (w.data ->> 'status')",
   "ai-system.builtin (w.data ->> 'builtin')", "ai-system.nameLower (lower(w.data ->> 'name'))", "ai-shadow.nameLower (lower(w.data ->> 'name'))", // paging: the remaining checks
   "agent.autonomy (w.data ->> 'autonomy')", "agent-run.agentId (w.data ->> 'agentId')", "agent-run.decision (w.data ->> 'decision')", "offboard-run.status (w.data ->> 'status')",
   "scim-user.userName (w.data ->> 'userName')", "scim-user.externalId (w.data ->> 'externalId')", "scim-user.gone coalesce(jsonb_typeof(w.data -> 'removedAt') = 'number', false)",

@@ -1,5 +1,4 @@
 import { RECORD_TITLE_MAX } from "@/lib/rulesWs";
-import { adminLog } from "@/lib/adminAudit";
 import { useState } from "react";
 import { API_ON } from "@/lib/rbac";
 import { uiMessage } from "@/lib/grcSod";
@@ -13,27 +12,6 @@ import * as svc from "@/features/commitments/services/commitments";
 import { attempt } from "@/components/kit/sodKit";
 
 const Req = () => <span style={{ color: "var(--bad-ink)" }}>*</span>;
-
-/* ---- start incident (source incidentStart / incidentDoStart) ---- */
-export function StartIncidentForm({ L }: { L: LayerApi }) {
-  const [sum, setSum] = useState("");
-  const submit = () => attempt(L, async () => {
-    const s = clampText(sum, 200);
-    await svc.startIncident(s);
-    wsLog("incident.started", s || "incident drill", "Policy");
-    if (!API_ON) adminLog("incident.started", s || "incident drill", { categories: ["Incident"], basis: "Legal obligation" }); // production: the company's audit log (server)
-    L.closeLayer(); L.toast("Incident clock started"); bumpData();
-  });
-  return (
-    <>
-      <div>
-        <p style={{ margin: "0 0 8px" }}>Starting an incident begins the breach-notification clock and surfaces active customer commitments. Use for drills or real events.</p>
-        <div className="field"><label htmlFor="in-sum">Short summary</label><input className="input" id="in-sum" data-focus maxLength={200} placeholder="e.g. Suspected data exposure in analytics store" value={sum} onChange={(e) => setSum(e.target.value)} /></div>
-      </div>
-      <LayerFoot><button className="btn btn-secondary" onClick={() => L.closeLayer()}>Cancel</button><button className="btn btn-danger" onClick={submit}>Start incident clock</button></LayerFoot>
-    </>
-  );
-}
 
 /* ---- contract analysis (source commAnalyse) ---- */
 /** Clause, status (Review or OK, shown as a chip with an icon), finding. */

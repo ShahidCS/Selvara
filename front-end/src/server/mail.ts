@@ -15,6 +15,7 @@ import { logFailure } from "./errors";
 import { createHash } from "node:crypto";
 import { isCompanyPage, linkFor } from "@/lib/companyLink";
 import type { AskerEvent } from "@/lib/helpRules";
+import { incidentMailText, type IncidentMail } from "@/lib/incidentTexts";
 import { httpsNet, type Net } from "./integrations/net";
 import type { Deps } from "./types";
 
@@ -115,7 +116,10 @@ export type Template =
   | { t: "delegation"; event: DelegationEvent; from: string; to: string; until: string; link: string }
   /* Phase 3a: outside access about to end, or ended (the scheduler, jobs 19 and 20). Only what it is, the company and the date: never a
      document's content or a questionnaire's answers; a vendor reminder carries no link (the link's token is never stored). */
-  | { t: "access-ending"; what: "trust" | "vendor-link"; stage: "warning" | "ended"; company: string; until: string; link: string };
+  | { t: "access-ending"; what: "trust" | "vendor-link"; stage: "warning" | "ended"; company: string; until: string; link: string }
+  /* Incidents (lib/incidentTexts.ts IncidentMail): its id, its title only when it is not restricted, or a deadline and the kind of recipient. Never what
+     happened, a reason or who is affected. */
+  | { t: "incident"; mail: IncidentMail; link: string };
 export type DelegationEvent = "created" | "extended" | "ended" | "expired";
 /** BP-030: what to do about a sign-in that was not the person's own (the email and the notice say the same). */
 export const NOT_YOU = "If it was not you, open Your account, sign out the other sessions, change your password and tell your company admin at once.";
@@ -206,6 +210,7 @@ function render(m: Template): { subject: string; lines: string[]; link: string; 
         : { subject: `Your ${company} Trust Center access ended`, lines: [`Your access to ${company}'s documents under NDA ended on ${until}.`, m.link ? "You can ask for the documents again on the Trust Center." : "If you still need the documents, ask your contact at the company."], link: m.link, button: "Open the Trust Center" };
       return { subject: `Your ${company} questionnaire link stops working ${until}`, lines: [`The link to ${company}'s security questionnaire stops working on ${until}.`, "Use the link in the email you received to finish and submit it before then, or ask your contact at the company for a new link."], link: "", button: "" };
     }
+    case "incident": { const x = incidentMailText(m.mail); return { subject: x.subject, lines: x.lines, link: m.link, button: x.button }; }
     case "invoice": return { subject: `Selvara invoice ${m.id}${m.resent ? " (copy)" : ""}`, lines: [`Invoice ${m.id} for ${m.amount} is due on ${m.due}.`, "Your Company Admins and Billing admins can see it and pay it in Selvara, under Billing & Invoices."], link: m.link, button: "Open Billing & Invoices" };
   }
 }
@@ -219,7 +224,8 @@ export function compose(to: string, m: Template): MailMessage {
 }
 
 export const maskEmail = (e: string) => { const [u, dom] = e.split("@"); return dom ? `${u.slice(0, 1)}•••@${dom}` : "•••"; };
-const RATE = 10; const HOUR = 3600_000;
+/** Emails to one address in an hour. Those about incidents have a count of their own, and a higher one: a deadline set by law must not be dropped because of other emails. */
+const RATE = 10, INCIDENT_RATE = 40; const HOUR = 3600_000;
 export interface MailResult { sent: boolean; reason?: "not configured" | "invalid address" | "rate limited" | "failed" }
 /** The company of a link to one of its pages, for a reader who is an active member there: the page can then say which company it belongs to
  *  (lib/companyLink.ts). Anyone else gets the link as it is. */
@@ -236,7 +242,7 @@ export async function sendMail(d: Deps, to: string, m: Template, log: { tenantId
   const addr = to.trim().toLowerCase(); if (!isMailable(addr)) return { sent: false, reason: "invalid address" };
   const key = createHash("sha256").update(addr).digest("hex").slice(0, 32); const now = d.now();
   const record = (action: string, extra = "") => d.store.audit({ at: now, actor: log.actor, actorId: null, tenantId: log.tenantId, action, target: `${m.t} to ${maskEmail(addr)}${extra}`, cat: "Email", space: log.tenantId ? "ws" : "admin", ip: log.ip });
-  if ((await d.store.hit("mail-rate", key, HOUR)) > RATE) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
+  const urgent = m.t === "incident"; if ((await d.store.hit("mail-rate", urgent ? `incident:${key}` : key, HOUR)) > (urgent ? INCIDENT_RATE : RATE)) { await record("email.rate_limited"); return { sent: false, reason: "rate limited" }; }
   try { await mailer.send(compose(addr, await forMember(d, addr, m, log.tenantId).catch(() => m))); }
   catch { await record("email.failed", ` (${mailer.provider})`); return { sent: false, reason: "failed" }; }
   // the email has gone: a log entry that fails is not a refusal, or a job would send the email again

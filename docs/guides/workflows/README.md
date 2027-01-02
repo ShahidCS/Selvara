@@ -10,7 +10,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | Module | Route | What it is for |
 |---|---|---|
 | [Overview](overview.md) | `/ws/overview` | The company's security posture at a glance (compliance, risks, failing controls, issues, audits, vendor reviews, coverage heat map) and the Board & executive pack. |
-| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)`, `/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)`, `/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)` | The signed-in person's own page. |
+| [My Work](work.md) | `/ws/work`, `/ws/me (redirects to /ws/work?tab=policies; /ws/me#security to /auth/security)`, `/ws/work?tab=security, /ws/work/security (redirect to /auth/security, WS1)`, `/ws/work?tab=delegation, /ws/work/delegation (redirect to /auth/delegation, WS1)`, `/ws/work/INC-n (an incident the person leads or is named on, when their role does not open Incidents)` | The signed-in person's own page. |
 | [Reports](reports.md) | `/ws/reports` | Generates draft report packs from the company's records on demand (executive posture, ISO 27001 SoA, risk register, access recertification, vendor risk) and keeps distribution schedules. |
 
 ## Workspace › Assurance
@@ -23,6 +23,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | [Policies](policies.md) | `/ws/policies` | The company's policy register with a versioned lifecycle: the policy owner drafts and submits to a named approver, who approves with an effective date and then publishes; a company admin can make an emergency change tha… |
 | [Audits](audits.md) | `/ws/audits`, `/ws/audits/new`, `/ws/audits/:id` | Runs internal and external audit engagements: management (Company Admin or Owner) opens an engagement, lists prepared-by-client (PBC) requests, shares chosen controls, evidence and policies, moves it through its stages … |
 | [Issues](issues.md) | `/ws/issues` | Remediation tracking: each issue has a severity, an owner and a due date, tasks, root cause and corrective action, and links to controls and risks. |
+| [Incidents](incidents.md) | `/ws/incidents`, `/ws/incidents/INC-n`, `/ws/incidents/rules`, `/ws/work/INC-n` | One record per incident, from the report to the closure: triage, a lead, a timeline, the breach assessment and decision, the notices to authorities, affected people and customers with their deadlines, and a review. |
 
 ## Workspace › Internal risk
 
@@ -44,7 +45,7 @@ Each page stands on its own and follows the same template: purpose, key objects,
 | Module | Route | What it is for |
 |---|---|---|
 | [Questionnaires](questionnaires.md) | `/ws/questionnaires`, `/ws/questionnaires/:id`, `/ws/questionnaires/import`, `/ws/questionnaires/answer` | Inbound security questionnaires that customers send to the company: imported, answered, then reviewed by a second person before they count as sent. |
-| [Commitments](commitments.md) | `/ws/commitments` | Contractual commitments made to customers (one key clause per imported contract), compared with the company's standard terms, and the incident clock that tracks the 48-hour customer breach-notice deadline. |
+| [Commitments](commitments.md) | `/ws/commitments` | Contractual commitments made to customers (one key clause per imported contract), compared with the company's standard terms. |
 | [Trust Center (admin)](trust.md) | `/ws/trust`, `/ws/trust/preview` | Administration of the company's Trust Center: documents and their files, which page sections outsiders see, access requests for documents under NDA, customer accounts and their viewers, the domain blocklist, the chatbot… |
 
 ## External

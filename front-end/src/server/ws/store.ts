@@ -656,9 +656,10 @@ const withoutVersion = (data: object): object => {
   if (!data || typeof data !== "object" || Array.isArray(data) || (!("_v" in data) && !("_stamps" in data))) return data;
   const { _v, _stamps, ...rest } = data as Record<string, unknown>; void _v; void _stamps; return rest;
 };
-/** BP-037: kinds written once and never changed or removed by the server (the database refuses it too, 0049). Only the retention purge, a
+/** BP-037: kinds written once and never changed or removed by the server (the database refuses it too, 0049; the timeline and the breach decisions of
+ *  incidents, 0053). Only the retention purge, a
  *  company's deletion and a person's erasure touch them, inside the database. */
-const APPEND_ONLY = new Set(["trust-nda-acceptance"]);
+const APPEND_ONLY = new Set(["trust-nda-acceptance", "incident-event", "incident-decision"]);
 const writable = (kind: string) => { if (APPEND_ONLY.has(kind)) throw new WsRefused("This record is kept as it was written and cannot be changed.", 403); };
 export function versioned(t: WsTx): WsTx {
   const check = (id: string, version: number) => {

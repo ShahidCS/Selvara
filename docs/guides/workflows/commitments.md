@@ -8,7 +8,7 @@
 
 ## 1. Purpose
 
-Contractual commitments made to customers (one key clause per imported contract), compared with the company's standard terms, and the incident clock that tracks the 48-hour customer breach-notice deadline. Only Company Admins and Owners open the module.
+Contractual commitments made to customers (one key clause per imported contract), compared with the company's standard terms. Only Company Admins and Owners open the module. Incidents, and the notices customers get about them, are a module of their own (Incidents).
 
 ## 2. Key objects and fields
 
@@ -23,16 +23,6 @@ Contractual commitments made to customers (one key clause per imported contract)
 - reviewedBy
 - review note (10+ characters)
 
-**Incident** (owned by the company; the starter is recorded)
-
-- id INC-n
-- summary (200, default "Incident")
-- server start time
-- startedBy/startedById
-- deadline (start + 48 hours)
-- closedAt, closedBy
-- outcome (10+ characters)
-
 **Standard terms** (owned by shared read-only reference catalogue (trustSeed.json))
 
 - term
@@ -44,37 +34,26 @@ Contractual commitments made to customers (one key clause per imported contract)
 |---|---|
 | Review | Imported; waiting for a second person. |
 | OK | Reviewed by an admin or owner other than the importer; cannot change afterwards (there is no edit). |
-| Incident active | The clock runs; overdue once the 48-hour deadline passes. One at a time. |
-| Incident closed | Closed with an outcome; kept in the history (the last 50 are shown). |
 
 ```mermaid
 stateDiagram-v2
     direction LR
     state "Review" as s0
     state "OK" as s1
-    state "Incident active" as s2
-    state "Incident closed" as s3
-    state "(no active incident)" as s4
     [*] --> s0 : Import contract (a Company Admin or Owner)
     s0 --> s1 : Mark reviewed (note) (a Company Admin or Owner other than the importer)
-    s4 --> s2 : Start incident clock (a Company Admin or Owner)
-    s2 --> s3 : Close incident (outcome) (any Company Admin or Owner, including the one who started it)
 ```
 
 | From | To | Action | Who can do it |
 |---|---|---|---|
 | (new) | Review | Import contract | a Company Admin or Owner |
 | Review | OK | Mark reviewed (note) | a Company Admin or Owner other than the importer |
-| (no active incident) | Incident active | Start incident clock | a Company Admin or Owner |
-| Incident active | Incident closed | Close incident (outcome) | any Company Admin or Owner, including the one who started it |
 
 ## 4. Step-by-step workflow
 
 1. **Admin or Owner** imports a contract's key commitment (name, detail) → status Review.
 2. A different **Admin or Owner** marks it reviewed with a note of 10+ characters → OK.
 3. **Admin or Owner** runs the contract analysis → each commitment's figures are compared with the matching standard term (stricter, same, looser, or review by hand); a draft for legal review, audited.
-4. **Admin or Owner** starts the incident clock (summary) → the server stores the start and the deadline 48 hours later → the page shows it overdue after that.
-5. **Admin or Owner** closes the incident with an outcome of 10+ characters → kept in the history, noted if closed after the deadline.
 
 ## 5. Permissions
 
@@ -83,7 +62,7 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Action | Super Admin | Support | Company Admin | Owner | Risk Analyst | Member | Auditor | Vendor | Visitor | Billing admin | Notes / conditions |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | View (list) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Platform Support: Platform staff never open a company's workspace modules (wsRoute refuses a platform session); a support session reads only the company's members, sign-in setting and audit log (support.ts). · Risk Analyst: Commitments is not in their ROLE_MODS. · Member: Commitments is not in their ROLE_MODS. · External Auditor: Commitments is not in their ROLE_MODS. · Vendor Contact: Commitments is not in their ROLE_MODS. · Trust Center Visitor: Commitments is not in their ROLE_MODS. |
-| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No separate detail page: the table and incident history show every field. · Control, Policy & Risk Owner: No separate detail page: the table and incident history show every field. |
+| View (detail) | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: No separate detail page: the table shows every field. · Control, Policy & Risk Owner: No separate detail page: the table shows every field. |
 | Create | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Import a contract's key commitment (name required). · Control, Policy & Risk Owner: Import a contract's key commitment (name required). |
 | Edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Edit after approval | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | Company Admin: There is no edit route at all, so a reviewed commitment cannot change. |
@@ -102,28 +81,24 @@ Legend: ✅ allowed · ⚠️ conditional (the condition is in the notes) · ❌
 | Bulk import | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Bulk edit | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | N/I | — |
 | Run contract analysis * | ❌ | ❌ | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Advisory comparison with the standard terms; audited. · Control, Policy & Risk Owner: Advisory comparison with the standard terms; audited. |
-| Start incident clock * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: Only when no incident is active. · Control, Policy & Risk Owner: Only when no incident is active. |
-| Close incident * | ❌ | ❌ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Company Admin: An active incident; outcome of 10+ characters; the starter may close it. · Control, Policy & Risk Owner: An active incident; outcome of 10+ characters; the starter may close it. |
 | View activity * | ❌ | ❌ | ✅ | ✅ | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ❌ | Platform Super Admin: Platform staff are refused by every workspace route (no company in the session). · Platform Support: Platform staff are refused by every workspace route (no company in the session). · Risk Analyst: Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only. · Member: Internal Auditor duty in force (SOD_MATRIX section 25): reads it too, for the records this module shows them, read only. |
 
 ## 6. Approval and segregation of duties
 
 - Marking a commitment reviewed: one Admin or Owner other than the importer, with a note (user ids compared).
-- Incident clock: one Admin or Owner starts it and any Admin or Owner, including the starter, closes it with an outcome; no second person.
 - Contract analysis is advisory (a draft for legal review), not a decision.
 - There is no edit route, so a reviewed commitment cannot change; neither can an unreviewed one.
 
 ## 7. Delete and retention
 
-- No delete route for commitments or incidents; closed incidents stay in the history. Records stay in ws_records (no DELETE grant, migration 0008).
-- No retention period applies to these kinds.
+- No delete route for commitments. Records stay in ws_records (no DELETE grant, migration 0008).
+- No retention period applies to this kind.
 
 ## 8. Notifications
 
 | Trigger | Who receives it | Channel |
 |---|---|---|
 | A contract is imported, reviewed or analysed | nobody | none |
-| An incident starts, passes its 48-hour deadline or closes | nobody | none (shown on the page only; customers are not notified by Selvara) |
 
 ## 9. Audit log events
 
@@ -134,17 +109,15 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 | contract.imported | import | actor, time, name, id, category Policy, IP &lt;IP&gt; |
 | contract.reviewed | marked reviewed | actor, time, name and the review note, IP &lt;IP&gt; |
 | contract.analysis.run | analysis | actor, time, number of commitments compared, IP &lt;IP&gt; |
-| incident.started | clock started | actor, time, incident id, summary, customer-notice deadline, IP &lt;IP&gt; |
-| incident.closed | clock closed | actor, time, incident id, outcome, whether after the deadline, IP &lt;IP&gt; |
 
 ## 10. Edge cases
 
 | Case | What happens |
 |---|---|
-| Owner leaves the company | The importer's user id stays on the commitment and keeps them excluded from reviewing it; any other Admin or Owner reviews. An active incident started by the leaver can be closed by any Admin or Owner. Offboarding changes nothing in this module. |
+| Owner leaves the company | The importer's user id stays on the commitment and keeps them excluded from reviewing it; any other Admin or Owner reviews. Offboarding changes nothing in this module. |
 | Role downgraded mid-workflow | The role is read on every request; an Admin or Owner moved to any other role loses the module at once. Nothing is pending on a person here. |
 | Record reassigned | Not implemented: no owner or assignee; the importer cannot be changed. |
-| Plan limit reached | No plan limit. One active incident at a time; lists read at most 5,000 records of a kind. |
+| Plan limit reached | No plan limit. Lists read at most 5,000 records of a kind. |
 | File upload rejected | No uploads in this module: a contract is a name and a short detail, not a file. |
 
 ## Questions this module must answer
@@ -153,9 +126,9 @@ Every entry is written to the company's (or, in the Admin Console, the platform'
 
 Company Admins and Owners import. A different Admin or Owner (not the importer) marks a commitment reviewed with a note of 10+ characters. No other role opens the module.
 
-**Who starts and closes the incident clock, and is the deadline enforced?**
+**Where are incidents and the 48-hour customer notice?**
 
-Any Company Admin or Owner starts it (one active at a time) and any Admin or Owner closes it with an outcome of 10+ characters. The server stores the start time and a deadline 48 hours later and shows it overdue; nothing is sent to anyone and closing late is only noted in the audit entry.
+In the Incidents module. The notice of the standard terms is its first notification rule there, and a notice added to an incident by hand can name the commitment it comes from.
 
 **Is the contract analysis a legal determination?**
 
@@ -166,7 +139,6 @@ No. It compares hours, days and percentages in each commitment with the matching
 The public demonstration runs on synthetic data in the browser. Where it differs from production:
 
 - The demonstration's contract analysis is fixed text; production computes it from the commitments.
-- The demonstration's incident is one global flag with no history; production stores incidents per company with a server time and deadline.
 - The demonstration has no Mark reviewed step (production only).
 
 ## Known gaps

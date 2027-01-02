@@ -1,15 +1,17 @@
 # Commitments module checklist
 
+> **The incident clock moved to the Incidents module** ([incidents](incidents.md)). This page has no clock, banner, incident tile or history any more; it links to Incidents for people who open that module. Wherever the text below speaks of an incident, it describes v0.9.0 and earlier. The routes `POST ws/incidents` and `POST ws/incidents/close` are gone.
+
 Source: lines 3479-3495 (`INCIDENT`, `STANDARD_TERMS`, `REND.commitments`, incident and contract functions). React: `CommitmentsModule.tsx`, `commitments/CommitmentLayers.tsx`, `src/features/commitments/services/commitments.ts`. State: `src/lib/trustData.ts` (`INCIDENT`, `STANDARD_TERMS`, seeded from `src/data/trustSeed.json`). `DATA.commitments` already existed.
 
 | source feature | source lines | React file | status | notes |
 |---|---|---|---|---|
-| Incident banner (started time, 48h notice text, Close incident) | 3482 | `CommitmentsModule` | done | `role="alert"` added |
+| Incident banner (started time, 48h notice text, Close incident) | 3482 | `IncidentsModule` | moved | the 48 hours are the first notification rule there (`START_RULE`) |
 | Commitments table + "Run contract analysis" | 3484 | `CommitmentsModule` | done | |
 | Standard terms table | 3485 | `CommitmentsModule` | done | |
-| Page actions Import contract / Start incident (hidden while incident active) | 3487 | `CommitmentsModule` | done | |
-| Start incident modal (summary), danger button, log `incident.started`, toast | 3489-3490 | `StartIncidentForm`, `svc.startIncident` | done | adminLog not ported (see OQ 1) |
-| Close incident: log `incident.closed`, toast | 3491 | `CommitmentsModule` | done | |
+| Page action Import contract | 3487 | `CommitmentsModule` | done | Start incident moved: Report an incident in My Work, New incident in Incidents |
+| Start incident modal (summary), danger button, log `incident.started`, toast | 3489-3490 | `ReportIncidentPage` | moved | logs `incident.reported` |
+| Close incident: log `incident.closed`, toast | 3491 | `ReviewTab` | moved | needs a second person |
 | Contract analysis modal (4 findings, draft disclaimer), log `contract.analysis.run` | 3492 | `openAnalysis` | done | static synthetic result |
 | Import contract modal, "Contract name is required.", default detail "Imported contract", status Review, log `contract.imported` | 3493-3494 | `ImportContractForm` | done | |
 

@@ -3,6 +3,7 @@
  * callers, no drift. The caller decides who the person is: the server by user id, the demonstration by name. Messages are the ones people see.
  * Contract: docs/security/SOD_MATRIX.md; inventory: docs/architecture/inventory/. */
 import type { OwnerAccept } from "./governance";
+import { INCIDENT_APPROVALS, incidentRequestPath } from "./incidentKinds";
 
 /** "Not permitted: <what> requires admin or owner." when `role` (a base role) is not one of `bases`. */
 export const roleBlock = (role: string, what: string, ...bases: string[]): string | null =>
@@ -35,9 +36,10 @@ export function endOfLocalDay(day: string, tz?: string): number {
   let at = next - offsetAt(next, tz); at = next - offsetAt(at, tz); return at;
 }
 /** The UTC instant of a wall-clock time ("HH:MM") on a calendar day in a time zone (UTC when none). A time skipped by a daylight-saving
- *  change resolves to the same wall-clock reading just after it. */
+ *  change resolves to the same wall-clock reading just after it; of a time that comes twice, the first counts (a deadline never ends later than it reads). */
 export function localTimeOn(day: string, hhmm: string, tz?: string): number {
   const wall = Date.parse(`${day}T${hhmm}:00Z`); if (!tz) return wall;
+  const twice = [wall - offsetAt(wall - 86_400_000, tz), wall - offsetAt(wall + 86_400_000, tz)].filter((at) => at + offsetAt(at, tz) === wall); if (twice.length) return Math.min(...twice);
   let at = wall - offsetAt(wall, tz); at = wall - offsetAt(at, tz); return at;
 }
 
@@ -1030,6 +1032,8 @@ export const ACCEPTANCE_AUTHORITY: Readonly<Record<string, string>> = { "risk.ac
 export const FOUR_EYES_DECIDED_IN: Readonly<Record<string, string>> = {
   "risk.board-evidence": "risk", "risk.import": "risk", "risk.acceptance.second": "risk", "risk.acceptance.committee": "risk", "risk.owner-acceptance": "risk", "issue.close": "issues", "report.distribution": "reports", "report.domain": "reports", "evidence.delete": "evidence", "control.exception": "controls", "control.restore": "controls",
   "policy.emergency": "policies", "mfa-reset-member": "people", "password-recovery-member": "people", offboard: "people", "access-request": "access",
+  /* incidents: decided on the incident's page or in Notification rules, where the whole record is read first (lib/incidentKinds.ts) */
+  "incident.close": "incidents", "incident.breach": "incidents", "incident.rule": "incidents",
 };
 /** What the people who may decide a company email domain are told when one is asked for. */
 export const reportDomainAsked = (by: string, domain: string): string => `${by} asked to verify ${domain} as a company email domain. It waits for a decision you may make.`;
@@ -1040,11 +1044,12 @@ export function fourEyesPath(kind: string, mod: string, subject: string | null |
   if (kind === "access-request") return "/ws/access/requests"; // its list, where it is decided
   if (mod === "risk" && kind !== "risk.import" && (payload?.riskId ?? subject)) return `/ws/risk/${String(payload?.riskId ?? subject)}`;
   if ((kind === "control.exception" || kind === CONTROL_RESTORE || kind === "evidence.delete" || kind === "policy.emergency") && subject) return `/ws/${mod === "controls" ? "controls" : mod === "evidence" ? "evidence" : "policies"}/${subject}`;
+  if (INCIDENT_APPROVALS.includes(kind)) return incidentRequestPath(kind, subject);
   return `/ws/${mod}`;
 }
 export const SERVER_KINDS = ["control.exception", CONTROL_RESTORE, "evidence.delete", "policy.emergency", "policy.approve", "mfa-reset-member", "password-recovery-member", "offboard", "access-request", "risk.board-evidence", "risk.import", "issue.close", "report.distribution",
   "vendor.request.critical", "vendor.gate", "vendor.tier", "vendor.waiver", "vendor.portal.mfa-reset", "vendor.settings.critical-approvers", "trust.publish", "trust.public-page", "trust.section-controls", "trust.nda", "q.send", /* BP-039 */ "q.publish",
-  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping"];
+  "ai.guardrail", "ai.archive", "ai.enable", "ai.mask", "assistant.agent.enable", "assistant.agent.autonomy", "assistant.agent.recertify", "assistant.mcp.grant", "api.key", "api.webhook", "integration.connect", /* WS3 */ "export.permission.widen", /* phase 3c-1 */ "export.stepup.relax", /* phase 3c-1c */ "export.secret.unblock", /* GAP-072 */ "ropa.version", "ropa.retire", /* the policy approval window */ "policy.window.lengthen", /* SSO phases S4 and S5 */ "scim.token", "scim.mapping", /* incidents */ ...INCIDENT_APPROVALS];
 /** GAP-028/GAP-045 (Low batch 4b): the owner path from My Work is for an owner whose role cannot open the module; anyone who can open it
  *  updates the record there, with that module's rules. */
 export const ownerPathBlock = (opensModule: boolean, where: string): string | null => (opensModule ? `You can open ${where}: update it there.` : null);

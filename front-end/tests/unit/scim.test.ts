@@ -438,6 +438,8 @@ describe("duties in a mapping (lib/scim.ts; owner decision 2026-12-19)", () => {
     expect(mappingDutiesBlock("owner", ["control_tester"], "standard")).toBeNull();
     expect(mappingDutiesBlock("owner", ["control_tester"], "regulated")).toMatch(/cannot be held by one person/); // Process Owner holds Control Owner
     expect(mappingDutiesBlock("", ["risk_manager", "risk_committee"], "regulated")).toMatch(/cannot be held by one person/);
+    expect(dutyPlan(["privacy_officer"], [], [])).toEqual({ add: [], ask: ["privacy_officer"], remove: [] }); // it decides personal data breaches: a second admin
+    expect(dutyPlan(["privacy_officer"], ["privacy_officer"], ["privacy_officer"])).toEqual({ add: [], ask: [], remove: [] }); // whoever holds it keeps it
     // groups gave privacy_officer before; an admin gave policy_owner; groups now give risk_committee and access_approver
     expect(dutyPlan(["risk_committee", "access_approver"], ["privacy_officer", "policy_owner"], ["privacy_officer"]))
       .toEqual({ add: ["access_approver"], ask: ["risk_committee"], remove: ["privacy_officer"] });
@@ -568,14 +570,14 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     await dir.setDuties(ACME, jordan.id, a, [], ["policy_owner"], clock, audited({ id: jordan.id, name: "Jordan Lee", role: "admin", tenantId: ACME, ip: "198.51.100.7" }, "member.duty.granted", "Avery: Policy Owner", clock));
     const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Risk committee", [a]))).id;
     expect(error(await call("POST", `ws/scim-groups/${g}/mapping`, { role: "", duties: ["workspace_admin"] }, jordan.cookie))).toMatch(/Workspace Admin/);
-    expect((await call("POST", `ws/scim-groups/${g}/mapping`, { role: "", duties: ["privacy_officer", "risk_committee"] }, jordan.cookie)).status).toBe(200);
+    expect((await call("POST", `ws/scim-groups/${g}/mapping`, { role: "", duties: ["control_tester", "risk_committee"] }, jordan.cookie)).status).toBe(200);
     const ap = body<{ groups: { id: string; approvalId?: string; pendingDuties?: string[] }[] }>(await call("GET", "ws/data/scim-groups", {}, jordan.cookie)).groups.find((x) => x.id === g)!;
-    expect(ap.pendingDuties).toEqual(["privacy_officer", "risk_committee"]);
+    expect(ap.pendingDuties).toEqual(["control_tester", "risk_committee"]);
     expect((await call("POST", `ws/four-eyes/${ap.approvalId}/approve`, { reason: "Approved: committee members per the charter" }, casey.cookie)).status).toBe(200);
     expect(await roleOf(a)).toBe("employee"); // duties only: the role is not the group's
-    expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer"]);
+    expect((await memberOf(a))?.duties).toEqual(["policy_owner", "control_tester"]);
     const told = () => store.notices.filter((n) => n.userId === a && /duty/.test(n.text)).map((n) => n.text); // the member, once for each change, without a name
-    expect(told()).toEqual([expect.stringMatching(/^You were given the Privacy Officer duty in /)]);
+    expect(told()).toEqual([expect.stringMatching(/^You were given the Control Tester duty in /)]);
     // Risk Committee member decides risks: held for an admin, who asks a second admin
     const held = body<{ held: { id: string; action: string; to?: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "duty");
     expect(held.map((x) => x.to)).toEqual(["risk_committee"]); expect(log("scim.duty.held")).toHaveLength(1);
@@ -583,7 +585,7 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     const req = body<{ id: string; title: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Give Risk Committee member to Avery Stone")!;
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, riley.cookie)).status).toBe(403); // the requester never approves
     expect((await call("POST", `team/approvals/${req.id}/approve`, { reason: "Approved: joins the risk committee" }, jordan.cookie)).status).toBe(200);
-    expect((await memberOf(a))?.duties).toEqual(["policy_owner", "privacy_officer", "risk_committee"]);
+    expect((await memberOf(a))?.duties).toEqual(["policy_owner", "control_tester", "risk_committee"]);
     expect(told()).toHaveLength(2); expect(told()[1]).toMatch(/^You were given the Risk Committee member duty in /);
     expect(store.notices.filter((n) => n.userId === casey.id && /Riley Park asked to give Risk Committee member to Avery Stone/.test(n.text)).map((n) => n.link)).toEqual(["/ws/team/requests"]);
     // a later group change asks for nothing again
@@ -592,7 +594,22 @@ describe("SCIM Groups and role mapping (/api/scim/v2/Groups)", () => {
     // leaving the group takes away what groups gave, and only that
     await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "remove", path: `members[value eq "${a}"]` }] });
     expect((await memberOf(a))?.duties).toEqual(["policy_owner"]);
-    expect(told().slice(2).sort()).toEqual([expect.stringMatching(/^The Privacy Officer duty was taken away from you in /), expect.stringMatching(/^The Risk Committee member duty was taken away from you in /)]);
+    expect(told().slice(2).sort()).toEqual([expect.stringMatching(/^The Control Tester duty was taken away from you in /), expect.stringMatching(/^The Risk Committee member duty was taken away from you in /)]);
+  });
+  it("the Privacy Officer duty, which decides personal data breaches, comes from a group only through a second admin; whoever holds it keeps it", async () => {
+    const { jordan, casey, token } = await ready(); const riley = await member("riley@acme-sso.example", "admin", "Riley Park");
+    const a = body<{ id: string }>(await scim("POST", "Users", token, newUser("avery@acme-sso.example"))).id;
+    const g = body<{ id: string }>(await scim("POST", "Groups", token, groupBody("Privacy", [a]))).id;
+    expect((await call("POST", `ws/scim-groups/${g}/mapping`, { role: "", duties: ["privacy_officer"] }, jordan.cookie)).status).toBe(200);
+    const ap = body<{ groups: { id: string; approvalId?: string }[] }>(await call("GET", "ws/data/scim-groups", {}, jordan.cookie)).groups.find((x) => x.id === g)!;
+    expect((await call("POST", `ws/four-eyes/${ap.approvalId}/approve`, { reason: "Approved: the privacy team" }, casey.cookie)).status).toBe(200);
+    expect((await memberOf(a))?.duties ?? []).toEqual([]); // the mapping alone gives nothing
+    const held = body<{ held: { id: string; action: string; to?: string }[] }>(await call("GET", "ws/data/scim", {}, jordan.cookie)).held.filter((x) => x.action === "duty"); expect(held.map((x) => x.to)).toEqual(["privacy_officer"]);
+    expect((await call("POST", `ws/scim-held/${held[0].id}/apply`, {}, riley.cookie)).status).toBe(202); expect((await memberOf(a))?.duties ?? []).toEqual([]);
+    const req = body<{ id: string; title: string }[]>(await call("GET", "team/approvals", {}, jordan.cookie)).find((x) => x.title === "Give Privacy Officer to Avery Stone")!; const why = { reason: "Approved: our Privacy Officer" };
+    expect((await call("POST", `team/approvals/${req.id}/approve`, why, riley.cookie)).status).toBe(403); expect((await call("POST", `team/approvals/${req.id}/approve`, why, jordan.cookie)).status).toBe(200);
+    expect((await memberOf(a))?.duties).toEqual(["privacy_officer"]);
+    await scim("PATCH", `Groups/${g}`, token, { schemas: [SCIM_PATCH], Operations: [{ op: "replace", value: { displayName: "Privacy team" } }] }); expect(log("scim.duty.held")).toHaveLength(1); expect((await memberOf(a))?.duties).toEqual(["privacy_officer"]);
   });
   it("never gives a toxic combination on the Regulated plan, and withdraws a held duty no group asks for", async () => {
     const { jordan, casey, token } = await ready();

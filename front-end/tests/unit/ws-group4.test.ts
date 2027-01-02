@@ -309,7 +309,7 @@ describe("review findings (group 4 cross-check)", () => {
 });
 
 describe("commitments", () => {
-  it("real analysis against the standard terms, review by another person, and the company's incident clock", async () => {
+  it("real analysis against the standard terms, review by another person; the incident clock moved to Incidents", async () => {
     const { jordan, casey, priya } = await team();
     expect((await call("POST", "ws/commitments", { name: "x" }, priya.cookie)).status).toBe(403);
     const a = body<{ id: string }>(await call("POST", "ws/commitments", { name: "Globex MSA", detail: "Breach notice within 24 hours" }, jordan.cookie)).id;
@@ -319,13 +319,9 @@ describe("commitments", () => {
     expect(rows.find((r) => r.commitment === "Initech MSA")!.finding).toMatch(/Looser than our standard/);
     expect((await call("POST", `ws/commitments/${a}/review`, { note: "Can meet 24h notice" }, jordan.cookie)).status).toBe(403);
     expect((await call("POST", `ws/commitments/${a}/review`, { note: "Can meet 24h notice" }, casey.cookie)).status).toBe(200);
-    expect((await call("POST", "ws/incidents", { summary: "Suspected exposure" }, jordan.cookie)).status).toBe(200);
-    expect((await call("POST", "ws/incidents", {}, casey.cookie)).status).toBe(400);
-    const cd = async () => body<{ incident: { active: boolean; deadline?: string }; incidents: unknown[] }>(await call("GET", "ws/data/commitments", {}, casey.cookie));
-    expect((await cd()).incident).toMatchObject({ active: true, deadline: expect.stringMatching(/UTC$/) });
-    expect((await call("POST", "ws/incidents/close", { outcome: "short" }, casey.cookie)).status).toBe(400);
-    expect((await call("POST", "ws/incidents/close", { outcome: "False alarm, no data left the system" }, casey.cookie)).status).toBe(200);
-    expect((await cd()).incident.active).toBe(false); expect((await cd()).incidents).toHaveLength(1);
+    // Incidents have a module of their own (incident-server-*.test.ts): the two clock routes are gone and the page's data no longer tells of incidents
+    for (const path of ["ws/incidents", "ws/incidents/close"]) expect((await call("POST", path, { summary: "Suspected exposure", outcome: "False alarm, no data left the system" }, jordan.cookie)).status, path).toBe(404);
+    expect(Object.keys(body<Record<string, unknown>>(await call("GET", "ws/data/commitments", {}, casey.cookie))).filter((k) => /incident/i.test(k))).toEqual([]);
   });
 });
 

@@ -20,23 +20,24 @@ paging phase 2 starts with the routes that need it first.
   listed route that falls under the limit fails too, until it is removed from the list.
 - `PAYLOAD_5000=1` adds the 5,000 case, `PAYLOAD_REPORT=<file>` writes the table below.
 
-Run of 2026-12-03 (`PAYLOAD_5000=1`):
+Run of 2026-12-03 (`PAYLOAD_5000=1`); the rows of actionable, commitments and incidents are from a run of 2027-01-01, after the Incidents module was added:
 
 | Route | Kinds (N each; ×f: that share of N; (n): a fixed count) | 1,000 each | 5,000 each |
 |---|---|---:|---:|
 | `GET ws/data/access` | grant, access-request, contractor (×0.2), access-review (8) | 1.03 MB | 5.17 MB **over 4.5 MB** |
-| `GET ws/data/actionable` | issue, risk, access-request, evidence-request, evidence, policy (60), policy-ack, vendor-request (×0.2) | 0.05 MB | 0.21 MB |
+| `GET ws/data/actionable` | issue, risk, access-request, evidence-request, evidence, policy (60), policy-ack, vendor-request (×0.2), incident (×0.5), incident-decision (×0.5), incident-notice (×0.5) | 0.06 MB | 0.29 MB |
 | `GET ws/data/ai` | ai-system, ai-shadow | 2.42 MB | 12.11 MB **over 4.5 MB** |
 | `GET ws/data/api` | webhook-delivery | 0.04 MB | 0.04 MB |
 | `GET ws/data/assistant` | agent-run | 0.15 MB | 0.15 MB |
 | `GET ws/data/auditlog` | — (2,000 audit entries at most; the route sends a page of 500) | 0.18 MB | 0.18 MB |
 | `GET ws/data/audits` | risk-snapshot (×0.02) | 0.18 MB | 0.18 MB |
 | `GET ws/data/billingws` | — (120 monthly invoices and payments) | 0.05 MB | 0.05 MB |
-| `GET ws/data/commitments` | commitment, incident (×0.1) | 0.49 MB | 2.39 MB |
+| `GET ws/data/commitments` | commitment | 0.47 MB | 2.37 MB |
 | `GET ws/data/controls` | control, test | 1.21 MB | 5.87 MB **over 4.5 MB** |
 | `GET ws/data/evidence` | evidence | 1.72 MB | 8.62 MB **over 4.5 MB** |
 | `GET ws/data/evidence-requests` | evidence-request | 1.43 MB | 7.17 MB **over 4.5 MB** |
 | `GET ws/data/frameworks` | — | 0.01 MB | 0.01 MB |
+| `GET ws/data/incidents` | incident, incident-decision (the counts, the rules and one page of 50 decisions) | 0.05 MB | 0.05 MB |
 | `GET ws/data/integrations` | test | 0.02 MB | 0.02 MB |
 | `GET ws/data/issues` | issue | 1.05 MB | 5.25 MB **over 4.5 MB** |
 | `GET ws/data/me` | policy (60), policy-ack | 0.09 MB | 0.09 MB |

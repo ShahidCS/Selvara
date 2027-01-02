@@ -1,6 +1,7 @@
 /* Risk detail / lifecycle panel (source renderRiskDetail + riskSetScore..riskClose, lines 2606-2707).
  * Authority actions (submit / approve / accept) are gated by riskCanEdit / riskCanApprove exactly as in the source; the services re-check
  * the role, but the real API must enforce it and must also enforce segregation of duties (see docs/guides/checklist/risk.md). */
+import { LinkedIncidents } from "@/components/kit/LinkedIncidents";
 import { useEffect, useRef, useState } from "react";
 import { useHeldVersion } from "@/hooks/useRecordField";
 import { ExplainCard } from "@/components/kit/ExplainCard";
@@ -391,6 +392,7 @@ export default function RiskDetail({ id }: { id: string }) {
       {waits && canEdit ? <p className="field help" role="note" style={{ margin: 0 }}><Icon name="clock" /> {waits} Until then its scores, mapped controls, treatment actions and owner stay as they are.</p> : null}
       {wf ? <div>{wf}</div> : null}
       <ExplainCard e={explainRisk(r)} record={{ mod: "risk", id: r.id }} />
+      <LinkedIncidents kind="risk" id={r.id} />
       <div className="rgrid3">
         {GROUPS.map((g) => <ScoreCard key={g.name} id={r.id} label={g.name === "Inherent" ? "Inherent (before controls)" : g.name === "Current" ? "Current (with controls)" : "Residual (after treatment)"}
           lk={nx[g.l]} ik={nx[g.i]} was={{ lk: sv[g.l], ik: sv[g.i] }} fl={g.l} fi={g.i} canEdit={canChange} onSet={setScore} />)}

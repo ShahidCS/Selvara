@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { gotoModule, openAs } from "./helpers";
+import { still } from "./still";
 
 /* Phase 5, notification matrix: choose what reaches the bell. */
 const panel = (p: import("@playwright/test").Page) => p.getByRole("dialog", { name: "Notifications" });
@@ -26,7 +27,7 @@ test("approvals in the bell cannot be switched off, and the panel passes axe", a
   await panel(p).getByRole("button", { name: "Settings" }).click();
   await expect(panel(p).getByRole("group", { name: /Approvals waiting for you/ }).getByRole("switch", { name: "In the bell" })).toBeDisabled();
   await p.waitForTimeout(600);
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}: ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
   expect(bad, bad.join("\n")).toEqual([]);
 });

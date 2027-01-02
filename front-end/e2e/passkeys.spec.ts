@@ -1,11 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "@playwright/test";
 import { DEMO_PASS, demoEmail, nextPush, enterEmail } from "./helpers";
+import { still } from "./still";
 
 /* Passkeys for platform super admins, through the real WebAuthn browser API. Chromium's virtual authenticator (DevTools protocol) stands in for a
    phone or security key: it creates the key pair, asks for user verification and signs, exactly as hardware would. */
 const axe = async (p: Page) => {
-  const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await still(p); const r = await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   return r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} x${v.nodes.length}`);
 };
 const fill = async (p: Page, email: string, pw: string) => {

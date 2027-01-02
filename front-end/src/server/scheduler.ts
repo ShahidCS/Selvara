@@ -34,7 +34,7 @@ import { domainRecheck } from "./domains";
 import { samlCertificateExpiry } from "./sso/connection";
 import { FOUR_EYES_DECIDED_IN, POLICY_APPROVE_KIND, SERVER_KINDS, delegationRecipients, isoDayOf } from "@/lib/rulesWs";
 import { dutiesOf, type Duty } from "@/lib/duties";
-import { effectiveAll, type SettingValue, type Tier } from "@/lib/governance";
+import { effectiveAll, settingOf, type SettingValue, type Tier } from "@/lib/governance";
 import { POLICY_REVIEW_DUE_DAYS, reviewDayMs } from "@/lib/policyStatus";
 import type { Deps } from "./types";
 import { cronAuthorized, cronSecretOf } from "./purge";
@@ -51,11 +51,13 @@ import { PEOPLE_KINDS, sweepPeople } from "./ws/people";
 import { EXPIRED_TOLD_MS, recordPath, requestLink, sweepApprovals, tellAboutRecord } from "./ws/common";
 import { sweepAccess } from "./ws/access";
 import { delegationMail, sweepDelegations, type Delegation } from "./ws/delegation";
+import { sweepIncidents } from "./ws/incidents";
 import { namedIn, remindersFor, tellApproverGone, type Deciders } from "./ws/namedApprover";
 import { sweepTeam } from "./expiry";
 import type { Issue } from "./ws/issues";
 import { runReminders } from "./ws/evidenceRequests";
 import { OWN_EXPIRY } from "@/lib/requestPath";
+import { BREACH_SETTING, breachSettingOf } from "@/lib/incidentDecision";
 import { riskReviewDue, riskReviewIsDue } from "@/lib/riskReview";
 import { bandOf, curScore } from "./ws/fields";
 import { ackersOf, contentHash } from "./ws/policyReading";
@@ -257,6 +259,13 @@ async function approvalReminders(t: WsTx, c: JobCtx): Promise<number> {
   return n;
 }
 
+/** Job 35: the incidents' own sweep, which opening a list or My Work runs too (ws/incidents.ts sweepIncidents): units of work and emails of its own,
+ *  after this one (connGuard.ts), in the time the run has left. */
+const incidentDeadlines = async (_t: WsTx, c: JobCtx): Promise<number> => {
+  const s = { tier: c.tier, setting: breachSettingOf(settingOf(c.settings, BREACH_SETTING)), emails: new Map(c.members.map((m) => [m.id, m.email])), members: c.members.map((m) => ({ id: m.id, name: m.name, role: m.role, active: true, duties: c.duties.get(m.id) ?? [] })) };
+  c.after.push(async (d, left) => (await sweepIncidents(d, { id: "", name: "System", role: "system", tenantId: c.tenantId, ip: "system" }, { left, s })).failed); return 0;
+};
+
 export const JOBS: Job[] = [
   { n: 1, id: "control-test-due", name: "Control test due", cadence: "daily", ready: true, note: "Manual tests with a frequency: 7 days before, on the day, and Overdue 7 days after (to each owner's manager too, or the admins when an owner has none); a Pass stops counting more than 14 days after.", company: controlTestDue },
   { n: 2, id: "connector-sync", name: "Connector sync", cadence: "daily", ready: true, note: "Records the decay of an automated Pass not synced for 3 days; the syncs themselves still run when an admin opens Integrations.", company: (t, c) => decayStale(t, c.members) },
@@ -301,6 +310,7 @@ export const JOBS: Job[] = [
   { n: 32, id: "former-admins", name: "Former admins", cadence: "daily", ready: true, note: "Ends API keys whose creator is no longer an admin, and tells the admins of a new Company Owner; both happen at once when an admin leaves.", company: adminsLeftCheck },
   { n: 33, id: "platform-decision-reminders", name: "Platform decision reminders", cadence: "hourly", ready: true, note: "Tells the platform super admins who may decide when half and 90 percent of a request's time has passed.", all: (d, turns) => remindWaiting(d, turns) },
   { n: 34, id: "agent-certification", name: "AI agent certification", cadence: "daily", ready: true, note: "Tells the company admins 14 days before an acting agent's certification ends; lowers it when it ended.", company: agentCertification },
+  { n: 35, id: "incident-deadlines", name: "Incident deadlines", cadence: "hourly", ready: true, note: "Reminds the people who handle an incident when half and three quarters of a notice's time have passed, when it is overdue and daily after that, and of reports nobody has triaged. Opening Incidents or My Work does the same. While the scheduler runs once a day, a reminder can be up to a day late when nobody opens them.", company: incidentDeadlines },
 ];
 
 /** Whether the job runs in the tick at `at`: hourly ones every tick, daily ones in the tick of DAILY_HOUR_UTC. */
@@ -417,7 +427,7 @@ async function companiesJobs(d: Deps, out: TickResult, perCompany: Job[], turns:
         const jc: JobCtx = { ...c, after: [], mails: [], settle: [] };
         try { out.jobs[j.id].done += await d.ws.tx(sys, d.now(), (t) => { jc.after.length = 0; jc.mails.length = 0; jc.more = false; return j.company!(t, jc); }); }
         catch (e) { if (e instanceof WsConflict) break; out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id})`, e); break; } // a conflict waits for the next tick
-        for (const f of jc.after) { try { await f(d); } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
+        for (const f of jc.after) { try { const no = await f(d, () => turns.time()); if (no) out.jobs[j.id].failed += no; } catch (e) { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, after)`, e); } } // committed: ending a membership
         const ms = mailMs(turns.time()); out.jobs[j.id].failed += await sendWithin(jc.mails.map((f) => () => f(d, ms)), ms, (e) => logFailure(`cron/tick (${j.id}, emails)`, e), (i) => jc.mails[i].held?.());
         await settleMails(d, sys, [...jc.settle!]).catch((e) => { out.jobs[j.id].failed++; logFailure(`cron/tick (${j.id}, emails sent)`, e); });
         more = !!jc.more; if (more && turns.time() <= 0) return; // the rest: when the next run comes to this company
