@@ -137,7 +137,7 @@ What was built is in the [changelog](../../CHANGELOG.md). The SoD readings are d
 | # | Decision | Implementation |
 |---|---|---|
 | 1 | A manual test's Pass still counts for **14 days** after its next-due day. After that the test needs data until a new result is recorded; a Fail stays a Fail | BP-004: `TEST_PASS_GRACE_DAYS` in `lib/rulesWs.ts`, applied by the daily job (`server/controlJobs.ts`) |
-| 2 | A **full incident record** is a later module, not part of these fixes | Built as the Incidents module after v0.9.0: decisions 76 to 88 below |
+| 2 | A **full incident record** is a later module, not part of these fixes | Built as the Incidents module in v0.10.0: decisions 76 to 88 below |
 
 **Confirmed by the owner, 2026-12-25** (chosen while building, confirmed as built after the deployment to staging)
 
@@ -273,7 +273,7 @@ The module that decision 2 of 2026-12-25 announced. What was built is in the [ch
 | 76 | **Access.** Company Admins and Process Owners open Incidents and see every incident that is not restricted; anybody else sees only those they are named on. A restricted one is visible only to the people named on it and to Company Admins. Every internal role reports an incident from My Work. `incidents` is added to the Process Owner role in `roles.json` (2027-01-02) | `lib/incidents.ts` (`seesIncident`, `reportBlock`), `data/roles.json` (`owner`, `owner2`), `server/ws/incidents.ts`; CONTROLS ACC-58 |
 | 77 | **Who decides whether it is a personal data breach** is a company setting with three choices. By duty (the default): a Privacy Officer, else the Compliance Lead, else another Company Admin. Any other Company Admin. Two people: as by duty, and a second Company Admin confirms. Never the lead. Decisions and reasons are kept for good (2027-01-02; draft for compliance review) | `incident.breachDecider` in `lib/governance.ts`, `lib/incidentDecision.ts`; migration 0053 (`retention_purge` leaves decisions, the trigger keeps them unchanged); CONTROLS GOV-10 |
 | 78 | **Deadlines come from the company's own rules**, confirmed by a second person, plus draft templates: examples that are not confirmed and that the legal team checks first (2027-01-02; draft for compliance review) | `lib/incidentRules.ts` (`RULE_TEMPLATES`), `server/ws/incidentRules.ts` (`incident.rule`); CONTROLS GOV-10 |
-| 79 | **Everything in one release** (2027-01-02) | The release after v0.9.0; migration 0053 |
+| 79 | **Everything in one release** (2027-01-02) | v0.10.0; migration 0053 |
 | 80 | `lib/rbac.ts`: **exactly one added entry**, `incidents`, in the list of modules the server offers (2027-01-02) | `SERVER_READY.ws` in `lib/rbac.ts` |
 | 81 | **Giving the Privacy Officer duty needs a second Company Admin.** Whoever held it before keeps it (2027-01-02) | `PRIVILEGED_DUTIES` in `lib/duties.ts`; `server/core.ts` (`team-duty`), `lib/scim.ts`; SOD_MATRIX sections 25 and 37; CONTROLS ACC-41 |
 | 82 | **On the Regulated plan, when no Privacy Officer and no Compliance Lead can decide, another Company Admin decides**: for breach decisions only, and the decision says that the fallback was used and why. "Any other Company Admin" may be chosen on that plan too (2027-01-02; draft for compliance review) | `breachDeciders` in `lib/incidentDecision.ts`, `isProgrammeKind` in `lib/duties.ts`, no plan limit in `lib/governance.ts`; SOD_MATRIX sections 24 and 25 |

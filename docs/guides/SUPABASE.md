@@ -99,7 +99,7 @@ The later migrations are named in the deploy notes of the release that needs the
   select (select max(version) from public.schema_version) as version, (select count(*) from pg_trigger where tgname = 'ws_records_incident_log' and tgenabled = 'O') as trigger_on, (select months || '/' || floor from public.retention_defaults() where kind = 'incidents') as retention, position('incident-notice' in pg_get_functiondef(to_regprocedure('public.retention_purge(boolean)'))) > 0 as purge_ok, has_function_privilege('selvara_app', 'public.incident_ended_ms(jsonb, bigint)', 'execute') as open_to_app;
   ```
 
-All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (52 for v0.9.0, 53 for the release after it).
+All are safe to run again. **Run them in the project whose reference matches `SUPABASE_URL` in Vercel** (the reference is in the dashboard address, `supabase.com/dashboard/project/<ref>`): running them in the other project is the most common setup mistake. To check, `select max(version) from public.schema_version;` returns the number of the newest migration above (52 for v0.9.0, 53 for v0.10.0).
 
 Supabase may warn that a script contains destructive operations: the `drop ... if exists` lines only remove the script's own triggers and policies to recreate them. No data is deleted.
 

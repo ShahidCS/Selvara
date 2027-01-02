@@ -1,6 +1,6 @@
 # Incidents module checklist
 
-Not in the source prototype, which had an incident clock on Commitments only. Built after v0.9.0 on the owner's decisions of 2027-01-02 ([DECISIONS.md](../../architecture/DECISIONS.md) 76 to 88). Rules: [SOD_MATRIX.md](../../security/SOD_MATRIX.md) section 41. Who may do what: [incidents](../workflows/incidents.md). Everything about breaches, deadlines and retention is a draft for compliance, privacy and legal review.
+Not in the source prototype, which had an incident clock on Commitments only. Built for v0.10.0 on the owner's decisions of 2027-01-02 ([DECISIONS.md](../../architecture/DECISIONS.md) 76 to 88). Rules: [SOD_MATRIX.md](../../security/SOD_MATRIX.md) section 41. Who may do what: [incidents](../workflows/incidents.md). Everything about breaches, deadlines and retention is a draft for compliance, privacy and legal review.
 
 React: `src/features/incidents/` (`IncidentsModule.tsx` and `components/`). Rules: `src/lib/incidents.ts`, `incidentSteps.ts`, `incidentDecision.ts`, `incidentRules.ts`, `incidentMerge.ts`, `incidentTexts.ts`, `incidentWork.ts`. Server: `src/server/ws/incidents.ts`, `incidentOps.ts`, `incidentStore.ts`, `incidentMail.ts`, `incidentRules.ts`, `incidentRequests.ts`, `incidentLeaver.ts`. Demonstration: `src/services/incidentsDemo.ts`, with the same rules.
 

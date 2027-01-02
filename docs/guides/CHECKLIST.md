@@ -16,7 +16,7 @@ Status below is the migration state of each route. "Pending" screens render an e
 | `/ws/policies` | Policies | `PoliciesModule` | 2 | Done | [policies](checklist/policies.md) |
 | `/ws/audits` | Audits | `AuditsModule` | 2 | Done | [audits](checklist/audits.md) |
 | `/ws/issues` | Issues | `IssuesModule` | 2 | Done | [issues](checklist/issues.md) |
-| `/ws/incidents` | Incidents | `IncidentsModule` | after v0.9.0 | Done | [incidents](checklist/incidents.md) |
+| `/ws/incidents` | Incidents | `IncidentsModule` | v0.10.0 | Done | [incidents](checklist/incidents.md) |
 | `/ws/people` | People & Devices | `PeopleModule` | 2 | Done | [people](checklist/people.md) |
 | `/ws/access` | Access | `AccessModule` | 2 | Done | [access](checklist/access.md) |
 | `/ws/risk` | Risk Register (+ import wizard, see [risk-import](checklist/risk-import.md)) | `RiskModule` | 3 | Done | [risk](checklist/risk.md) |

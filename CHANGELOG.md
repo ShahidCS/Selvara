@@ -4,6 +4,8 @@ All notable changes are recorded here. The format follows [Keep a Changelog](htt
 
 ## [Unreleased]
 
+## [0.10.0] - 2027-01-02
+
 Incidents have a module of their own: from the report of anybody in the company to a closing review that a second person approves, with the decision whether it is a personal data breach and the deadlines of the company's own notification rules. The owner's decisions of 2027-01-02 are in [DECISIONS.md](docs/architecture/DECISIONS.md) (76 to 88), with a list of further choices that the owner still confirms. Everything about breaches, deadlines and retention is a draft for compliance, privacy and legal review.
 
 **One new migration: the server needs schema 53** (it was 52). Run `supabase/migrations/0053_incident_records.sql` on `selvara-staging`, then on `selvara-production`, **before** deploying this release. It changes no table and no company data, can run while the previous release is live, and can be run twice. The check query is in docs/guides/SUPABASE.md.
