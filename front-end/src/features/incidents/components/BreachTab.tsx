@@ -4,6 +4,7 @@ import { useLayer } from "@/hooks/useLayer";
 import { useRecordField } from "@/hooks/useRecordField";
 import { uiMessage } from "@/lib/grcSod";
 import type { DecisionView, IncidentView } from "@/lib/incidentApi";
+import { isOpenNotice } from "@/lib/incidentRules";
 import { ASSESSMENT_FIELDS, ASSESSMENT_LABEL, LIMITS, assessmentInputBlock, type Assessment, type AssessmentField } from "@/lib/incidents";
 import type { Run } from "../lib/useIncident";
 import { breachChip } from "../lib/shown";
@@ -58,6 +59,7 @@ export function BreachTab({ x, run }: { x: IncidentView; run: Run }) {
         <section className="card" data-testid="incident-decision"><div className="c-head"><h2>Breach decision</h2><Chip cls={chip.cls} icon={chip.icon}>{chip.text}</Chip></div>
           <div className="c-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <p className="field help" style={{ margin: 0 }}>Personal data involved: <strong>{x.personalDataText}</strong></p>
+            {x.status === "Reported" && x.personalData === "yes" ? <p className="field help" style={{ margin: 0 }}>Somebody decides this once triage has started.{x.notices.some(isOpenNotice) ? " The deadlines already run: see Notifications. A notice can be sent and recorded before the decision." : ""}</p> : null}
             {x.breach.nobody && x.breach.deciders ? <FormMessage>{x.breach.deciders}</FormMessage> : x.breach.deciders ? <p className="field help" style={{ margin: 0 }}>{x.breach.deciders}</p> : null}
             {final ? null : <Acts acts={[
               !x.breach.open ? null : x.breach.nobody ? null : { label: x.breach.current ? "Decide again" : "Decide", icon: "gauge", primary: !x.breach.current, why: x.can.decide, run: () => askDecide(L, x, run) },

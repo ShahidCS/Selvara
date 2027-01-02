@@ -19,7 +19,7 @@ export interface IncidentWorkCtx { now: number; tier: Tier; setting: BreachSetti
 export const askedAgain = (events: readonly Pick<IncidentEvent, "code" | "at">[], decisions: readonly IncidentDecision[]): boolean => {
   const d = currentDecision(decisions); return !!d && events.some((e) => e.code === "decision.asked" && e.at > (d.confirmedAt ?? d.at));
 };
-/** The tasks of one incident for this person: a report to triage (managers), the next step (its lead; the managers while nobody leads
+/** The tasks of one incident for this person: a report to triage (managers, with its first deadline when one runs), the next step (its lead; the managers while nobody leads
  *  it), the breach decision (who decides it now), and each
  *  notice that is due: always for the lead, and for the managers when it is late, comes in the next 24 hours or nobody leads the incident. A request
  *  to close it or to confirm a decision is listed as the request (requestHidden), so nothing else waits meanwhile. */
@@ -27,12 +27,15 @@ export function incidentWork(p: Person, x: Incident, f: IncidentFacts, c: Incide
   if (!seesIncident(p, x) || isFinal(x.status) || f.closing) return [];
   const out: ActionItem[] = []; const name = `${x.id} ${x.title}`; const path = incPathFor(p.role, x.id); const serious = x.severity === "Critical" || x.severity === "High";
   const add = (t: Omit<ActionItem, "path">) => out.push({ ...t, path });
-  if (x.status === "Reported") { if (isManager(p, x)) add({ id: `incident-triage:${x.id}`, kind: "incident-triage", title: `Start the triage of ${name}`, detail: `Reported ${momentText(x.reportedAt)}`, due: null, decision: false, sev: "High" }); return out; }
-  if (isLead(p, x)) {
+  const reported = x.status === "Reported"; // one that says that personal data was involved has deadlines already
+  if (reported && isManager(p, x)) {
+    const due = nearestDue(f.notices); add({ id: `incident-triage:${x.id}`, kind: "incident-triage", title: `Start the triage of ${name}`, detail: `Reported ${momentText(x.reportedAt)}${due === null ? "" : `. First deadline: ${momentText(due)}`}`, due: due === null ? null : c.day(due), decision: false, sev: "High" });
+  }
+  if (!reported && isLead(p, x)) {
     const n = nextStep(x, f, c.now, { tier: c.tier, pendingDecision: f.pendingDecision }); const also = n?.also[0];
     add({ id: `incident:${x.id}`, kind: "incident", title: name, detail: `You lead this incident. ${n?.text ?? ""}${also ? ` ${also}` : ""}`.trim(), due: null, decision: false, sev: serious ? "High" : "Medium" });
   }
-  if (!x.leadId && isManager(p, x)) add({ id: `incident:${x.id}`, kind: "incident", title: name, detail: "Nobody leads this incident. Choose a lead", due: null, decision: false, sev: serious ? "High" : "Medium" });
+  if (!reported && !x.leadId && isManager(p, x)) add({ id: `incident:${x.id}`, kind: "incident", title: name, detail: "Nobody leads this incident. Choose a lead", due: null, decision: false, sev: serious ? "High" : "Medium" });
   const missing = decisionMissing(x, f.decisions);
   if ((missing || f.asked) && !decideBlock(p, x, breachDeciders(c.setting, c.members, x), { pending: f.pendingDecision })) {
     const due = nearestDue(f.notices.filter((n) => n.status === "Waiting for decision"));

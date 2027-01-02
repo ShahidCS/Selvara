@@ -12,7 +12,7 @@ import { settingOf, type Tier } from "@/lib/governance";
 import { BREACH_SETTING, breachDeciders, breachSettingOf, currentDecision, decidersToName, decidersUnaware, decisionMissing, losesDecider, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
 import { BREACH_KIND, CLOSE_KIND } from "@/lib/incidentKinds";
 import { deadlineMail, mailOf, SAY, TELL, auditAction, type OneMail, type Told } from "@/lib/incidentTexts";
-import { isOpenNotice, noticesFor, noticesOf, remindedOf, rulesOf, stageDue, stampStage, triageReminderDue, TRIAGE_WAIT, withChange, legacyNotice, type IncidentRule, type NoticeChange, type Stage } from "@/lib/incidentRules";
+import { alsoPressing, dueReminders, isOpenNotice, nearestDue, noticesFor, noticesOf, remindedOf, rulesOf, stageDue, stampStage, triageReminderDue, TRIAGE_WAIT, withChange, legacyNotice, type IncidentRule, type NoticeChange, type Stage } from "@/lib/incidentRules";
 import { listFacts } from "@/lib/incidentSteps";
 import { INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_NOTICE_KIND, INCIDENT_RULE_KIND, NOT_FOUND, asIncident, assessmentOpen, incEventId, incPathFor, INCIDENT_FINAL, isCompanyAdmin, isFinal, isInternal, isOldRow, opensIncidents, roleBase, seesIncident, storedIncident,
   type Incident, type IncidentDecision, type IncidentEvent, type IncidentNotice } from "@/lib/incidents";
@@ -149,29 +149,32 @@ async function dueNow(t: WsTx, s: Setup, max: number): Promise<string[]> {
   if (decidesUnseen(s)) await scan<Raw>(INCIDENT_KIND, { needsDecision: true }, (r) => (decidersUnaware(s.setting, s.members, asIncident(r.data), []) ? r.id : null)); // `needsDecision`: none counts yet
   await scan<IncidentNotice>(INCIDENT_NOTICE_KIND, { status: { in: ["Waiting for decision", "Due"] }, dueAt: { gte: 0 } }, (r) => (stageDue(r.data, t.now) ? r.data.incidentId : null));
   await scan<Raw>(INCIDENT_KIND, { status: "Investigating", leadId: null, nextDueAt: { gte: 0 } }, (r) => { const n = legacyNotice(r.data); return n && stageDue(n, t.now) ? r.id : null; });
-  await scan<Raw>(INCIDENT_KIND, { status: "Reported", reportedAt: { lt: t.now - TRIAGE_WAIT } }, (r) => (triageReminderDue(asIncident(r.data), t.now) ? r.id : null));
+  if (ids.size < max) await t.scan<Raw>(INCIDENT_KIND, { status: "Reported", reportedAt: { lt: t.now - TRIAGE_WAIT } }, async (b) => {
+    const xs = b.map((r) => asIncident(r.data)).filter((x) => triageReminderDue(x, t.now)); if (!xs.length) return true; const own = new Map<string, IncidentNotice[]>(); // a deadline's reminder may have said it today: that is on the notice
+    await t.scan<IncidentNotice>(INCIDENT_NOTICE_KIND, { incidentId: { in: xs.map((x) => x.id) } }, (ns) => { for (const { data: n } of ns) own.set(n.incidentId, [...(own.get(n.incidentId) ?? []), n]); }, { max: DUE_SCAN_MAX });
+    for (const x of xs) if (ids.size < max && triageReminderDue(x, t.now, own.get(x.id))) ids.add(x.id); return ids.size < max;
+  }, { max: DUE_SCAN_MAX });
   return [...ids];
 }
 /** Gives the reminders one incident is due, each once: it is stamped in the same unit of work. Who decides about it and does not see it is named and told. */
 async function remind(t: WsTx, s: Setup, id: string): Promise<Outgoing[]> {
-  const w = await ownWork(t, id); if (!w || isFinal(w.x.status)) return []; let due = false; const active = s.members.filter((m) => m.active);
-  for (const n of w.notices) {
-    const stage = stageDue(n, t.now); if (!stage) continue; due = true;
-    w.notices = w.notices.map((k) => (k.id === n.id ? stampStage(k, stage, t.now) : k)); add(w, TELL.reminded(id, n, stage));
-    w.say.push({ ids: remindedOf(w.x, active, n, decidersOf(s, w.x).deciders.map((m) => m.id), (m) => seesIncident(m, w.x)), text: SAY.deadline(w.x, n, stage), mail: deadlineMail(w.x, n, stage) });
+  const w = await ownWork(t, id); if (!w || isFinal(w.x.status)) return []; const active = s.members.filter((m) => m.active);
+  const r = dueReminders(w.x, w.notices, t.now);
+  for (const { n, stage } of r.stages) { w.notices = w.notices.map((k) => (k.id === n.id ? stampStage(k, stage, t.now) : k)); add(w, TELL.reminded(id, n, stage)); }
+  const decide = decidersOf(s, w.x).deciders.map((m) => m.id);
+  for (const { n, stage, about, more } of r.messages) w.say.push({ ids: about.flatMap((k) => remindedOf(w.x, active, k, decide, (m) => seesIncident(m, w.x))), text: SAY.deadline(w.x, n, stage, more), mail: deadlineMail(w.x, n, stage, more) });
+  if (r.waits) {
+    w.x = { ...w.x, notified: { ...w.x.notified, triage: t.now } }; const first = nearestDue(w.notices); add(w, TELL.triageWaiting(id));
+    w.say.push({ ids: active.filter((m) => opensIncidents(m.role)).map((m) => m.id), text: SAY.triageWaiting(w.x, first), mail: mailOf("triage", w.x, first) });
   }
-  if (triageReminderDue(w.x, t.now)) {
-    due = true; w.x = { ...w.x, notified: { ...w.x.notified, triage: t.now } }; add(w, TELL.triageWaiting(id));
-    w.say.push({ ids: active.filter((m) => opensIncidents(m.role)).map((m) => m.id), text: SAY.triageWaiting(w.x), mail: mailOf("triage", w.x) });
-  }
-  const unaware = decidersUnaware(s.setting, s.members, w.x, w.decisions); if (!due && !unaware) return []; if (w.old || unaware) openAssessment(w, s, !w.old);
+  const unaware = decidersUnaware(s.setting, s.members, w.x, w.decisions); if (!r.stages.length && !r.waits && !unaware) return []; if (w.old || unaware) openAssessment(w, s, !w.old);
   await save(w, SYSTEM, true); return w.mails;
 }
 /** An email that did not go, as it is true now, or null: the person sees the incident no more, or it is settled. */
 function mailAgain(w: Work | null, s: Setup, to: string, k: MailRef, now: number): Outgoing | null {
   const m = s.members.find((p) => p.id === to && p.active); if (!w || !m || isFinal(w.x.status) || !seesIncident(m, w.x)) return null; const out = (mail: OneMail): Outgoing => ({ to, mail, path: incPathFor(m.role, w.x.id) });
-  if (k.what === "deadline") { const n = w.notices.find((x) => x.id === k.notice); return n && isOpenNotice(n) && n.dueAt !== null ? out(deadlineMail(w.x, n, now >= n.dueAt ? "overdue" : (k.stage as Stage))) : null; }
-  if (k.what !== "decide") return w.x.status === "Reported" ? out(mailOf(k.what, w.x)) : null;
+  if (k.what === "deadline") { const n = w.notices.find((x) => x.id === k.notice); return n && isOpenNotice(n) && n.dueAt !== null ? out(deadlineMail(w.x, n, now >= n.dueAt ? "overdue" : (k.stage as Stage), alsoPressing(w.x, w.notices, n, now))) : null; }
+  if (k.what !== "decide") return w.x.status === "Reported" ? out(mailOf(k.what, w.x, nearestDue(w.notices))) : null;
   const d = currentDecision(w.decisions); return assessmentOpen(w.x) && !w.pending && (!d || (d.confirmedAt ?? d.at) < k.at) && decidersOf(s, w.x).deciders.some((p) => p.id === to) ? out(mailOf("decide", w.x)) : null;
 }
 /** The reminders that are due in this company, and the emails that did not go before (docs/security/EXCEPTIONS.md EX-11): run when somebody opens an incident, the module or My Work, and by the

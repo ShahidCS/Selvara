@@ -8,7 +8,7 @@
     "/ws/incidents/rules",
     "/ws/work/INC-n"
   ],
-  "purpose": "One record per incident, from the report to the closure: triage, a lead, a timeline, the breach assessment and decision, the notices to authorities, affected people and customers with their deadlines, and a review. Everybody in the company reports one from My Work. Company Admins and Process Owners open the module; other people read an incident they lead or are named on under My Work. Selvara reminds people of deadlines and sends no notice itself. The breach decisions, notification rules and retention periods are a draft for compliance review.",
+  "purpose": "One record per incident, from the report to the closure: triage, a lead, a timeline, the breach assessment and decision, the notices to authorities, affected people and customers with their deadlines, and a review. Everybody in the company reports one from My Work. Company Admins and Process Owners open the module; other people read an incident they lead or are named on under My Work. Selvara reminds people of deadlines and sends no notice itself. The breach decisions, notification rules and retention periods are a draft for compliance, privacy and legal review.",
   "objects": [
     {
       "name": "Incident",
@@ -83,11 +83,11 @@
   "states": [
     {
       "name": "Reported",
-      "meaning": "Waits for triage. No notice and no deadline yet."
+      "meaning": "Waits for triage. When the report says that personal data was involved, the notices of the rules in force exist and their deadlines run; any other has none yet."
     },
     {
       "name": "Triage",
-      "meaning": "A manager looks at it. The notification rules were asked; deadlines count from the time of awareness. The breach assessment is open unless the answer on personal data is no."
+      "meaning": "A manager looks at it. The notification rules were asked, again for a report with personal data; deadlines count from the time of awareness. The breach assessment is open unless the answer on personal data is no."
     },
     {
       "name": "Investigating",
@@ -119,7 +119,7 @@
     },
     {
       "name": "Notice: Waiting for decision",
-      "meaning": "Only personal data asks for it, and the breach decision is missing. Its deadline runs."
+      "meaning": "Only personal data asks for it, and the breach decision is missing, also before the triage. Its deadline runs, and it can be sent and recorded."
     },
     {
       "name": "Notice: Due",
@@ -232,7 +232,7 @@
   ],
   "steps": [
     "**Anybody of the company's own roles** reports an incident in My Work: what happened, when it was noticed, whether personal data could be involved, and whether to keep it restricted → the managers who may see it are told in the app and by email.",
-    "**A Company Admin or Process Owner** starts the triage, sets severity, type and lead → the notification rules in force create notices with deadlines.",
+    "**A Company Admin or Process Owner** starts the triage, sets severity, type and lead → the notification rules in force create notices with deadlines, which a report with personal data has already.",
     "When personal data was or may have been involved, the people who **decide a breach** are named on the incident where needed and told in the app and by email, also those who decide only later → they fill in or read the assessment and decide, with reasons. Under the setting Two people a second **Company Admin** confirms.",
     "**The lead** (or a manager) contains, recovers and keeps the timeline; sends each notice outside Selvara and records it.",
     "**The lead** writes the review and its actions (issues) and asks to close → **somebody else** who sees it and never led it approves or rejects.",
@@ -260,7 +260,7 @@
       "channel": "in app and email"
     },
     {
-      "trigger": "A report waits for triage for a day, then every week (every day when the report says that personal data was involved)",
+      "trigger": "A report waits for triage for a day, then every week (every day when the report says that personal data was involved, unless a deadline's reminder is due too and says it)",
       "recipients": "the same",
       "channel": "in app and email"
     },
@@ -286,8 +286,8 @@
     },
     {
       "trigger": "Half and three quarters of a notice's time are gone, it is overdue, and once each day (UTC) after that",
-      "recipients": "the lead, the Company Admins, the Process Owners who see it, and who decides while the decision is missing",
-      "channel": "in app and email (the id, the kind of recipient and the deadline only; one email for each person and check)"
+      "recipients": "the lead, the Company Admins, the Process Owners who see it, and who decides while the decision is missing, once triage has started or when they already see the incident",
+      "channel": "in app and email (the id, the kind of recipient, the deadline, which step is missing and, before the triage, how many more notices of the report press, only; before the triage one reminder for each report; one email for each person and check)"
     },
     {
       "trigger": "A request to close, or to confirm or retire a rule, is made",
@@ -1167,7 +1167,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "From Reported. The notification rules are asked and the deadlines count from the time of awareness.",
+        "admin": "From Reported. The notification rules are asked, nothing is made twice, and the deadlines count from the time of awareness.",
         "owner": "As Company Admin, when they see the incident.",
         "analyst": "A manager starts it.",
         "employee": "A manager starts it.",
@@ -1713,7 +1713,7 @@
       "notes": {
         "super": "Platform staff are refused by every workspace route (no company in the session).",
         "support": "Platform staff are refused by every workspace route (no company in the session).",
-        "admin": "While the incident is open and no request to close it waits. When, how, a reference, a note and an evidence record. Also while the breach decision is missing. Selvara sends nothing itself.",
+        "admin": "While the incident is open and no request to close it waits. When, how, a reference, a note and an evidence record. Also before the triage and while the breach decision is missing. Selvara sends nothing itself.",
         "owner": "As Company Admin, when they see the incident.",
         "analyst": "Only on an incident they lead (read under My Work).",
         "employee": "Only on an incident they lead (read under My Work).",

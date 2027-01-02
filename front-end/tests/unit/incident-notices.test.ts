@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { dutiesOf } from "@/lib/duties";
 import type { DutyMember } from "@/lib/incidentDecision";
 import { asIncident, seesIncident, type BreachOutcome, type Incident, type IncidentNotice, type Person } from "@/lib/incidents";
-import { DAY, HOUR as H, RULES_MAX, RULE_TEMPLATES, START_RULE, TEMPLATE_NOTE, addNoticeBlock, applyDecision, confirmRule, discardRule, discardRuleBlock, dueTextOf, editRule, noRuleDecider, ruleDecideBlock, ruleDeciders, hoursInText, hoursText, legacyNotice, moveDeadlines, newNotice, newRule, noChange, noticesFor, noticesOf, recordSend, remindedOf, retireRule, retireRuleBlock, returnRule,
+import { deadlineMail, incidentMailText, SAY } from "@/lib/incidentTexts";
+import { DAY, HOUR as H, RULES_MAX, RULE_TEMPLATES, START_RULE, TEMPLATE_NOTE, addNoticeBlock, applyDecision, confirmRule, discardRule, discardRuleBlock, dueReminders, dueTextOf, editRule, noRuleDecider, ruleDecideBlock, ruleDeciders, hoursInText, hoursText, legacyNotice, moveDeadlines, newNotice, newRule, noChange, noticesFor, noticesOf, recordSend, remindedOf, retireRule, retireRuleBlock, returnRule,
   ruleChangeBlock, ruleConfirmBlock, ruleInputBlock, ruleLimitBlock, ruleMatch, ruleWhen, rulesOf, sendBlock, sentLate, settleEnded, settleNoData, stageDue, stampStage, submitRule, submitRuleBlock, triageReminderDue, untilText, waiveBlock, waiveNotice, withChange, type IncidentRule, type RuleContent } from "@/lib/incidentRules";
 
 /* Incidents: notification rules, what they create, what a decision does to it, and the reminders (SOD_MATRIX section 41). Synthetic data only. */
@@ -56,6 +57,11 @@ describe("the notices rules create", () => {
   it("which rules match", () => {
     expect(ruleMatch(AUTH, inc())).toEqual({ applies: true, byData: true }); expect(ruleMatch(AUTH, inc({ personalData: "no" }))).toEqual({ applies: false, byData: false }); expect(ruleMatch(START_RULE, inc({ severity: "Critical" }))).toEqual({ applies: true, byData: false }); expect(ruleMatch(START_RULE, inc({ severity: "Medium", personalData: "yes" }))).toEqual({ applies: true, byData: true });
     for (const [s, ok] of [["Critical", true], ["High", true], ["Medium", false], ["Low", false], [null, false]] as const) expect(ruleMatch(SEVERE, inc({ severity: s })).applies, String(s)).toBe(ok);
+  });
+  it("before triage: only when the report says that personal data was involved, and then also what a severity asks for", () => {
+    const r = (o: Partial<Incident>) => noticesFor(inc({ status: "Reported", ...o }), rulesOf([AUTH, SEVERE]), [], NOW); for (const personalData of ["unknown", "no"] as const) expect(noChange(r({ personalData, severity: "Critical" })), personalData).toBe(true);
+    const a = r({ personalData: "yes" }).add; expect(brief(a)).toEqual([["INC-7.n1", "NR-0", "Waiting for decision", 48], ["INC-7.n2", "NR-1", "Waiting for decision", 72]]); expect(noChange(noticesFor(inc({ personalData: "yes" }), rulesOf([AUTH, SEVERE]), a, NOW))).toBe(true); // triage starts: nothing twice
+    expect(brief(withChange(a, noticesFor(inc({ personalData: "yes", severity: "High" }), rulesOf([AUTH, SEVERE]), a, NOW)))).toEqual([["INC-7.n1", "NR-0", "Due", 48], ["INC-7.n2", "NR-1", "Waiting for decision", 72], ["INC-7.n3", "NR-2", "Due", 24]]);
   });
   it("from triage on: waiting for the decision with the clock running, due when the severity asks for it; once per rule", () => {
     expect(noChange(noticesFor(inc({ status: "Reported" }), [AUTH], [], NOW))).toBe(true); expect(noChange(noticesFor(inc({ status: "Closed" }), [AUTH], [], NOW))).toBe(true);
@@ -129,6 +135,19 @@ describe("reminders", () => {
     expect(who(x, "Waiting for decision")).toEqual(["jordan", "owen", "ana", "dpo"]); expect(who(x, "Due")).toEqual(["jordan", "owen", "ana"]); expect(who({ ...x, restricted: true }, "Due")).toEqual(["jordan", "ana"]);
   });
   it("a report that waits for triage: after a day, then every week", () => { const r = inc({ status: "Reported", reportedAt: NOW }); expect(triageReminderDue(r, NOW + DAY)).toBe(false); expect(triageReminderDue(r, NOW + DAY + 1)).toBe(true); const s = { ...r, notified: { triage: NOW + DAY } }; expect(triageReminderDue(s, NOW + 7 * DAY)).toBe(false); expect(triageReminderDue(s, NOW + 8 * DAY)).toBe(true); expect(triageReminderDue({ ...r, status: "Triage" }, NOW + 9 * DAY)).toBe(false); });
+  it("a deadline's reminder of a report says that nobody started its triage, and takes the place of the report's own on that day", () => {
+    const x = inc({ status: "Reported", personalData: "yes" }); const r = (i: Incident, h: number, ns = [n]) => { const d = dueReminders(i, ns, at(h)); return [d.stages.map((s) => s.stage), d.waits]; };
+    expect(r(x, 10)).toEqual([[], false]); expect(r(x, 20)).toEqual([["half"], false]); expect(r(x, 25)).toEqual([["half"], false]); expect(r({ ...x, status: "Triage" }, 25)).toEqual([["half"], false]);
+    const day = Math.floor(at(25) / DAY) * DAY; const given = (ms: number) => dueReminders(x, [stampStage(n, "half", ms)], at(25)).waits; expect(given(day)).toBe(false); expect(given(day - 1)).toBe(true); // the notice's own stamp says when it was said
+    expect(dueReminders({ ...x, notified: { triage: day } }, [stampStage(n, "half", day - 1)], at(25)).waits).toBe(false);
+    expect(SAY.deadline(x, n, "half")).toMatch(/Nobody has started the triage yet\.$/); expect(SAY.deadline({ ...x, status: "Triage" }, n, "half")).toMatch(/The breach decision is still missing\.$/); expect(incidentMailText(deadlineMail(x, n, "half")).lines[0]).toBe(SAY.deadline(x, n, "half"));
+  });
+  it("a report nobody triaged gives one message, about its most urgent notice, and counts the others that press; afterwards each notice has its own", () => {
+    const two = { ...n, id: "INC-7.n2", hours: 24, dueAt: at(24), recipient: "people" as const }, far = { ...n, id: "INC-7.n3", hours: 720, dueAt: at(720) }, was = stampStage({ ...n, id: "INC-7.n4" }, "half", at(20)); const all = [n, two, far, was]; const x = inc({ status: "Reported", personalData: "yes" });
+    const d = dueReminders(x, all, at(25)); expect(d.stages.map((s) => `${s.n.id} ${s.stage}`)).toEqual(["INC-7.n1 half", "INC-7.n2 overdue"]); expect(d.messages).toEqual([{ n: two, stage: "overdue", about: [n, two], more: 2 }]);
+    expect(SAY.deadline(x, two, "overdue", 2)).toMatch(/notice to the affected people\. It was due [^.]+\. 2 more of its notices are due soon or overdue\. Nobody has started the triage yet\.$/); expect(SAY.deadline(x, two, "overdue", 1)).toContain(" 1 more of its notices is due soon or overdue."); expect(incidentMailText(deadlineMail(x, two, "overdue", 2)).lines[0]).toBe(SAY.deadline(x, two, "overdue", 2));
+    expect(dueReminders({ ...x, status: "Triage" }, all, at(25)).messages.map((m) => [m.n.id, m.more])).toEqual([["INC-7.n1", 0], ["INC-7.n2", 0]]);
+  });
   it("in words", () => {
     expect([null, 1, 72, 168, 1440, 170].map(hoursText)).toEqual(["No fixed time", "1 hour", "72 hours", "7 days", "60 days", "170 hours"]); expect(untilText(NOW + 5 * H, NOW)).toBe("in 5 hours"); expect(untilText(NOW - 60_000, NOW)).toBe("1 minute ago"); expect(untilText(NOW + 72 * H, NOW)).toBe("in 3 days");
     expect(dueTextOf({ ...n, dueAt: NOW + 2 * H }, NOW)).toBe("Due 10 Jan 2027, 14:00 UTC (in 2 hours)"); expect(dueTextOf({ ...n, dueAt: NOW - H }, NOW)).toBe("Overdue since 10 Jan 2027, 11:00 UTC");

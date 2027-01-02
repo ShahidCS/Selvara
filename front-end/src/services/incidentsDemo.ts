@@ -15,8 +15,8 @@ import { decisionRegister, incidentsData, incidentView, linkedIncidents, receipt
   type BreachPayload, type ClosePayload, type Done, type IncidentAnswer, type IncidentOp, type IncidentsData, type LinkedIncident, type OpAnswer, type OpBodies, type OpenRequest, type ReportAnswer, type ReportBody, type RuleOp, type RuleOpBodies, type RulePayload } from "@/lib/incidentApi";
 import { askAgainBlock, breachDeciders, breachForbid, BREACH_PENDING, BREACH_SETTING, breachSettingOf, confirmBlock, currentDecision, decideBlock, decidersToName, deciderIdsOf, decisionInputBlock, decisionMissing, firstDeciderBlock, lastDeciderBlock, mergeDeciderBlock, decidersUnaware, proposeDecision, recordDecision, type BreachDeciders, type BreachSetting, type DutyMember } from "@/lib/incidentDecision";
 import { BREACH_KIND, BREACH_TTL_MS, breachTitle, CLOSE_KIND, CLOSE_TTL_MS, closeTitle, INCIDENT_APPROVALS, RULE_KIND, RULE_TTL_MS, ruleTitle } from "@/lib/incidentKinds";
-import { addNoticeBlock, applyDecision, confirmRule, discardRule, discardRuleBlock, editRule, moveDeadlines, newNotice, newRule, noRuleDecider, noticesFor, noticesOf, recordSend, remindedOf, retireRule, retireRuleBlock, returnRule, RULE_APPROVERS, ruleChangeBlock, ruleContent, ruleDecideBlock, ruleDeciders,
-  ruleEditBlock, ruleInputBlock, ruleLimitBlock, rulesOf, sendBlock, settleEnded, settleNoData, stageDue, stampStage, submitRule, submitRuleBlock, triageReminderDue, waiveBlock, waiveNotice, withChange, type IncidentRule, type NoticeChange, type RuleContent } from "@/lib/incidentRules";
+import { addNoticeBlock, applyDecision, confirmRule, discardRule, discardRuleBlock, dueReminders, editRule, moveDeadlines, nearestDue, newNotice, newRule, noRuleDecider, noticesFor, noticesOf, recordSend, remindedOf, retireRule, retireRuleBlock, returnRule, RULE_APPROVERS, ruleChangeBlock, ruleContent, ruleDecideBlock, ruleDeciders,
+  ruleEditBlock, ruleInputBlock, ruleLimitBlock, rulesOf, sendBlock, settleEnded, settleNoData, stampStage, submitRule, submitRuleBlock, waiveBlock, waiveNotice, withChange, type IncidentRule, type NoticeChange, type RuleContent } from "@/lib/incidentRules";
 import { actionInputBlock, closeAskBlock, closeDecideBlock, closeForbid, closersOf, CLOSE_APPROVERS, incidentKpis, incidentRow, listFacts, noCloserFor, ownReport, ownReports, REVIEW_LABEL, reviewBlock, reviewInputBlock, type IncidentRow, type OwnIncidentReport, type ReviewField } from "@/lib/incidentSteps";
 import { mergeInto } from "@/lib/incidentMerge";
 import { auditAction, reporterText, REPORT_THANKS, SAY, TELL, type Told } from "@/lib/incidentTexts";
@@ -61,8 +61,8 @@ function tell(ids: readonly (string | null | undefined)[], text: string, x: Inci
   const actor = getActor().name;
   for (const m of demoMembers()) if (ids.includes(m.id) && m.active && !isSamePerson(m.name, actor) && (path || (x && seesIncident(person(m), x)))) notifyDemo(m.name, text, path ?? incPathFor(m.role, x!.id));
 }
-/** The same for a reminder: nobody acted, so nobody is left out. */
-const remind = (ids: readonly string[], text: string, id: string) => { for (const m of demoMembers()) if (ids.includes(m.id) && m.active) notifyDemo(m.name, text, incPathFor(m.role, id)); };
+/** The same for a reminder: nobody acted, so nobody is left out. Whoever decides a breach sees a report only once its assessment opens. */
+const remind = (ids: readonly string[], text: string, x: Incident) => { for (const m of demoMembers()) if (ids.includes(m.id) && m.active && seesIncident(person(m), x)) notifyDemo(m.name, text, incPathFor(m.role, x.id)); };
 
 /* ---------- the records ---------- */
 const setting$ = createStore<{ value: BreachSetting }>({ value: "duty" });
@@ -181,13 +181,10 @@ const sweepable = () => DATA.incidents.filter((r) => !isFinal(asIncident(r).stat
 export function sweep(): void {
   sweepRequests(); const now = Date.now();
   for (const raw of sweepable()) {
-    const w = read(raw); const members = demoMembers().filter((m) => m.active); let due = false;
-    for (const n of w.notices) {
-      const stage = stageDue(n, now); if (!stage) continue; due = true;
-      w.notices = w.notices.map((k) => (k.id === n.id ? stampStage(k, stage, now) : k)); add(w, TELL.reminded(w.x.id, n, stage)); const x = w.x;
-      w.say.push(() => remind(remindedOf(x, members, n, decidersOf(x).deciders.map((m) => m.id), (m) => seesIncident(m, x)), SAY.deadline(x, n, stage), x.id));
-    }
-    if (triageReminderDue(w.x, now)) { due = true; w.x = { ...w.x, notified: { ...w.x.notified, triage: now } }; add(w, TELL.triageWaiting(w.x.id)); const x = w.x; w.say.push(() => remind(members.filter((m) => opensIncidents(m.role) && seesIncident(m, x)).map((m) => m.id), SAY.triageWaiting(x), x.id)); }
+    const w = read(raw); const members = demoMembers().filter((m) => m.active); const r = dueReminders(w.x, w.notices, now); let due = r.stages.length > 0 || r.waits;
+    for (const { n, stage } of r.stages) { w.notices = w.notices.map((k) => (k.id === n.id ? stampStage(k, stage, now) : k)); add(w, TELL.reminded(w.x.id, n, stage)); }
+    for (const { n, stage, about, more } of r.messages) { const x = w.x; w.say.push(() => { const decide = decidersOf(x).deciders.map((m) => m.id); remind(about.flatMap((k) => remindedOf(x, members, k, decide, (m) => seesIncident(m, x))), SAY.deadline(x, n, stage, more), x); }); }
+    if (r.waits) { w.x = { ...w.x, notified: { ...w.x.notified, triage: now } }; add(w, TELL.triageWaiting(w.x.id)); const x = w.x, first = nearestDue(w.notices); w.say.push(() => remind(members.filter((m) => opensIncidents(m.role)).map((m) => m.id), SAY.triageWaiting(x, first), x)); }
     if (decidersUnaware(setting$.get().value, demoMembers(), w.x, w.decisions)) { due = true; nameDeciders(w, true); }
     if (due) save(w, SYSTEM);
   }
@@ -235,7 +232,7 @@ export function report(b: ReportBody): ReportAnswer {
   const source = b.followUpOf ? begin(b.followUpOf) : null; if (source) refuse(followUpBlock(p, source.x));
   const id = `INC-${DATA.incidents.reduce((n, r) => Math.max(n, Number(String(r.id).slice(4)) || 0), 0) + 1}`; const title = b.title.trim();
   const w = read({ id, title, reportTitle: title, description: b.description.trim(), status: "Reported", reporterId: m.id, reporter: m.name, reportedAt: now, noticedAt: b.noticedAt, awareAt: b.noticedAt, restricted: b.restricted, personalData: b.personalData, followUpOf: source?.x.id ?? null });
-  add(w, TELL.reported(id, b.restricted, source?.x.id)); const x = w.x; w.say.push(() => tell(demoMembers().filter((k) => opensIncidents(k.role) && seesIncident(k, x)).map((k) => k.id), SAY.reported(x), x)); save(w);
+  add(w, TELL.reported(id, b.restricted, source?.x.id)); askRules(w); const x = w.x, due = nearestDue(w.notices); w.say.push(() => tell(demoMembers().filter((k) => opensIncidents(k.role) && seesIncident(k, x)).map((k) => k.id), SAY.reported(x, due), x)); save(w);
   if (source) tellTimeline(source.x.id, [{ t: TELL.followedUp(source.x.id) }], who(m)); // only its timeline: the record itself did not change
   return { id, text: REPORT_THANKS(id) };
 }

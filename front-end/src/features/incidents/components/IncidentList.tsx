@@ -24,7 +24,7 @@ const columns = (now: number): DTColumn<IncidentRow>[] => [
   { key: "sev", header: "Severity", fit: true, width: 120, value: (x) => x.severity ?? "", sortBy: (x) => rank(x.severity), render: (x) => <span className="inc-sev"><Severity level={x.severity} /></span> },
   { key: "status", header: "Status", fit: true, value: (x) => x.status, sortBy: (x) => INCIDENT_STATUSES.indexOf(x.status), render: (x) => <StatusChip s={x.status} /> },
   { key: "owner", header: "Lead", width: 165, value: (x) => x.lead ?? "", render: (x) => (x.lead ? <Person name={x.lead} size={22} /> : <span className="muted">Nobody yet</span>) },
-  { key: "due", header: "Next deadline", width: 200, value: (x) => x.nextDueAt ?? "", sortBy: (x) => x.nextDueAt ?? Number.MAX_SAFE_INTEGER, render: (x) => <NextDue x={x} now={now} />, sub: (x) => (x.nextDueAt === null ? null : <When at={x.nextDueAt} />) },
+  { key: "due", header: "Next deadline", width: 200, value: (x) => x.nextDueAt ?? "", sortBy: (x) => x.nextDueAt ?? Number.MAX_SAFE_INTEGER, render: (x) => <NextDue x={x} now={now} />, sub: (x) => (x.nextDueAt === null ? null : <span className="inc-due"><When at={x.nextDueAt} /></span>) },
   { key: "at", header: "Reported", width: 125, value: (x) => x.reportedAt, render: (x) => <When at={x.reportedAt} stack /> },
   { key: "type", header: "Type", width: 200, defaultHidden: true, value: (x) => x.type ?? "", render: (x) => x.type ?? <span className="muted">Not set</span> },
 ];

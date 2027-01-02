@@ -1,7 +1,8 @@
 /* Server-only. Incidents and personal data breaches (docs/security/SOD_MATRIX.md section 41; lib/incidentApi.ts is the contract; draft for compliance
    review). Deny by default:
    - Who sees an incident is one rule (lib/incidents.ts seesIncident), asked when it is read, changed, linked, listed in the register or decided. Anybody
-     else gets "Incident not found." (404), as for one that does not exist; its reporter gets their receipt: their own title and where it stands.
+     else gets "Incident not found." (404), as for one that does not exist; its reporter gets their receipt: their own title and where it stands, never
+     that their answer made deadlines run.
    - Every internal role reports (module My Work). Handlers work on it, one operation at a time (incidentOps.ts), each in one unit of work with its
      timeline entry and its audit entry; a change made on an older copy is refused (409).
    - Who decides whether it is a personal data breach is the company's setting (lib/incidentDecision.ts breachDeciders), asked again for every decision, and
@@ -14,7 +15,7 @@
 import { BREACH_KIND, BREACH_TTL_MS, breachTitle, CLOSE_KIND, INCIDENT_APPROVALS } from "@/lib/incidentKinds";
 import { dutiesOf } from "@/lib/duties";
 import { breachForbid, confirmBlock, decideBlock, decisionInputBlock, firstDeciderBlock, proposeDecision, recordDecision } from "@/lib/incidentDecision";
-import { applyDecision, noticesFor, rulesOf, type IncidentRule } from "@/lib/incidentRules";
+import { applyDecision, nearestDue, noticesFor, rulesOf, type IncidentRule } from "@/lib/incidentRules";
 import { closeDecideBlock, kpiWheres, type IncidentKpi } from "@/lib/incidentSteps";
 import { mailOf, REPORT_THANKS, SAY, TELL } from "@/lib/incidentTexts";
 import { assessmentOpen, asIncident, followUpBlock, INC_ID, INCIDENT_DECISION_KIND, INCIDENT_EVENT_KIND, INCIDENT_KIND, INCIDENT_MOD, INCIDENT_RULE_KIND, incidentScope, isInternal, LINK_KINDS, NOT_FOUND, opensIncidents, reportBlock, reportInputBlock, reportsWaitingBlock, roleBase, seesIncident, storedIncident, withStatus,
@@ -28,7 +29,7 @@ import { registerFourEyes } from "./foureyes";
 import { lockFirst, OPS, opensLinked, LINKED, tellReporter } from "./incidentOps";
 import { sendMails } from "./incidentMail";
 import { incidentRuleRoutes, ruleRequests, storedRules } from "./incidentRules";
-import { add, applyNotices, decidersOf, openAssessment, openWork, ownWork, readWork, save, setupOf, stateOf, sweepIncidents, SYSTEM, tellTimeline, type Setup, type Work } from "./incidentStore";
+import { add, applyNotices, askRules, decidersOf, openAssessment, openWork, ownWork, readWork, save, setupOf, stateOf, sweepIncidents, SYSTEM, tellTimeline, type Setup, type Work } from "./incidentStore";
 import { seal, unseal } from "./webhooks";
 import type { Actor, WsTx } from "./store";
 
@@ -111,8 +112,9 @@ export function incidentRoutes(h: WsHelpers) {
       if (b.followUpOf !== undefined && b.followUpOf !== null) { const src = await openWork(t, from); refuse(followUpBlock(me, src.x)); await tellTimeline(t, from, [{ t: TELL.followedUp(from) }]); }
       const title = said(f.title).trim(), at = f.noticedAt as number, restricted = f.restricted as boolean;
       const row = asIncident({ id, title, reportTitle: title, description: said(f.description).trim(), status: "Reported", reporterId: me.id, reporter: me.name, reportedAt: now, noticedAt: at, awareAt: at, restricted, personalData: f.personalData as PersonalData, followUpOf: from || null });
-      await t.insert(INCIDENT_KIND, id, storedIncident(row)); const w = (await ownWork(t, id))!; add(w, TELL.reported(id, restricted, row.followUpOf));
-      w.say.push({ ids: s.members.filter((m) => m.active && opensIncidents(m.role)).map((m) => m.id), text: SAY.reported(w.x), mail: mailOf("reported", w.x) }); // save() tells only those who see it
+      await t.insert(INCIDENT_KIND, id, storedIncident(row)); const w = (await ownWork(t, id))!; add(w, TELL.reported(id, restricted, row.followUpOf)); await askRules(w); // with personal data its deadlines run from now on (owner decision 83)
+      const due = nearestDue(w.notices);
+      w.say.push({ ids: s.members.filter((m) => m.active && opensIncidents(m.role)).map((m) => m.id), text: SAY.reported(w.x, due), mail: mailOf("reported", w.x, due) }); // save() tells only those who see it
       await save(w, undefined, true); return { id, mails: w.mails };
     });
     await sendMails(d, me, s.emails, mails); return ok({ id, text: REPORT_THANKS(id) } satisfies ReportAnswer);

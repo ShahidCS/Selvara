@@ -1868,7 +1868,7 @@ th:hover .col-rs::after,.col-rs:focus-visible::after{opacity:1}
 .inc-send{display:flex;gap:8px;align-items:flex-start;font-size:var(--type-body-sm-size)}
 .inc-send>svg{flex:0 0 auto;width:16px;height:16px;margin-top:2px;color:var(--ok-ink)}
 .inc-late{color:var(--bad-ink)}
-@media (max-width:760px){.inc-sev,.inc-sev .sev-bars{white-space:normal}.inc-sev .sev-bars{flex-wrap:wrap;gap:2px 7px}} /* on a phone the word goes under the bars instead of being cut */
+@media (max-width:760px){.inc-due,.inc-sev,.inc-sev .sev-bars{white-space:normal}.inc-sev .sev-bars{flex-wrap:wrap;gap:2px 7px}} /* on a phone a deadline's time, and the word under the bars, take a second line instead of being cut */
 .inc-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--type-body-sm-size);line-height:var(--type-body-sm-lh);color:var(--ink)}
 .inc-qa{margin:0;display:flex;flex-direction:column;gap:14px}
 .inc-qa dt{font-size:var(--type-label-md-size);font-weight:500;color:var(--muted);margin-bottom:3px} .inc-qa dd{margin:0}

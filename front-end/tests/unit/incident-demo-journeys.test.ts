@@ -11,6 +11,7 @@ import { closeDecideBlock, closersOf, listFacts } from "@/lib/incidentSteps";
 import { asIncident, personalDataBlock, roleBase, seesIncident, setLeadBlock, transitionBlock } from "@/lib/incidents";
 import { appStore } from "@/lib/store";
 import * as svc from "@/services/incidents";
+import { demoNoticesFor } from "@/lib/demoNotices";
 import { demoMembers, demoRequestHidden, resetDemoIncidents } from "@/services/incidentsDemo";
 
 /* The demonstration's incidents: every journey through the client service, and its refusals compared with the shared rules the server asks. Synthetic
@@ -39,7 +40,7 @@ const openRequest = (kind: string) => approvals.get().list.find((a) => a.kind ==
 
 describe("the seeded incidents", () => {
   it("name only people and records that exist, and their list facts are the ones every write keeps", () => {
-    const people = new Map(demoMembers().map((m) => [m.id, m.name])); expect(DATA.incidents.map((r) => r.id)).toEqual(["INC-5", "INC-4", "INC-3", "INC-2", "INC-1"]);
+    const people = new Map(demoMembers().map((m) => [m.id, m.name])); expect(DATA.incidents.map((r) => r.id)).toEqual(["INC-6", "INC-5", "INC-4", "INC-3", "INC-2", "INC-1"]);
     for (const r of DATA.incidents) {
       const x = asIncident(r); expect(people.get(x.reporterId)).toBe(x.reporter); if (x.leadId) expect(people.get(x.leadId)).toBe(x.lead); for (const id of x.accessIds) expect(people.has(id)).toBe(true);
       expect({ nextDueAt: x.nextDueAt, needsDecision: x.needsDecision }, x.id).toEqual(listFacts(x, { notices: DATA.incidentNotices.filter((n) => n.incidentId === x.id), decisions: DATA.incidentDecisions.filter((d) => d.incidentId === x.id) }));
@@ -106,6 +107,13 @@ describe("the main journey", () => {
     as("admin"); const notice = () => DATA.incidentNotices.find((k) => k.id === "INC-4.n1")!; await svc.changeIncident("INC-4", "personal-data", { answer: "no", why: WHY }); expect(notice().status).toBe("Not needed"); expect(raw("INC-4").nextDueAt).toBeNull();
     await svc.changeIncident("INC-4", "personal-data", { answer: "yes", why: WHY }); expect(notice()).toMatchObject({ status: "Waiting for decision", dueAt: raw("INC-4").awareAt + 48 * H }); expect(raw("INC-4").needsDecision).toBe(true);
   });
+  it("a report with personal data has its deadlines at once, as on the server; the decider who does not see it hears of none", async () => {
+    const { id } = await by("billing", () => report({ personalData: "yes" })); const v = await view(id, "owner"); expect(v.status).toBe("Reported"); expect(v.notices).toEqual([expect.objectContaining({ ruleId: "NR-0", status: "Waiting for decision", dueAt: raw(id).awareAt + 48 * H })]); expect(raw(id).nextDueAt).toBe(raw(id).awareAt + 48 * H);
+    as("billing"); expect(JSON.stringify(await svc.openIncident(id))).not.toMatch(/notice|deadline|NR-0/i); const heard = (name: string) => demoNoticesFor(name).filter((n) => n.text.includes(`${id}:`)).map((n) => n.text);
+    DATA.incidents = DATA.incidents.map((r) => (r.id === id ? { ...r, awareAt: r.awareAt - 30 * H } : r)); DATA.incidentNotices = DATA.incidentNotices.map((n) => (n.incidentId === id ? { ...n, dueAt: n.dueAt - 30 * H } : n)); svc.sweepDemoIncidents(); svc.sweepDemoIncidents();
+    expect(heard("Owen Hart")).toEqual([expect.stringMatching(/Nobody has started the triage yet\.$/)]); expect(heard("Priya Nair")).toEqual([]); expect(raw(id).notified).toBeUndefined(); // the notice's own stamp says it, so no second one goes out
+    await by("admin", () => svc.changeIncident(id, "move", { to: "Triage" })); expect(DATA.incidentNotices.filter((n) => n.incidentId === id)).toHaveLength(1);
+  });
   it("reminders are given once, without the title", async () => {
     DATA.incidents = DATA.incidents.map((r) => (r.id === "INC-3" ? { ...r, awareAt: r.awareAt - 10 * H } : r)); DATA.incidentNotices = DATA.incidentNotices.map((n) => (n.id === "INC-3.n1" ? { ...n, dueAt: n.dueAt - 10 * H } : n));
     svc.sweepDemoIncidents(); svc.sweepDemoIncidents(); expect(DATA.incidentEvents.filter((e) => e.incidentId === "INC-3" && e.code === "notice.reminder")).toHaveLength(2);
@@ -144,7 +152,7 @@ describe("notification rules", () => {
 describe("My Work", () => {
   it("each persona's seeded tasks: triage, the next step of the lead, the Privacy Officer's decisions; nothing of a restricted one for others", () => {
     const ids = (role: string) => { as(role); return actionableFor(role).tasks.filter((t) => t.kind.startsWith("incident")).map((t) => t.id).sort(); };
-    expect(ids("owner")).toEqual(["incident-triage:INC-5", "incident:INC-2"]); expect(ids("owner2")).toEqual(["incident-triage:INC-5", "incident:INC-3"]); expect(ids("admin2")).toEqual(["incident-triage:INC-5", "incident:INC-4"]);
+    expect(ids("owner")).toEqual(["incident-triage:INC-5", "incident-triage:INC-6", "incident:INC-2"]); expect(ids("owner2")).toEqual(["incident-triage:INC-5", "incident-triage:INC-6", "incident:INC-3"]); expect(ids("admin2")).toEqual(["incident-triage:INC-5", "incident-triage:INC-6", "incident:INC-4"]);
     expect(ids("employee")).toEqual(["incident-decision:INC-3", "incident-decision:INC-4"]); expect(ids("billing")).toEqual([]); as("billing"); expect(actionableFor("billing").incidentReports?.map((r) => r.id)).toEqual(["INC-3"]);
   });
 });

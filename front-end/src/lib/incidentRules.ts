@@ -116,11 +116,12 @@ export interface NoticeChange { add: IncidentNotice[]; update: IncidentNotice[] 
 export const noChange = (c: NoticeChange): boolean => !c.add.length && !c.update.length;
 /** The notices after a change, in their order. */
 export const withChange = (notices: readonly IncidentNotice[], c: NoticeChange): IncidentNotice[] => [...notices.map((n) => c.update.find((u) => u.id === n.id) ?? n), ...c.add];
-/** The notices the rules in force ask for now. Call it when triage starts, and when the severity, the personal data answer or the decision changes.
+/** The notices the rules in force ask for now. Call it when a report says that personal data was involved (owner decision 83: its deadlines show at once),
+ *  when triage starts, and when the severity, the personal data answer or the decision changes. Any other report waits for triage.
  *  A rule creates one notice per incident: later changes of the rule never change it. A notice only personal data asks for waits for the breach
  *  decision (`decision`: the one in force) with its deadline running; once the severity asks for it too, it is due, also when it was settled before. */
 export function noticesFor(x: Incident, rules: readonly IncidentRule[], notices: readonly IncidentNotice[], now: number, decision: Pick<IncidentDecision, "id" | "outcome"> | null = null): NoticeChange {
-  const out: NoticeChange = { add: [], update: [] }; if (x.status === "Reported" || isFinal(x.status)) return out;
+  const out: NoticeChange = { add: [], update: [] }; if ((x.status === "Reported" && x.personalData !== "yes") || isFinal(x.status)) return out;
   let n = nextChildNo(notices);
   for (const r of rulesInForce(rules)) {
     const m = ruleMatch(r, x); if (!m.applies) continue;
@@ -217,7 +218,7 @@ export function hoursInText(s: string): number | null {
 export const SEND_CHANNELS = ["Online form", "Email", "Letter", "Phone", "Meeting", "Other"] as const;
 export const SEND_NOTE = "Selvara does not send notices. Send it yourself, then record here when and how you did it.";
 export interface SendInput { sentAt: number; channel: string; reference: string; note: string; evidenceId?: string }
-/** Recording that a notice was sent: a handler, also while the breach decision is missing (waiting for it never stops a notice). */
+/** Recording that a notice was sent: a handler, also before the triage and while the breach decision is missing (a missing step never stops a notice). */
 export function sendBlock(p: Person, x: Incident, n: IncidentNotice, f: Partial<Record<keyof SendInput, unknown>> | undefined, now: number, c: Ctx = {}): string | null {
   const no = isHandler(p, x) ? frozenBlock(x, c) : "Only the incident's lead, a Company Admin or a Process Owner can record a notice as sent."; if (no) return no;
   if (n.status === "Not needed") return "This notice is not needed. Add a notice by hand if you sent one.";
@@ -248,22 +249,41 @@ export type Stage = "half" | "threeQuarters" | "overdue" | "daily";
 const startOf = (n: IncidentNotice) => (n.hours !== null ? n.dueAt! - n.hours * HOUR : n.createdAt);
 /** The days between two moments, by the calendar (UTC). A daily run is some seconds earlier or later than the day before, so a reminder counts days, not hours. */
 const daysFrom = (a: number, b: number): number => Math.floor(b / DAY) - Math.floor(a / DAY);
+/** How much of a notice's time is gone: 0.5 is half. */
+const goneOf = (n: IncidentNotice, now: number): number => { const start = startOf(n); return n.dueAt! > start ? (now - start) / (n.dueAt! - start) : 1; };
 /** The reminder that is due now and was not given yet, the latest one only: half of the time gone, three quarters, overdue, then once on each day. */
 export function stageDue(n: IncidentNotice, now: number): Stage | null {
   if (!isOpenNotice(n) || n.dueAt === null) return null;
   const s = n.notified ?? {};
   if (now >= n.dueAt) return s.overdue === undefined ? "overdue" : daysFrom(Math.max(s.overdue, s.daily ?? 0), now) >= 1 ? "daily" : null;
-  const start = startOf(n); const gone = n.dueAt > start ? (now - start) / (n.dueAt - start) : 1;
+  const gone = goneOf(n, now);
   return gone >= 0.75 ? (s.threeQuarters === undefined ? "threeQuarters" : null) : gone >= 0.5 && s.half === undefined && s.threeQuarters === undefined ? "half" : null;
 }
 /** The stamp of a reminder that was given: the earlier ones are never given after it. */
 export const stampStage = (n: IncidentNotice, stage: Stage, now: number): IncidentNotice => ({ ...n, notified: { ...n.notified, [stage]: now } });
 /** When the next reminder of a notice comes (the sweep's own filter reads the deadline itself). */
 export const nearestDue = (notices: readonly IncidentNotice[]): number | null => notices.reduce<number | null>((m, n) => (isOpenNotice(n) && n.dueAt !== null && (m === null || n.dueAt < m) ? n.dueAt : m), null);
-/** A report that waits for triage: after a day, then every week; every day when it says that personal data was involved, because no deadline exists before
- *  the triage while the time already runs. */
+/** A report that waits for triage: after a day, then every week; every day when it says that personal data was involved, because its deadlines run. */
 export const TRIAGE_WAIT = DAY, TRIAGE_AGAIN_DAYS = 7;
-export const triageReminderDue = (x: Incident, now: number): boolean => x.status === "Reported" && now - x.reportedAt > TRIAGE_WAIT && (x.notified?.triage === undefined || daysFrom(x.notified.triage, now) >= (x.personalData === "yes" ? 1 : TRIAGE_AGAIN_DAYS));
+/** When somebody was last told that a report waits: by its own reminder, or by a deadline's, which says it too. That one's time is on the notice, so the
+ *  incident itself does not change and nobody who has it open is refused. */
+const lastSaid = (x: Incident, notices: readonly Pick<IncidentNotice, "notified">[]): number => Math.max(x.notified?.triage ?? -Infinity, ...notices.flatMap((n) => Object.values(n.notified ?? {})));
+/** `notices`: the report's own. Without them the answer can be yes although a deadline's reminder said it already. */
+export const triageReminderDue = (x: Incident, now: number, notices: readonly Pick<IncidentNotice, "notified">[] = []): boolean => {
+  if (x.status !== "Reported" || now - x.reportedAt <= TRIAGE_WAIT) return false; const last = lastSaid(x, notices); return last === -Infinity || daysFrom(last, now) >= (x.personalData === "yes" ? 1 : TRIAGE_AGAIN_DAYS);
+};
+/** How many other notices of a report nobody triaged are past half of their time: its reminder names one notice and counts these. 0 after the triage. */
+export const alsoPressing = (x: Pick<Incident, "status">, notices: readonly IncidentNotice[], n: Pick<IncidentNotice, "id">, now: number): number => (x.status === "Reported" ? notices.filter((k) => k.id !== n.id && isOpenNotice(k) && k.dueAt !== null && goneOf(k, now) >= 0.5).length : 0);
+/** One message: the notice it names, the notices it stands for, and how many others are pressing. */
+export interface Reminder { n: IncidentNotice; stage: Stage; about: IncidentNotice[]; more: number }
+/** The reminders one incident is due now. `stages`: each is stamped and written on the timeline. `messages`: what people are told: one for each notice, but one
+ *  only, about the most urgent, for a report nobody triaged, so many reports cannot hide the incidents somebody works on. It says that nobody started the
+ *  triage and goes to everybody a triage reminder goes to, so it takes that one's place on the same day. `waits`: the report's own reminder is due. */
+export function dueReminders(x: Incident, notices: readonly IncidentNotice[], now: number): { stages: { n: IncidentNotice; stage: Stage }[]; messages: Reminder[]; waits: boolean } {
+  const stages = notices.flatMap((n) => { const stage = stageDue(n, now); return stage ? [{ n, stage }] : []; });
+  if (x.status !== "Reported" || !stages.length) return { stages, messages: stages.map((s) => ({ ...s, about: [s.n], more: 0 })), waits: triageReminderDue(x, now, notices) };
+  const first = stages.reduce((a, b) => (b.n.dueAt! < a.n.dueAt! ? b : a)); return { stages, messages: [{ ...first, about: stages.map((s) => s.n), more: alsoPressing(x, notices, first.n, now) }], waits: false };
+}
 /** Who a deadline reminder goes to, by id: the lead, every Company Admin, the Process Owners who see the incident, and while it waits for the breach
  *  decision the people who make it. `sees`: seesIncident. */
 export const remindedOf = (x: Incident, members: readonly { id: string; role: string }[], n: Pick<IncidentNotice, "status">, deciderIds: readonly string[], sees: (m: { id: string; role: string }) => boolean): string[] =>

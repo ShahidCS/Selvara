@@ -28,6 +28,9 @@ const SEVERAL_PATH = "/ws/work";
 
 const refOf = (m: OneMail, at: number): MailRef => ({ what: m.what, id: m.id, ...(m.what === "deadline" ? { notice: m.notice, stage: m.stage } : {}), at });
 const same = (a: Pick<MailRef, "what" | "id" | "notice">, b: typeof a) => a.what === b.what && a.id === b.id && a.notice === b.notice;
+/** Two deadlines of one report nobody triaged: one line says both (lib/incidentRules.ts dueReminders), the earlier one's. */
+const sameReport = (a: OneMail, b: OneMail) => a.what === "deadline" && b.what === "deadline" && a.id === b.id && !!a.untriaged && !!b.untriaged;
+const sooner = (a: OneMail, b: OneMail) => a.what === "deadline" && b.what === "deadline" && a.dueAt < b.dueAt;
 /** The newest of `a`, then `b`, each thing once. */
 const joined = (a: readonly MailRef[], b: readonly MailRef[]): MailRef[] => [...a, ...b.filter((x) => !a.some((y) => same(x, y)))].slice(0, ABOUT_MAX);
 
@@ -52,7 +55,8 @@ async function keep(d: Deps, sys: Actor, ends: ReadonlyMap<string, End>, again =
 /** Sends them, for at most `ms`; answers how many were refused or not finished. `kept`: who was taken from the emails that are kept (takeKept), with what of
  *  it is still true among `mails`. Call it outside a unit of work (connGuard.ts); it never throws. */
 export async function sendMails(d: Deps, a: Pick<Actor, "tenantId" | "name" | "ip">, emails: ReadonlyMap<string, string>, mails: readonly Outgoing[], ms = PAGE_MAIL_MS, kept: ReadonlyMap<string, Waiting> = new Map()): Promise<number> {
-  const all = new Map<string, Outgoing[]>(); for (const m of mails) { const xs = all.get(m.to) ?? []; if (!xs.some((x) => same(refOf(x.mail, 0), refOf(m.mail, 0)))) all.set(m.to, [...xs, m]); }
+  const all = new Map<string, Outgoing[]>();
+  for (const m of mails) { const xs = all.get(m.to) ?? []; const i = xs.findIndex((x) => same(refOf(x.mail, 0), refOf(m.mail, 0)) || sameReport(x.mail, m.mail)); all.set(m.to, i < 0 ? [...xs, m] : sooner(m.mail, xs[i].mail) ? xs.map((x, k) => (k === i ? m : x)) : xs); }
   const ends = new Map<string, End>([...kept.keys()].map((id) => [id, { about: null, tries: 0 }])); const now = d.now(); if (!mailConfigured(d)) all.clear(); // without a provider there are no emails: none is kept
   const todo = [...all].filter(([id]) => emails.has(id)); const how = new Map<string, "gone" | "refused" | "later">();
   const left = (id: string, xs: readonly Outgoing[]) => joined(xs.map((m) => kept.get(id)?.about.find((k) => same(k, refOf(m.mail, 0))) ?? refOf(m.mail, now)), []);

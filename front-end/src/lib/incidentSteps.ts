@@ -6,7 +6,7 @@ import { currentDecision, decidesKind, decisionMissing, type DutyMember } from "
 import { CLOSE_KIND } from "./incidentKinds";
 import { RECORD_TITLE_MAX } from "./rulesWs";
 import type { Tier } from "./governance";
-import { DAY, isOpenNotice, nearestDue, RECIPIENT_LABEL } from "./incidentRules";
+import { DAY, isOpenNotice, momentText, nearestDue, RECIPIENT_LABEL } from "./incidentRules";
 
 /* ---------- closing ---------- */
 export type GapKey = "state" | "severity" | "type" | "lead" | "impact" | "rootCause" | "lessons" | "actions" | "decision" | "notice";
@@ -85,6 +85,7 @@ export function nextStep(x: Incident, f: Facts, now: number, c: Ctx & { tier: Ti
   const open = f.notices.filter(isOpenNotice).filter((n) => n.dueAt !== null).sort((a, b) => a.dueAt! - b.dueAt!);
   const late = open.filter((n) => n.dueAt! <= now).length; if (late) also.push(`${late} ${late === 1 ? "notice is" : "notices are"} overdue.`);
   const soon = open.filter((n) => n.dueAt! > now && n.dueAt! <= now + DAY).length; if (soon) also.push(`${soon} ${soon === 1 ? "notice is" : "notices are"} due in the next 24 hours.`);
+  if (x.status === "Reported" && open.length && !late && !soon) also.push(`The first deadline is ${momentText(open[0].dueAt!)}.`);
   if (c.pendingDecision) also.push("The breach decision waits for a second Company Admin to confirm it.");
   else if (decisionMissing(x, f.decisions)) also.push(`A breach decision is needed.${c.deciders ? ` ${c.deciders}` : ""}`);
   const step = (text: string, by: string, to?: IncidentStatus, missing: string[] = []): NextStep => ({ text, who: by, ...(to ? { to } : {}), missing, also });

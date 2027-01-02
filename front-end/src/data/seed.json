@@ -8013,6 +8013,42 @@
  ],
  "incidents": [
   {
+   "id": "INC-6",
+   "title": "Contact list posted in a public channel",
+   "reportTitle": "Contact list posted in a public channel",
+   "description": "A spreadsheet with names and phone numbers of customer contacts was posted in a chat channel that guests can read. The post was deleted after about an hour.",
+   "status": "Reported",
+   "severity": null,
+   "type": null,
+   "reporterId": "analyst",
+   "reporter": "Sam Lee",
+   "reportedAt": -2,
+   "noticedAt": -10,
+   "awareAt": -10,
+   "leadId": null,
+   "lead": null,
+   "ledIds": [],
+   "restricted": false,
+   "accessIds": [],
+   "personalData": "yes",
+   "assessment": {},
+   "impact": "",
+   "rootCause": "",
+   "lessons": "",
+   "noActionsWhy": "",
+   "links": [],
+   "mergedInto": null,
+   "followUpOf": null,
+   "closedAt": null,
+   "closedBy": null,
+   "closedById": null,
+   "outcome": "",
+   "outcomeKind": null,
+   "nextDueAt": 38,
+   "needsDecision": false,
+   "_v": 1
+  },
+  {
    "id": "INC-5",
    "title": "Status page was down for an hour",
    "reportTitle": "Status page was down for an hour",
@@ -8769,6 +8805,24 @@
    "by": "Priya Nair",
    "code": "reported",
    "text": "Reported."
+  },
+  {
+   "id": "INC-6.e1",
+   "incidentId": "INC-6",
+   "at": -2,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "reported",
+   "text": "Reported."
+  },
+  {
+   "id": "INC-6.e2",
+   "incidentId": "INC-6",
+   "at": -2,
+   "byId": "analyst",
+   "by": "Sam Lee",
+   "code": "notice.added",
+   "text": "Customer breach notice (customers), from rule NR-0."
   }
  ],
  "incidentNotices": [
@@ -8857,6 +8911,22 @@
    "createdAt": -9,
    "notified": {},
    "sends": []
+  },
+  {
+   "id": "INC-6.n1",
+   "incidentId": "INC-6",
+   "ruleId": "NR-0",
+   "recipient": "customers",
+   "name": "Customer breach notice",
+   "hours": 48,
+   "source": "Standard terms, Breach notification",
+   "dueAt": 38,
+   "status": "Waiting for decision",
+   "byData": true,
+   "createdAt": -2,
+   "notified": {},
+   "sends": [],
+   "data": true
   }
  ],
  "incidentDecisions": [

@@ -97,7 +97,7 @@ export const askAware = (L: LayerApi, x: IncidentView, run: Run) => L.openModal(
 /** Answering whether personal data was involved: a reason where the rule asks for one. */
 export const askPersonalData = (L: LayerApi, x: IncidentView, run: Run, answer: "yes" | "no") => { const early = x.status === "Reported" || x.status === "Triage"; const needs = answer === "no" || !early || x.personalData !== "unknown";
   askReason(L, { title: answer === "yes" ? "Personal data was involved" : "No personal data was involved", label: needs ? "Reason" : "", confirm: answer === "yes" ? "Record yes" : "Record no", ...REASON,
-    intro: answer === "yes" ? <>A breach decision is then needed before {x.id} can be closed, and the notices of your rules that depend on personal data apply.</> : <>No breach decision is then needed, and the notices that only depend on personal data are recorded as not needed.</>,
+    intro: answer === "yes" ? <>A breach decision is then needed before {x.id} can be closed, and the notices of your rules that depend on personal data apply at once: their time runs from when you became aware.</> : <>No breach decision is then needed, and the notices that only depend on personal data are recorded as not needed.</>,
     run: async (why) => { await run("personal-data", { answer, ...(needs ? { why } : {}) }); return "Answer recorded"; } }); };
 
 /* ---------- linked records ---------- */

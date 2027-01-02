@@ -72,20 +72,22 @@ const STAGE_TEXT: Record<Stage, string> = { half: "half of the time is gone", th
 
 /* ---------- notices in the app ---------- */
 export const SAY = {
-  reported: (x: Ref) => `A new incident was reported: ${incidentRef(x)}. Start the triage.`,
-  triageWaiting: (x: Ref) => `The report ${incidentRef(x)} still waits for triage.`,
+  /** `due`: the first deadline that runs, when the report said that personal data was involved */
+  reported: (x: Ref, due: number | null = null) => `A new incident was reported: ${incidentRef(x)}. Start the triage.${firstDue(due)}`,
+  triageWaiting: (x: Ref, due: number | null = null) => `The report ${incidentRef(x)} still waits for triage.${firstDue(due)}`,
   lead: (x: Ref) => `You lead the incident ${incidentRef(x)}.`,
   named: (x: Ref) => `You were named on the incident ${incidentRef(x)}.`,
   decide: (x: Ref) => `Decide whether the incident ${incidentRef(x)} is a personal data breach.`,
   decideAgain: (x: Ref) => `A new breach decision was asked for on the incident ${incidentRef(x)}.`,
   confirm: (x: Pick<Incident, "id">) => `A breach decision on ${x.id} waits for a second Company Admin to confirm it.`,
   decided: (x: Ref) => `There is a breach decision on the incident ${incidentRef(x)}. Check which notices are due.`,
-  /** The id, the kind of recipient and the deadline only. */
-  deadline: (x: Pick<Incident, "id">, n: Pick<IncidentNotice, "recipient" | "dueAt" | "status">, stage: Stage) => `${x.id}: ${DEADLINE[stage]} for the notice to ${RECIPIENT_WORDS[n.recipient]}. ${stage === "overdue" || stage === "daily" ? "It was due" : "It is due"} ${n.dueAt === null ? "now" : momentText(n.dueAt)}.${n.status === "Waiting for decision" ? " The breach decision is still missing." : ""}`,
+  /** The id, the kind of recipient, the deadline, which step is missing, and how many more notices of a report press, only. */
+  deadline: (x: Pick<Incident, "id"> & { status?: IncidentStatus }, n: Pick<IncidentNotice, "recipient" | "dueAt" | "status">, stage: Stage, more = 0) => `${x.id}: ${DEADLINE[stage]} for the notice to ${RECIPIENT_WORDS[n.recipient]}. ${stage === "overdue" || stage === "daily" ? "It was due" : "It is due"} ${n.dueAt === null ? "now" : momentText(n.dueAt)}.${more ? ` ${more} more of its notices ${more === 1 ? "is" : "are"} due soon or overdue.` : ""}${x.status === "Reported" ? " Nobody has started the triage yet." : n.status === "Waiting for decision" ? " The breach decision is still missing." : ""}`,
   closeAsked: (x: Pick<Incident, "id">) => `A request to close ${x.id} waits for a decision you may make.`,
   closed: (x: Ref) => `The incident ${incidentRef(x)} was closed.`,
   ruleAsked: (ruleId: string) => `Notification rule ${ruleId} waits for a decision you may make.`,
 } as const;
+const firstDue = (due: number | null): string => (due === null ? "" : ` First deadline: ${momentText(due)}.`);
 const RECIPIENT_WORDS: Record<IncidentNotice["recipient"], string> = { authority: "the authority", people: "the affected people", customers: "customers", other: "somebody else" };
 const DEADLINE: Record<Stage, string> = { half: "half of the time is gone", threeQuarters: "three quarters of the time are gone", overdue: "the deadline has passed", daily: "the deadline has passed" };
 /** What the person who reported it is told when it ended: neutral, nothing about what was found or who handled it. */
@@ -97,22 +99,26 @@ export const REPORT_THANKS = (id: string) => `Thank you. Your report is ${id}. Y
 /* ---------- emails ---------- */
 /** `several`: what one person is told of at once, as one email. */
 export type IncidentMail = OneMail | { what: "several"; mails: OneMail[] };
-export type OneMail = { what: "reported" | "triage" | "decide"; id: string; /** null when it is restricted */ title: string | null } | { what: "deadline"; id: string; /** the notice, by its id: not in the text */ notice: string; recipient: IncidentNotice["recipient"]; dueAt: number; stage: Stage; waiting: boolean };
+export type OneMail = { what: "reported" | "triage" | "decide"; id: string; /** null when it is restricted */ title: string | null; /** the first deadline of a report that says that personal data was involved */ dueAt?: number } | { what: "deadline"; id: string; /** the notice, by its id: not in the text */ notice: string; recipient: IncidentNotice["recipient"]; dueAt: number; stage: Stage; waiting: boolean; /** nobody started its triage */ untriaged?: true; /** how many more of its notices press */ more?: number };
 /** The facts an email may hold: never the title of a restricted incident. */
-export const mailOf = (what: "reported" | "triage" | "decide", x: Ref): OneMail => ({ what, id: x.id, title: x.restricted ? null : clip(x.title, 80) });
-export const deadlineMail = (x: Pick<Incident, "id">, n: Pick<IncidentNotice, "id" | "recipient" | "dueAt" | "status">, stage: Stage): OneMail => ({ what: "deadline", id: x.id, notice: n.id, recipient: n.recipient, dueAt: n.dueAt ?? 0, stage, waiting: n.status === "Waiting for decision" });
+export const mailOf = (what: "reported" | "triage" | "decide", x: Ref, due: number | null = null): OneMail => ({ what, id: x.id, title: x.restricted ? null : clip(x.title, 80), ...(due === null ? {} : { dueAt: due }) });
+export const deadlineMail = (x: Pick<Incident, "id" | "status">, n: Pick<IncidentNotice, "id" | "recipient" | "dueAt" | "status">, stage: Stage, more = 0): OneMail => ({ what: "deadline", id: x.id, notice: n.id, recipient: n.recipient, dueAt: n.dueAt ?? 0, stage, waiting: n.status === "Waiting for decision", ...(x.status === "Reported" ? { untriaged: true as const } : {}), ...(more ? { more } : {}) });
 const late = (m: OneMail): boolean => m.what === "deadline" && (m.stage === "overdue" || m.stage === "daily");
-const deadlineLine = (m: Extract<OneMail, { what: "deadline" }>): string => SAY.deadline(m, { recipient: m.recipient, dueAt: m.dueAt, status: m.waiting ? "Waiting for decision" : "Due" }, m.stage);
+const deadlineLine = (m: Extract<OneMail, { what: "deadline" }>): string => SAY.deadline({ id: m.id, ...(m.untriaged ? { status: "Reported" as const } : {}) }, { recipient: m.recipient, dueAt: m.dueAt, status: m.waiting ? "Waiting for decision" : "Due" }, m.stage, m.more);
 const SEND_IT = "Selvara does not send the notice. Send it yourself, then record it on the incident's page.";
-/** How many things one email lists; what is overdue comes first. */
+/** Nobody has started the triage of what this is about. */
+const untriaged = (m: OneMail): boolean => (m.what === "deadline" ? !!m.untriaged : m.what !== "decide");
+/** How many things one email lists: the incidents somebody works on first, then the reports nobody triaged, so many reports never push one of those out; in
+ *  each part what is overdue comes first. */
 const LISTED = 40;
+const place = (m: OneMail): number => (untriaged(m) ? 2 : 0) + (late(m) ? 0 : 1);
 const ONE_LINE: Record<Exclude<OneMail["what"], "deadline">, string> = { reported: "a new incident was reported", triage: "the report still waits for triage", decide: "decide whether it is a personal data breach" };
 /** An email's subject, lines and button. The link is added by the mailer. */
 export function incidentMailText(m: IncidentMail): { subject: string; lines: string[]; button: string } {
-  if (m.what === "several") { const xs = [...m.mails].sort((a, b) => Number(late(b)) - Number(late(a))), n = xs.filter(late).length, more = xs.length - LISTED;
+  if (m.what === "several") { const xs = [...m.mails].sort((a, b) => place(a) - place(b)), n = xs.filter(late).length, more = xs.length - LISTED;
     return { subject: `Incidents: ${xs.length} reminders${n ? `, ${n} overdue` : ""}`, lines: [...xs.slice(0, LISTED).map((k) => (k.what === "deadline" ? deadlineLine(k) : `${k.id}${k.title ? ` (${k.title})` : ""}: ${ONE_LINE[k.what]}.`)), ...(more > 0 ? [`And ${more} more.`] : []), ...(xs.some((k) => k.what === "deadline") ? [SEND_IT] : [])], button: "Open My Work" }; }
   if (m.what === "deadline") return { subject: `${m.id}: ${late(m) ? "a notice is overdue" : "a notice is due soon"}`, lines: [deadlineLine(m), SEND_IT], button: "Open the incident" };
   const title = m.title ? [`Title: ${m.title}`] : ["It is restricted, so this email does not say what it is about."];
   if (m.what === "decide") return { subject: `${m.id}: decide whether it is a personal data breach`, lines: [`The incident ${m.id} waits for your decision: is it a personal data breach, and who has to be told?`, ...title, "Deadlines may already be running."], button: "Open the incident" };
-  return { subject: m.what === "triage" ? `${m.id}: the report still waits for triage` : `${m.id}: a new incident was reported`, lines: [m.what === "triage" ? `Nobody has started the triage of ${m.id} yet.` : `Somebody reported an incident: ${m.id}.`, ...title], button: "Open the incident" };
+  return { subject: m.what === "triage" ? `${m.id}: the report still waits for triage` : `${m.id}: a new incident was reported`, lines: [m.what === "triage" ? `Nobody has started the triage of ${m.id} yet.` : `Somebody reported an incident: ${m.id}.`, ...title, ...(m.dueAt === undefined ? [] : [firstDue(m.dueAt).trim()])], button: "Open the incident" };
 }

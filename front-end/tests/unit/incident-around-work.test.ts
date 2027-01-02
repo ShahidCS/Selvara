@@ -24,6 +24,11 @@ describe("the tasks of an incident", () => {
     expect(tasks(x, facts())).toEqual({ jordan: ["incident-triage"], owen: ["incident-triage"] });
     expect(tasks({ ...x, restricted: true }, facts())).toEqual({ jordan: ["incident-triage"] });
   });
+  it("a report with personal data has its first deadline on the triage task, and a due notice beside it; the decision waits for the triage", () => {
+    const x = inc({ status: "Reported", personalData: "yes", leadId: null, lead: null, accessIds: [] }); const f = facts({ notices: [note({ status: "Waiting for decision", dueAt: NOW + 2 * DAY }), note({ id: "INC-7.n2", dueAt: NOW + DAY })] });
+    expect(tasks(x, facts({ notices: [f.notices[0]] }))).toEqual({ jordan: ["incident-triage"], owen: ["incident-triage"] }); expect(tasks(x, f)).toEqual({ jordan: ["incident-triage", "incident-notice"], owen: ["incident-triage", "incident-notice"] });
+    expect(incidentWork(all.find((m) => m.id === "jordan")!, x, f, ctx)[0]).toMatchObject({ due: ctx.day(NOW + DAY), detail: expect.stringContaining("First deadline: ") }); expect(incidentWork(all.find((m) => m.id === "jordan")!, x, facts(), ctx)[0]).toMatchObject({ due: null, detail: expect.not.stringContaining("deadline") });
+  });
   it("the lead has the next step, the person who may decide the breach has the decision, and the lead never has it", () => {
     expect(tasks(inc(), facts())).toEqual({ ana: ["incident"], pia: ["incident-decision"] });
     expect(tasks(inc({ leadId: "pia", ledIds: ["pia"] }), facts())).toEqual({ pia: ["incident"], jordan: ["incident-decision"] }); // no other Privacy Officer or Compliance Lead: a Company Admin

@@ -9,7 +9,7 @@ export const byDeadline = <T extends Listed>(notices: readonly T[]): T[] => { co
   return [...notices.filter((n) => !settled(n)).sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b))), ...notices.filter(settled)]; };
 
 export interface ChipText { text: string; cls: "ok" | "warn" | "neutral"; icon: string }
-/** The chip of the breach decision. Before triage nobody knows yet whether one is needed, and an old closed record never said. */
+/** The chip of the breach decision. Before triage nobody can decide yet, and an old closed record never said. */
 export function breachChip(x: Pick<IncidentView, "status" | "personalData" | "personalDataText"> & { breach: Pick<IncidentView["breach"], "missing" | "current"> }, waits: boolean): ChipText {
   if (waits) return { text: "Waiting for confirmation", cls: "warn", icon: "gauge" };
   if (x.breach.missing) return { text: "Needed", cls: "warn", icon: "gauge" };

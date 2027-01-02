@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { error, incidentWorld, SECRET, type IncidentWorld } from "./incidentWorld";
+import { confirmRule, newRule, type RuleContent } from "@/lib/incidentRules";
 import { incidentMailText, type OneMail } from "@/lib/incidentTexts";
 import { runTick } from "@/server/scheduler";
 import { PAGE_MAIL_MS } from "@/server/ws/incidentMail";
@@ -44,8 +45,22 @@ describe("several things at once", () => {
     const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); for (let i = 0; i < 12; i++) await x.investigated("rosa", { noticedAt: x.w.clock - 50 * H, restricted: i % 2 === 0 }); await x.later(25 * H); x.outbox.length = 0; await sweep(x);
     for (const k of ["ada", "ben", "rosa"] as const) expect(x.outbox.filter((m) => m.to === x.who[k].email).map((m) => m.subject)).toEqual(["Incidents: 12 reminders, 12 overdue"]); const text = x.outbox[0].text; for (let i = 1; i <= 12; i++) expect(text).toContain(`INC-${i}:`); expect(text).toContain("/ws/work"); expect(text).not.toContain(SECRET);
   });
-  it("lists what is overdue first, and says how many more there are", () => {
-    const due = (i: number, stage: "half" | "overdue"): OneMail => ({ what: "deadline", id: `INC-${i}`, notice: `INC-${i}.n1`, recipient: "authority", dueAt: Date.UTC(2027, 0, 3), stage, waiting: false }); const m = incidentMailText({ what: "several", mails: [{ what: "triage", id: "INC-90", title: null }, ...Array.from({ length: 44 }, (_, i) => due(i + 1, i === 43 ? "overdue" : "half"))] });
-    expect(m.subject).toBe("Incidents: 45 reminders, 1 overdue"); expect(m.lines[0]).toMatch(/^INC-44: the deadline has passed/); expect(m.lines[1]).toBe("INC-90: the report still waits for triage."); expect(m.lines.slice(-2)).toEqual(["And 5 more.", expect.stringMatching(/does not send the notice/)]);
+  it("lists the incidents somebody works on first, then the reports nobody triaged, in each part what is overdue first, and says how many more there are", () => {
+    const due = (i: number, stage: "half" | "overdue", untriaged?: true): OneMail => ({ what: "deadline", id: `INC-${i}`, notice: `INC-${i}.n1`, recipient: "authority", dueAt: Date.UTC(2027, 0, 3), stage, waiting: false, ...(untriaged ? { untriaged } : {}) }); const ids = (m: { lines: string[] }) => m.lines.map((l) => /^INC-\d+/.exec(l)?.[0]);
+    const m = incidentMailText({ what: "several", mails: [{ what: "triage", id: "INC-90", title: null }, ...[91, 92, 93].map((i) => due(i, "overdue", true)), ...Array.from({ length: 38 }, (_, i) => due(i + 1, i === 37 ? "overdue" : "half"))] });
+    expect(m.subject).toBe("Incidents: 42 reminders, 4 overdue"); expect(ids(m).slice(0, 2)).toEqual(["INC-38", "INC-1"]); expect(ids(m).slice(37, 40)).toEqual(["INC-37", "INC-91", "INC-92"]); expect(m.lines.slice(-2)).toEqual(["And 2 more.", expect.stringMatching(/does not send the notice/)]);
+    const flood = incidentMailText({ what: "several", mails: [...Array.from({ length: 60 }, (_, i) => due(i + 100, "overdue", true)), due(7, "half")] }); expect(ids(flood)[0]).toBe("INC-7"); expect(flood.lines).toContain("And 21 more.");
+  });
+  it("many reports with personal data give one message each, and never hide the incident somebody works on", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const rules = [1, 2].map((i) => confirmRule(newRule(`NR-${i}`, { name: `Rule ${i}`, recipient: "authority", recipientName: "Example authority", hours: 72 * i, personalData: true, minSeverity: null, source: "Our policy" } as RuleContent, ""), { id: "", name: "Casey Morgan" }, x.w.clock));
+    await x.d.ws.tx(x.system(x.NORTH), x.w.clock, async (t) => { for (const r of rules) await t.insert("incident-rule", r.id, r); }); const real = await x.investigated("rosa", { noticedAt: x.w.clock - 25 * H }); for (let i = 0; i < 20; i++) await x.report("eve", { personalData: "yes", noticedAt: x.w.clock - 90 * 24 * H });
+    for (const day of [0, 1]) {
+      x.w.clock += day * 24 * H; x.store.notices.length = 0; x.outbox.length = 0; await sweep(x); const text = x.outbox.find((m) => m.to === x.who.ada.email)!.text; expect(mine(x)).toEqual([`Incidents: ${day ? 22 : 21} reminders, ${day ? 21 : 20} overdue`]); expect(text.indexOf(`${real}:`)).toBeGreaterThan(-1); expect(text.indexOf(`${real}:`)).toBeLessThan(text.indexOf("Nobody has started the triage")); expect(text).not.toContain("more.\n"); expect(text).toContain("2 more of its notices are due soon or overdue.");
+      expect(x.store.notices.filter((n) => n.userId === x.who.ada.id && n.text.includes("triage yet"))).toHaveLength(20);
+    }
+  });
+  it("one that did not go and a newer one about the same report are one line", async () => {
+    const x = await incidentWorld(["ada", "rosa", "eve"]); const r = confirmRule(newRule("NR-1", { name: "Rule", recipient: "authority", recipientName: "Example authority", hours: 50, personalData: true, minSeverity: null, source: "Our policy" } as RuleContent, ""), { id: "", name: "Casey Morgan" }, x.w.clock); await x.d.ws.tx(x.system(x.NORTH), x.w.clock, (t) => t.insert("incident-rule", r.id, r));
+    const id = await x.report("eve", { personalData: "yes", noticedAt: x.w.clock - 48.5 * H }); const off = down(x); await sweep(x); off.up(); x.outbox.length = 0; x.w.clock += 2 * H; await sweep(x); expect(mine(x)).toEqual([`${id}: a notice is overdue`]); expect(x.outbox[0].text).toContain("notice to customers"); expect(x.outbox[0].text).toContain("1 more of its notices is due soon or overdue."); expect(await kept(x)).not.toContain(id);
   });
 });

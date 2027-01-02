@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asIncident, INCIDENT_STATUSES, type Incident, type IncidentDecision, type Person } from "@/lib/incidents";
-import { HOUR as H, noticesFor, recordSend, rulesOf, type Stage } from "@/lib/incidentRules";
+import { HOUR as H, momentText, noticesFor, recordSend, rulesOf, type Stage } from "@/lib/incidentRules";
 import { actionInputBlock, closeAskBlock, closeDecideBlock, closeForbid, closersOf, closingGaps, noCloser, reviewBlock, reviewInputBlock, inTab, incidentKpis, incidentRow, listFacts, nextStep, ownReports, reportState, REPORT_STATE, stepIndex, type Facts } from "@/lib/incidentSteps";
 import { EVENT_LABEL, SAY, TELL, auditAction, deadlineMail, eventLabel, incidentMailText, incidentRef, mailOf, reporterText } from "@/lib/incidentTexts";
 import { breachTitle, closeTitle, incidentRequestPath, ruleTitle } from "@/lib/incidentKinds";
@@ -56,6 +56,7 @@ describe("what to do next", () => {
     expect(["Investigating", "Contained", "Recovered"].map((s) => step({ status: s as Incident["status"] })!.to)).toEqual(["Contained", "Recovered", "In review"]); expect(step({})).toMatchObject({ to: "Closed", missing: [] }); expect(step({ impact: "" })).toMatchObject({ text: "Finish the review.", missing: ["Describe the impact."] });
     const late = nextStep(inc({ status: "Investigating" }), { notices: [{ ...due, dueAt: NOW - 1 }, { ...due, id: "INC-7.n2", dueAt: NOW + H }], decisions: [] }, NOW, { tier: "standard", deciders: "Dana can decide." })!; expect(late.also).toEqual(["1 notice is overdue.", "1 notice is due in the next 24 hours.", "A breach decision is needed. Dana can decide."]);
     expect(nextStep(inc(), DONE, NOW, { tier: "standard", closing: true })!).toMatchObject({ text: expect.stringMatching(/Approve or reject/), who: "A Company Admin or a Process Owner who can see it, did not ask for it and never led it" }); expect(nextStep(inc(), DONE, NOW, { tier: "regulated", closing: true, closers: [{ name: "Cleo" }, { name: "Owen" }] })!.who).toBe("A Compliance Lead or a Process Owner who can see it, did not ask for it and never led it: Cleo or Owen"); expect(nextStep(inc(), DONE, NOW, { tier: "regulated", closers: [] })!.missing).toEqual([noCloser("regulated")]); expect(nextStep(inc(), { ...DONE, decisions: [] }, NOW, { tier: "standard", pendingDecision: true })!.also).toEqual(["The breach decision waits for a second Company Admin to confirm it."]); expect([stepIndex({ status: "Reported" }), stepIndex({ status: "Closed" }), stepIndex({ status: "Merged" })]).toEqual([0, 6, -1]);
+    const rep = (dueAt: number) => nextStep(inc({ status: "Reported" }), { notices: [{ ...due, status: "Waiting for decision", dueAt }], decisions: [] }, NOW, { tier: "standard" })!; expect(rep(NOW + 40 * H)).toMatchObject({ to: "Triage", also: [`The first deadline is ${momentText(NOW + 40 * H)}.`] }); expect(rep(NOW + H).also).toEqual(["1 notice is due in the next 24 hours."]); expect(step({ status: "Reported" })!.also).toEqual([]);
   });
 });
 

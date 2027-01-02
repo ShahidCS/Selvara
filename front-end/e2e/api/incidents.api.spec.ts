@@ -109,6 +109,16 @@ test("an incident from the report to the closure, led and helped by people witho
   expect(JSON.stringify(api.store.auditLog)).not.toContain(TITLE); expect(api.failures).toEqual([]);
 });
 
+test("a report with personal data has its deadline at once; the notice can be recorded as sent before the triage", async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"), priya = await api.member("priya@northwind.example", "employee", "Priya Nair"); const ID = "INC-1", TITLE = "Contact list in a public channel";
+  const p = await as(browser, api, priya.cookie, "/ws/work/report-incident"); await p.page.locator("#rp-title").fill(TITLE, SLOW); await p.page.locator("#rp-desc").fill("A synthetic list of names was posted for guests to read."); await p.page.getByRole("radio", { name: "Yes", exact: true }).check(); await p.page.getByRole("button", { name: "Send report" }).click(); await expect(p.page).toHaveURL(new RegExp(`/ws/work/${ID}$`), SLOW);
+  await expect(p.page.getByTestId("incident-receipt")).toContainText("Waiting to be looked at", SLOW); await expect(p.page.locator("main#content")).not.toContainText(/deadline|notice to|customer/i); await p.close();
+  const j = await as(browser, api, jordan.cookie, `/ws/incidents/${ID}`); await expect(j.page.getByTestId("incident-next")).toContainText("The first deadline is", SLOW); await tab(j.page, "Notifications"); const notice = j.page.getByTestId("incident-notice"); await expect(notice).toContainText("Nobody has started the triage yet."); await accessible(j.page);
+  await notice.getByRole("button", { name: /^Record as sent: / }).click(); await j.page.getByRole("dialog").getByRole("button", { name: "Record as sent", exact: true }).click(); await said(j.page, "Recorded as sent"); await j.page.getByTestId("incident-next").getByRole("button", { name: "Start triage" }).click(); await said(j.page, `${ID} is now Triage`); await expect(notice).toHaveCount(1); await j.close();
+  expect(api.failures).toEqual([]);
+});
+
 test("a restricted incident does not exist for a Process Owner who is not on it, until they are named", async ({ browser, baseURL }) => {
   test.setTimeout(240_000);
   const api = new ApiServer(baseURL!); const jordan = await api.member("jordan@northwind.example", "admin", "Jordan Avery"); const owen = await api.member("owen@northwind.example", "owner", "Owen Hart"); const priya = await api.member("priya@northwind.example", "employee", "Priya Nair");

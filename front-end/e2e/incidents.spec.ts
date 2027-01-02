@@ -2,7 +2,8 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { confirmItsYou, gotoModule, heading, nextPush, openAs, pathOf, switchTo } from "./helpers";
 
 /* Incidents in the demonstration build: a report from My Work and its outcome, triage to closing with a second person, the breach decision by duty and by
-   two people, a restricted incident, the notification rules, merging, and a phone. Seeded (src/data/seed.json): INC-5 reported by Priya Nair, INC-4
+   two people, a restricted incident, the notification rules, merging, and a phone. Seeded (src/data/seed.json): INC-6 reported by Sam Lee with
+   personal data, so its deadline runs already, INC-5 reported by Priya Nair without, INC-4
    restricted and led by Casey Morgan, INC-3 led by Taylor Reed with a running deadline. Priya Nair is the demonstration's Privacy Officer. One session
    each, because the demonstration keeps its data in the tab. Synthetic people and incidents only. */
 const next = (p: Page) => p.getByTestId("incident-next");
@@ -30,23 +31,36 @@ test("a member reports an incident from My Work; a Company Admin says it was non
   await p.getByRole("button", { name: "Send report" }).click(); // nothing typed: the form says what is missing and keeps the person on it
   await expect(p.locator("#rp-err")).toBeVisible(); await expect(p.getByLabel("Title")).toBeFocused();
   await report(p, title, "Somebody called, said they were from IT and asked for my password. I did not give it."); await p.getByRole("button", { name: "Send report" }).click();
-  await p.waitForURL(/\/ws\/work\/INC-6$/); await expect(toast(p)).toContainText("Your report is INC-6");
+  await p.waitForURL(/\/ws\/work\/INC-7$/); await expect(toast(p)).toContainText("Your report is INC-7");
   await expect(heading(p)).toHaveText(title); await expect(p.getByTestId("incident-receipt")).toContainText("Waiting to be looked at");
-  await nextPush(p, "/ws/work"); await expect(myReport(p, "INC-6")).toContainText("Waiting to be looked at");
+  await nextPush(p, "/ws/work"); await expect(myReport(p, "INC-7")).toContainText("Waiting to be looked at");
 
   await switchTo(p, "Jordan Avery");
   await p.getByRole("button", { name: /^Notifications, \d+\+? unread$/ }).click();
-  await p.getByRole("dialog", { name: "Notifications" }).getByRole("button", { name: /A new incident was reported: INC-6/ }).click();
-  await p.waitForURL(/\/ws\/incidents\/INC-6$/); await expect(marks(p)).toContainText("Reported");
+  await p.getByRole("dialog", { name: "Notifications" }).getByRole("button", { name: /A new incident was reported: INC-7/ }).click();
+  await p.waitForURL(/\/ws\/incidents\/INC-7$/); await expect(marks(p)).toContainText("Reported");
   await p.getByRole("button", { name: "Not an incident" }).click(); const d = ask(p, "Not an incident");
   await d.getByRole("textbox").fill("Too short"); await d.getByRole("button", { name: "Record as not an incident" }).click(); await expect(d.getByRole("alert")).toContainText("at least 10 characters");
   await d.getByRole("textbox").fill("This was the planned phishing exercise of our own team."); await d.getByRole("button", { name: "Record as not an incident" }).click();
   await expect(d).toBeHidden(); await expect(p.getByTestId("incident-ended")).toContainText("This was not an incident."); await expect(next(p)).toHaveCount(0);
 
-  await switchTo(p, "Priya Nair"); await nextPush(p, "/ws/work"); await expect(myReport(p, "INC-6")).toContainText("Not an incident");
-  await myReport(p, "INC-6").getByRole("link").click(); await p.waitForURL(/\/ws\/work\/INC-6$/);
+  await switchTo(p, "Priya Nair"); await nextPush(p, "/ws/work"); await expect(myReport(p, "INC-7")).toContainText("Not an incident");
+  await myReport(p, "INC-7").getByRole("link").click(); await p.waitForURL(/\/ws\/work\/INC-7$/);
   await expect(p.getByTestId("incident-receipt")).toContainText("Not an incident");
   await expect(p.getByRole("main")).not.toContainText("Jordan Avery"); await expect(p.getByRole("main")).not.toContainText("phishing exercise");
+  expect(s.errors).toEqual([]); await s.close();
+});
+
+test("a report with personal data shows its deadline before the triage, and a notice is recorded as sent then; its reporter reads nothing of it", async ({ browser }, ti) => {
+  test.setTimeout(120_000);
+  const s = await openAs(browser, ti, "admin"); const p = s.page; const title = "Contact list posted in a public channel";
+  await gotoModule(p, "/ws/incidents"); const line = p.getByRole("table", { name: "Incidents" }).getByRole("row").filter({ hasText: title }); await expect(line).toContainText("Reported"); await expect(line).toContainText(/in 3\d h|UTC|left/);
+  await line.getByText(title).click(); await expect(heading(p)).toHaveText(title); await expect(marks(p)).toContainText("Reported"); await expect(next(p)).toContainText("The first deadline is");
+  await tab(p, /^Breach assessment/); await expect(p.getByRole("tabpanel")).toContainText("The deadlines already run: see Notifications.");
+  await tab(p, /^Notifications/); const notice = p.getByTestId("incident-notice"); await expect(notice).toHaveCount(1); await expect(notice).toContainText("Nobody has started the triage yet. The time already runs"); await expect(p.getByRole("tabpanel")).toContainText("Your notification rules are checked again when triage starts and when the severity is set.");
+  await notice.getByRole("button", { name: /^Record as sent: / }).click(); await p.getByRole("dialog").getByRole("button", { name: "Record as sent", exact: true }).click(); await expect(notice).toContainText("Recorded by Jordan Avery"); await expect(marks(p)).toContainText("Reported");
+  await next(p).getByRole("button", { name: "Start triage" }).click(); await expect(marks(p)).toContainText("Triage"); await expect(notice).toHaveCount(1);
+  await switchTo(p, "Sam Lee"); await open(p, "INC-6", title, "work"); await expect(p.getByTestId("incident-receipt")).toContainText("Being handled"); await expect(p.getByRole("main")).not.toContainText(/deadline|notice to|customers were|recorded as sent/i);
   expect(s.errors).toEqual([]); await s.close();
 });
 
@@ -170,7 +184,7 @@ test("an example becomes a rule once another Company Admin confirmed it, and the
   await switchTo(p, "Casey Morgan"); await nextPush(p, "/ws/incidents/rules"); await rule.getByRole("button", { name: "Approve" }).click(); const ok = ask(p, /^Approve: /);
   await ok.getByRole("textbox").fill("Our legal team checked this rule."); await ok.getByRole("button", { name: "Approve", exact: true }).click(); await confirmItsYou(p); await expect(ok).toBeHidden(); await expect(rule).toContainText("In force");
   await nextPush(p, "/ws/incidents/new"); await expect(heading(p)).toHaveText("New incident"); await report(p, "Mailbox opened by a stranger", "A forwarding rule nobody made was found in a shared mailbox.");
-  await p.getByRole("button", { name: "Create incident" }).click(); await p.waitForURL(/\/ws\/incidents\/INC-6$/); await next(p).getByRole("button", { name: "Start triage" }).click(); await expect(marks(p)).toContainText("Triage");
+  await p.getByRole("button", { name: "Create incident" }).click(); await p.waitForURL(/\/ws\/incidents\/INC-7$/); await next(p).getByRole("button", { name: "Start triage" }).click(); await expect(marks(p)).toContainText("Triage");
   await tab(p, /^Notifications/); const mine = p.getByTestId("incident-notice").filter({ hasText: name }); await expect(mine).toContainText("72 hours after you became aware"); await expect(mine).toContainText("Waiting for decision");
   expect(s.errors).toEqual([]); await s.close();
 });
@@ -211,12 +225,12 @@ test("on a phone: reporting, the list, the record with every tab, a dialog and t
   const s = await openAs(browser, ti, "admin", { width: 390, height: 844 }); const p = s.page;
   for (const path of ["/ws/incidents", "/ws/incidents/rules", "/ws/incidents/decisions", "/ws/incidents/INC-2"]) { await gotoModule(p, path); expect(await noSideScroll(p), path).toBe(true); }
   await gotoModule(p, "/ws/incidents"); expect(await cut(p, "main .kpi-cap, main .inc-sev, main .kpi-head")).toEqual([]);
-  const sev = await p.locator("main .inc-sev").evaluateAll((all) => all.filter((e) => { const c = e.closest("td")!; return e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1 || [...e.querySelectorAll("*")].some((k) => k.getBoundingClientRect().right > c.getBoundingClientRect().right); }).map((e) => e.textContent)); expect(sev).toEqual([]);
+  await expect(p.locator("main .inc-due").first()).toBeAttached(); const sev = await p.locator("main .inc-sev, main .inc-due").evaluateAll((all) => all.filter((e) => { const c = e.closest("td")!; return e.getBoundingClientRect().right > c.getBoundingClientRect().right + 1 || [...e.querySelectorAll("*")].some((k) => k.getBoundingClientRect().right > c.getBoundingClientRect().right); }).map((e) => e.textContent)); expect(sev).toEqual([]);
   await gotoModule(p, "/ws/incidents/INC-2"); for (const t of [/^Timeline/, /^Breach assessment/, /^Notifications/, /^Review/, /^Activity/, /^Details/]) { await tab(p, t); expect(await noSideScroll(p), String(t)).toBe(true); }
   await p.getByRole("button", { name: "Name somebody" }).click(); const box = (await ask(p, "Name somebody").boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390); await p.keyboard.press("Escape");
   await gotoModule(p, "/ws/work/report-incident"); expect(await noSideScroll(p)).toBe(true);
   await report(p, "Lost badge", "I lost my entrance badge on the way to work this morning.", "No"); await p.getByRole("button", { name: "Send report" }).click();
-  await expect.poll(() => pathOf(p)).toBe("/ws/work/INC-6"); await expect(heading(p)).toHaveText("Lost badge"); expect(await noSideScroll(p)).toBe(true);
+  await expect.poll(() => pathOf(p)).toBe("/ws/work/INC-7"); await expect(heading(p)).toHaveText("Lost badge"); expect(await noSideScroll(p)).toBe(true);
   await switchTo(p, "Priya Nair"); await nextPush(p, "/ws/work/INC-5"); await expect(heading(p)).toHaveText("Status page was down for an hour"); expect(await cut(p, "main h1")).toEqual([]);
   expect(s.errors).toEqual([]); await s.close();
 });

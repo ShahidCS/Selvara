@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { body, error, incidentWorld, type IncidentWorld, type Name } from "./incidentWorld";
+import { body, error, incidentWorld, SECRET, type IncidentWorld, type Name } from "./incidentWorld";
 import { STALE_COPY } from "@/lib/rulesWs";
 
 /* Incidents on the server: every operation, allowed and refused (docs/security/SOD_MATRIX.md section 41). Synthetic people and companies only. */
@@ -89,6 +89,26 @@ describe("personal data, the time of awareness and the breach decision", () => {
     await x.did("rosa", id, "ask-decision", { why: "There is something new." }); expect(x.tell("ben", /new breach decision/)).toHaveLength(before + 1); await x.did("ada", id, "decide", { outcome: x.NONE, reasons: "The disk was found and it was empty." });
     const v = await x.view("ada", id); expect(v.decisions.map((d) => [d.id, d.inForce, d.supersedes])).toEqual([[`${id}.d2`, true, `${id}.d1`], [`${id}.d1`, false, null]]); expect(v.notices.every((n) => n.status === "Not needed")).toBe(true);
     for (const [kind, rid] of [["incident-decision", `${id}.d1`], ["incident-event", `${id}.e1`]]) { await expect(x.d.ws.tx(x.system(x.NORTH), x.w.clock, (t) => t.update(kind, rid, {}, 1))).rejects.toThrow(/kept as it was written/); await expect(x.d.ws.tx(x.system(x.NORTH), x.w.clock, (t) => t.remove(kind, rid, 1))).rejects.toThrow(/kept/); }
+  });
+});
+
+describe("a report that says that personal data was involved (owner decision 83)", () => {
+  it("has its deadlines at once, in the same write, and its reporter learns nothing of them", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const r = await x.post("eve", "ws/incident-reports", { title: SECRET, description: "A synthetic laptop was taken from a desk.", noticedAt: x.w.clock - 5 * H, personalData: "yes", restricted: false }); const id = body<{ id: string }>(r).id; expect(Object.keys(body<object>(r)).sort()).toEqual(["id", "text"]);
+    const v = await x.view("rosa", id); expect(v).toMatchObject({ status: "Reported", leadId: null }); expect(v.notices).toEqual([expect.objectContaining({ id: `${id}.n1`, ruleId: "NR-0", status: "Waiting for decision", dueAt: v.awareAt + 48 * H })]); expect(v.awareAt).toBe(x.w.clock - 5 * H); expect(x.tell("rosa", /A new incident was reported.*First deadline: /)).toHaveLength(1);
+    expect(JSON.stringify([r.body, await x.receipt("eve", id)])).not.toMatch(/notice|deadline|NR-0|due/i); expect(body<{ rows: { id: string; nextDueAt: number }[] }>(await x.get("ada", "ws/query/incidents")).rows.find((k) => k.id === id)!.nextDueAt).toBe(v.awareAt + 48 * H);
+    await x.did("ada", id, "move", { to: "Triage" }); expect((await x.view("ada", id)).notices).toHaveLength(1); await x.did("ada", id, "details", { severity: "Critical", type: "Other" }); expect((await x.view("ada", id)).notices.map((n) => [n.id, n.status])).toEqual([[`${id}.n1`, "Due"]]);
+  });
+  it("gets them when the answer becomes yes before the triage; any other answer waits for it", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); for (const personalData of ["unknown", "no"]) expect((await x.view("ada", await x.report("eve", { personalData }))).notices, personalData).toEqual([]);
+    const id = await x.report("eve"); await x.did("rosa", id, "personal-data", { answer: "yes", why: "The laptop held synthetic names." }); expect(await x.view("rosa", id)).toMatchObject({ status: "Reported", notices: [{ ruleId: "NR-0", status: "Waiting for decision" }] });
+  });
+  it("a notice can be recorded as sent before the triage; then it is neither no incident nor merged away", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const id = await x.report("eve", { personalData: "yes" }); await no(x, "eve", id, "notice-sent", { noticeId: `${id}.n1`, sentAt: x.w.clock, channel: "Email" }, 404, /not found/i); await x.did("rosa", id, "notice-sent", { noticeId: `${id}.n1`, sentAt: x.w.clock, channel: "Email" }); expect(await x.view("rosa", id)).toMatchObject({ status: "Reported", notices: [{ state: "Sent" }] });
+    const other = await x.investigated("rosa"); expect((await x.op("ada", id, "merge", { into: other, why: "They are the same thing." })).status).toBe(403); await x.did("ada", id, "move", { to: "Triage" }); expect((await x.view("ada", id)).notices).toHaveLength(1);
+  });
+  it("merging it settles its open notice, as after the triage", async () => {
+    const x = await incidentWorld(["ada", "ben", "rosa", "eve"]); const into = await x.investigated("rosa"), id = await x.report("eve", { personalData: "yes", noticedAt: x.w.clock - 9 * H }); await x.did("ada", id, "merge", { into, why: "They are the same thing." }); const v = await x.view("ada", id); expect(v).toMatchObject({ status: "Merged" }); expect(v.notices.map((n) => n.status)).toEqual(["Not needed"]); const w = await x.view("ada", into); expect(w.notices.filter((n) => n.ruleId === "NR-0")).toEqual([expect.objectContaining({ dueAt: x.w.clock - 9 * H + 48 * H })]);
   });
 });
 

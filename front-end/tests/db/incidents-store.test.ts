@@ -130,6 +130,11 @@ describe.runIf(!!URL_)("incidents on Postgres", () => {
         expect((await family(id)).filter((x) => x.kind === "incident-notice").map((x) => x.id)).toEqual([`${id}.n1`]); await inOrder(id);
       }
     });
+    it("a report with personal data is stored with its deadlines in one go, and two people who start its triage at once add none twice", async () => {
+      const id = await report("eve", { personalData: "yes" }); const notices = async () => (await family(id)).filter((x) => x.kind === "incident-notice"); const at = (await stored(id)).data as { awareAt: number }; expect(await stored(id)).toMatchObject({ data: { status: "Reported", nextDueAt: at.awareAt + 48 * HOUR } });
+      expect((await notices()).map((x) => [x.id, x.data.ruleId, x.data.status, x.data.dueAt])).toEqual([[`${id}.n1`, "NR-0", "Waiting for decision", at.awareAt + 48 * HOUR]]); expect((await eventsOf(id)).map((e) => e.code)).toEqual(["reported", "notice.added"]);
+      const two = await Promise.all([op("ada", id, "move", { to: "Triage" }), op("ben", id, "move", { to: "Triage" })]); expect(two.map((r) => r.status).sort()).toEqual([200, 403]); expect(await notices()).toHaveLength(1); await inOrder(id);
+    });
     it("two decisions at once: both are kept, in order, and the later one replaces the earlier", async () => {
       const id = await investigated(); const two = await Promise.all([op("ben", id, "decide", { outcome: BREACH, reasons: REASONS }), op("cleo", id, "decide", { outcome: NONE, reasons: REASONS })]); expect(two.map((r) => `${r.status} ${error(r)}`)).toEqual(["200 ", "200 "]);
       const ds = (await family(id)).filter((x) => x.kind === "incident-decision").map((x) => x.data); expect(ds.map((x) => [x.id, x.supersedes ?? null])).toEqual([[`${id}.d1`, null], [`${id}.d2`, `${id}.d1`]]); await inOrder(id);
@@ -173,6 +178,11 @@ describe.runIf(!!URL_)("incidents on Postgres", () => {
       for (const [id, stamp] of [[late, "overdue"], [half, "half"]] as const) { const n = (await family(id)).find((x) => x.kind === "incident-notice")!.data as { notified: Record<string, number> }; expect(Object.keys(n.notified)).toEqual([stamp]); expect((await auditOf(id)).filter((a) => a === "incident.notice.reminder")).toHaveLength(was[id === late ? "late" : "half"] + 1); await inOrder(id); }
       const told = (k: Name, id: string) => store.notices.filter((n) => n.userId === who[k].id && new RegExp(`\\b${id}\\b`).test(n.text)).length; const mails = (k: Name, id: string) => outbox.filter((m) => m.to === who[k].email && new RegExp(`\\b${id}\\b`).test(`${m.subject} ${m.text}`)).length; // on its own, or in the one email that lists several
       for (const id of [late, half, waits]) { for (const k of ["ada", "ben", "cleo", "rosa", "omar"] as const) expect([k, id, told(k, id), mails(k, id)]).toEqual([k, id, 1, 1]); for (const k of ["ana", "eve", "bill", "aud", "ven", "vis"] as const) expect([k, told(k, id), mails(k, id)]).toEqual([k, 0, 0]); }
+    });
+    it("a deadline's reminder leaves the report's own row alone, is not given again that day, and whoever has the report open starts its triage", async () => {
+      const id = await report("eve", { personalData: "yes", noticedAt: d.now() - 50 * HOUR }); await admin.query("update public.ws_records set data = data || jsonb_build_object('reportedAt', $3::bigint), version = version + 1 where tenant_id = $1 and id = $2", [A, id, NOW - 2 * DAY]);
+      const was = await stored(id); store.notices.length = 0; await sweepIncidents(d, system()); expect(await stored(id)).toEqual(was); expect((await eventsOf(id)).filter((e) => /reminder|waiting/.test(e.code)).map((e) => e.code)).toEqual(["notice.reminder"]); expect(store.notices.filter((n) => n.userId === who.rosa.id && n.text.startsWith(`${id}:`))).toHaveLength(1);
+      expect(await sweepIncidents(d, system())).toEqual({ changed: 0, more: false, failed: 0 }); const r = await op("ada", id, "move", { to: "Triage" }, was.version); expect(`${r.status} ${error(r)}`).toBe("200 "); await inOrder(id);
     });
     it("a sweep while somebody writes: the change and the reminder are both there, once", async () => {
       for (let i = 0; i < 3; i++) {
